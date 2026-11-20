@@ -87,7 +87,7 @@ int most_fake_bind(void)
         fake_dme_raw("2314D001D00601", map_read, sizeof map_read);
         fake_dme_raw("2E5FFD00", sound, sizeof sound);
         fake_dme_raw("2F60FD00", flap_auto, sizeof flap_auto);
-        fake_dme_raw("2F60FD0314FE", flap_adjust, sizeof flap_adjust);
+        fake_dme_raw("2F60FD0303E8", flap_adjust, sizeof flap_adjust);   /* this car's open value */
         fake_dme_raw("2F60FD032328", flap_adjust, sizeof flap_adjust);
     }
     fake_dme_raw("1902AF", codes, sizeof codes);

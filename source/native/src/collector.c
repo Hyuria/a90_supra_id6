@@ -18,6 +18,12 @@
 /* Transmission oil temp. The A90 answers it from the DME, not the EGS. */
 #define DID_TRANS 0x4650u
 
+/* Exhaust flap open position. The 340i routine writes 0x14FE; this car's valve did not
+   move for it and took 0x03E8, which it then held. 0x2328 stays the closed position. */
+#ifndef FLAP_OPEN_VALUE
+#define FLAP_OPEN_VALUE 0x03E8u
+#endif
+
 static unsigned number(const char *s, unsigned lo, unsigned hi) {
     char *end; unsigned long n = strtoul(s, &end, 10);
     if (!*s || *end || n < lo || n > hi) { fprintf(stderr, "Invalid number: %s\n", s); exit(2); }
@@ -60,9 +66,6 @@ static int exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned uds
 #endif
 #include <ctype.h>
 #include "controls.c"
-
-/* Transmission oil temp. The A90 answers it from the DME, not the EGS. */
-#define DID_TRANS 0x4650u
 #elif defined(ENGINE_CODES_ONLY)
 #include "most/most_link.h"
 
@@ -159,7 +162,7 @@ int main(int argc, char **argv) {
     struct diag_link_cfg cfg;
     static const unsigned char requests[][6] = {
         {0x2f, 0x60, 0xfd, 0},
-        {0x2f, 0x60, 0xfd, 3, 0x14, 0xfe},
+        {0x2f, 0x60, 0xfd, 3, (unsigned char)(FLAP_OPEN_VALUE>>8), (unsigned char)(FLAP_OPEN_VALUE&0xff)},
         {0x2f, 0x60, 0xfd, 3, 0x23, 0x28}
     };
     static const char *labels[] = {"Exhaust auto", "Exhaust open", "Exhaust closed"};

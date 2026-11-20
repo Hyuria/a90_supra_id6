@@ -5,6 +5,12 @@
 enum { BM3_MARKER_SIZE = 255 };
 
 /* Binary markers captured upstream on 64/80-byte MG1 layouts and the G87 S58. */
+/* Exhaust flap open position. The 340i routine writes 0x14FE; this car's valve did not
+   move for it and took 0x03E8, which it then held. 0x2328 stays the closed position. */
+#ifndef FLAP_OPEN_VALUE
+#define FLAP_OPEN_VALUE 0x03E8u
+#endif
+
 static int bm3_match(const unsigned char *marker) {
     unsigned i, end, hash=0, hashes=0, binary=0, s58=0;
     int matched=-1;
@@ -158,7 +164,9 @@ static void control(control_link fd, const char *mode, unsigned value) {
         if (value) printf("Burble preset %u verified by DME readback.\n",value*4);
         else puts("Burbles off, verified by DME readback.");
     } else if (!strcmp(mode,"--flap") && value<=2) {
-        const unsigned char req[]={0x2f,0x60,0xfd,value?3:0,value==1?0x14:0x23,value==1?0xfe:0x28};
+        const unsigned char req[]={0x2f,0x60,0xfd,value?3:0,
+            value==1?(unsigned char)(FLAP_OPEN_VALUE>>8):0x23,
+            value==1?(unsigned char)(FLAP_OPEN_VALUE&0xff):0x28};
         const unsigned char ack[]={0x6f,0x60,0xfd,req[3]};
         n=exchange(fd,0x12,req,value?6:4,ack,sizeof ack,reply,sizeof reply,1600,&negative);
         if (n>=4) puts("Exhaust flap request accepted by DME.");
