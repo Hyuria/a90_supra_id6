@@ -52,11 +52,14 @@ int most_fake_bind(void)
     if (!strcmp(mode, "no-server")) { fake_dme_start(FAKE_NO_SERVER); return 0; }
     if (strcmp(mode, "up") && strcmp(mode, "drop") && strcmp(mode, "mhd-refuse") &&
         strcmp(mode, "codes-512") && strcmp(mode, "codes-513") &&
-        strcmp(mode, "bm3-unknown")) return -1;
+        strcmp(mode, "bm3-unknown") && strcmp(mode, "contended")) return -1;
     fake_dme_start(FAKE_UP);
     if (delay && atoi(delay) > 0 && atoi(delay) <= 2000) fake_dme_hold_ms(atoi(delay));
     if (!strcmp(mode, "drop")) fake_dme_drop_link_after(5);
     if (!strcmp(mode, "mhd-refuse")) fake_dme_refuse("2F", 0x31, 0);
+    /* Nine of every ten tunnel requests refused as busy. With the dongle in, the car's
+       read rate fell from about 8/s to 0.04/s, so this is the severity that matters. */
+    if (!strcmp(mode, "contended")) fake_dme_tunnel_busy_every(10);
     if (!strcmp(mode, "codes-512")) long_codes(512);
     if (!strcmp(mode, "codes-513")) long_codes(513);
     for (i = 0; i < sizeof dids / sizeof dids[0]; ++i) fake_dme_plain(dids[i].did, dids[i].b, dids[i].n);

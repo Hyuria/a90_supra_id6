@@ -488,6 +488,18 @@ int main(int argc, char **argv) {
     const unsigned first_delay[] = {900,0,0,1400,500,1150,0,0,1700};
     uint64_t due[sizeof dids/sizeof dids[0]] = {0};
     uint64_t failed_until[sizeof dids/sizeof dids[0]] = {0};
+    /* A failed read ends the scan, so the DIDs below the first failure are never tried.
+     * Under contention the first failure lands early and the temperatures, which sit at
+     * the bottom, never get a first reading at all -- no staleness window can fix that,
+     * because there is nothing to keep. So once reads are failing, scan the temperatures
+     * first; on track they are what gets read in the 1.4 s available for a glance.
+     * Ambient stays immediately before boost in both orders: boost rejects an ambient
+     * reading older than 1800 ms. */
+    static const unsigned fast_first[]  = {0,1,2,3,4,5,6,7,8};
+    static const unsigned temps_first[] = {3,4,5,8,0,1,2,6,7};
+    unsigned order_buf[sizeof dids/sizeof dids[0]];
+    unsigned misses = 0, slot, rotate = 0;
+    enum { SCAN_DEGRADED_MISSES = 6, SCAN_MISS_CAP = 12, SCAN_TEMPS = 4 };
 #ifdef PERF_LAB
     int ethanol=0, diesel=0;
     unsigned selected=(1u << 8) - 1;
@@ -562,11 +574,25 @@ int main(int argc, char **argv) {
             int up, stopped = 0; /* the DID scan ended early on a failed read */
             diag_link_tick(&link);
             up = diag_link_up(&link);
-            for (i=0; up && i < sizeof dids / sizeof dids[0] && diag_running; ++i) {
+            const unsigned *order = fast_first;
+            if (misses >= SCAN_DEGRADED_MISSES) {
+                /* Whichever temperature leads is the one most likely to get through, and a
+                 * refused read is then blocked for 2 s on top of its 2 s period -- so a
+                 * fixed order lets one or two temperatures hold the slot and starves the
+                 * rest. Rotate which of the four leads each scan. */
+                unsigned k, n = sizeof dids / sizeof dids[0];
+                for (k = 0; k < SCAN_TEMPS; ++k)
+                    order_buf[k] = temps_first[(k + rotate) % SCAN_TEMPS];
+                for (k = SCAN_TEMPS; k < n; ++k) order_buf[k] = temps_first[k];
+                order = order_buf;
+                rotate = (rotate + 1) % SCAN_TEMPS;
+            }
+            for (slot=0; up && slot < sizeof dids / sizeof dids[0] && diag_running; ++slot) {
                 double v = 0;
                 int rc;
                 unsigned kept;
                 int on_most = diag_link_on_most(&link);
+                i = order[slot];
 #ifdef PERF_LAB
                 if (diesel && dids[i] != DID_TRANS) continue;
                 if (!(selected & (1u << (i ? i-1 : BD_BOOST)))) continue;
@@ -620,7 +646,11 @@ int main(int argc, char **argv) {
                 /* A tunnel read is slow, so each new value goes out at once. */
                 if (diag_link_on_most(&link) && !send_frame(sock,&dest,&f,observed)) { perror("send frame"); diag_running=0; }
             }
-            (void)stopped; /* only the PERF_LAB build reads after the DID scan */
+            /* A scan that ended early is the starvation condition itself: the DIDs below
+               the failure were not attempted. Decay rather than reset, so one complete scan
+               between refusals does not flip the order back and forth. */
+            if (stopped) { if (misses < SCAN_MISS_CAP) ++misses; }
+            else if (misses) --misses;
 #ifdef PERF_LAB
             for (i=0; up && !stopped && diag_running &&
                       i < sizeof obd_pids / sizeof obd_pids[0]; ++i) {

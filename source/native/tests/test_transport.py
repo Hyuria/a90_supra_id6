@@ -200,7 +200,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(len(requests), 8)
         self.assertTrue(all(r[1] == 0x12 for r in requests))
 
-    def run_most(self, args, fake="up", cycles=12):
+    def run_most(self, args, fake="up", cycles=12, timeout=20):
         """Run with the in-process fake DSI; return every packet, the exit status and stderr."""
         env = dict(os.environ)
         env.pop("ID6_FAKE_MOST", None)
@@ -210,7 +210,7 @@ class TransportTest(unittest.TestCase):
             udp.bind(("127.0.0.1", 0))
             udp.settimeout(.5)
             r = subprocess.run([BIN, *args, "--udp-port", str(udp.getsockname()[1]), "--cycles", str(cycles)],
-                               capture_output=True, text=True, timeout=20, env=env)
+                               capture_output=True, text=True, timeout=timeout, env=env)
             packets = []
             try:
                 while True:
@@ -324,6 +324,24 @@ class TransportTest(unittest.TestCase):
         shown = masks[masks.index(255):]
         # Boost needs a fresh ambient read too, so only the other MOST gauges are checked.
         self.assertTrue(all(m & 254 == 254 for m in shown), shown)
+
+    def test_temperatures_survive_sustained_contention(self):
+        """A failed read ends the scan, so under contention the DIDs below the first failure
+        are never attempted and the temperatures -- which sit at the bottom -- get no reading
+        at all. Once scans keep ending early the order leads with the temperatures, rotating
+        which one goes first so a single temperature cannot hold the slot."""
+        # Heavy contention costs about a second a cycle: refusals, their retries and the
+        # backoff between them.
+        packets, rc, err = self.run_most(["--transport", "most", "--trace"],
+                                         fake="contended", cycles=40, timeout=90)
+        self.assertEqual(rc, 0, err)
+        reads = {did: err.count("did=%s payload" % did) for did in
+                 ("4402", "580F", "4650", "4300", "4201", "4205")}
+        for did in ("4402", "580F", "4650", "4300"):
+            self.assertGreater(reads[did], 0, reads)       # every temperature gets through
+        self.assertGreater(sum(reads[d] for d in ("4402", "580F", "4650", "4300")), 12, reads)
+        temps = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 7)  # oil, intake, trans, coolant
+        self.assertEqual(int(packets[-1][3]) & temps, temps, [int(p[3]) for p in packets])
 
     def test_hsfz_needs_host(self):
         r = subprocess.run([BIN, "--transport", "hsfz"], capture_output=True)

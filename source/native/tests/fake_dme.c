@@ -29,7 +29,8 @@ static struct {
     int n_refuse;
     struct { char prefix[HEX_MAX]; uint8_t reply[REPLY_MAX]; size_t n; } raw[MAX_RAW];
     int n_raw;
-    struct { char prefix[HEX_MAX]; uint8_t nrc; int left; } tbusy;
+    struct { char prefix[HEX_MAX]; uint8_t nrc; int left; } tbusy[MAX_REFUSE];
+    int n_tbusy, busy_every;
     int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
     uint8_t slot[REQ_MAX];
     size_t slot_n;
@@ -203,12 +204,20 @@ static void answer(const uint8_t *rq, size_t n, int seq)
     pthread_mutex_lock(&g_mu);
     drop = g.drop_at && seq >= g.drop_at;
     if (drop) g.drop_at = 0;
-    if (g.tbusy.left != 0 && starts_with(hex, g.tbusy.prefix)) {
-        if (g.tbusy.left > 0) g.tbusy.left--;
-        g.tunnel_refused = 1;           /* this request only */
-        outer_nrc = g.tbusy.nrc;
-    } else if (g.tbusy.prefix[0]) {
-        g.tunnel_refused = 0;
+    if (g.busy_every > 1) {
+        /* Deterministic contention spread evenly over requests, not over DIDs: whichever
+           request lands on a refused slot is refused, as the gateway does under arbitration. */
+        g.tunnel_refused = seq % g.busy_every != 0;
+        outer_nrc = 0x21;
+    } else if (g.n_tbusy) {
+        g.tunnel_refused = 0;           /* each entry answers its own request only */
+        for (i = 0; i < g.n_tbusy; i++)
+            if (g.tbusy[i].left != 0 && starts_with(hex, g.tbusy[i].prefix)) {
+                if (g.tbusy[i].left > 0) g.tbusy[i].left--;
+                g.tunnel_refused = 1;
+                outer_nrc = g.tbusy[i].nrc;
+                break;
+            }
     }
     silent = g.silent_from > 0 && seq >= g.silent_from && (g.silent_n < 0 || seq < g.silent_from + g.silent_n);
     refused = g.tunnel_refused;
@@ -334,12 +343,23 @@ void fake_dme_raw(const char *hex_request_prefix, const uint8_t *reply, size_t n
 
 /* Refuse one specific request at the tunnel layer, so the counter cannot be eaten by the
    handshake traffic that fake_dme_tunnel_refused() also answers. */
+/* Refuse every tunnel request except each k-th, by request sequence. */
+void fake_dme_tunnel_busy_every(unsigned k)
+{
+    pthread_mutex_lock(&g_mu);
+    g.busy_every = (int)k;
+    pthread_mutex_unlock(&g_mu);
+}
+
 void fake_dme_tunnel_busy_for(const char *hex_prefix, uint8_t nrc, int times)
 {
     pthread_mutex_lock(&g_mu);
-    snprintf(g.tbusy.prefix, HEX_MAX, "%s", hex_prefix);
-    g.tbusy.nrc = nrc;
-    g.tbusy.left = times == 0 ? -1 : times;
+    if (g.n_tbusy < MAX_REFUSE) {
+        snprintf(g.tbusy[g.n_tbusy].prefix, HEX_MAX, "%s", hex_prefix);
+        g.tbusy[g.n_tbusy].nrc = nrc;
+        g.tbusy[g.n_tbusy].left = times == 0 ? -1 : times;
+        g.n_tbusy++;
+    }
     pthread_mutex_unlock(&g_mu);
 }
 
