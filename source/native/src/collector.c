@@ -164,6 +164,7 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--host") && i+1 < argc && !host) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < argc) port = number(argv[++i], 1, 65535);
         else if (!strcmp(argv[i], "--flap") && i+1 < argc && mode == 3) mode = number(argv[++i], 0, 2);
+        else if (!strcmp(argv[i], "--transport") && i+1 < argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < argc && !strcmp(argv[i+1], "hsfz")) {
             transport = DIAG_HSFZ; ++i;
         } else if (!strcmp(argv[i], "--transport") && i+1 < argc && !strcmp(argv[i+1], "most")) {

@@ -99,6 +99,42 @@ class ControlsMostTest(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "Burble presets require the HSFZ gateway.")
         self.assertNotIn("FAKE-MOST bind", r.stderr)
 
+    def test_option_pairs_in_any_order(self):
+        """The strict argc check became an option loop, so every accepted spelling of the
+        trailing pairs must still reach the DME."""
+        for extra in ([], ["--transport", "auto"]):
+            with self.subTest(extra=extra):
+                r = self.disconnected("bootmod3", ["--flap", "1", *extra])
+                self.assertEqual(r.returncode, 0)
+                self.assertEqual(r.stdout.strip(), "Exhaust flap request accepted by DME.")
+
+    def test_transport_hsfz_pins_the_gateway(self):
+        """--transport hsfz must reach the loop and stick: with the gateway refused there is
+        no fallback to the tunnel, which is the whole point of pinning it."""
+        r = self.disconnected("bootmod3", ["--flap", "1", "--transport", "hsfz"])
+        self.assertEqual(r.stdout.strip(), "Diagnostic gateway unavailable.")
+        self.assertNotIn("FAKE-MOST bind", r.stderr)
+
+    def test_malformed_options_are_rejected(self):
+        """A loop is easy to walk off the end of: a dangling flag, an unknown flag and a bad
+        transport name must all fail the argument check rather than read past argv."""
+        for args in (["--flap", "1", "--transport"],
+                     ["--flap", "1", "--transport", "ring"],
+                     ["--flap", "1", "--verbose", "1"],
+                     ["--flap", "1", "--transport", "auto", "--port"]):
+            with self.subTest(args=args):
+                r = run("bootmod3", ["--host", "127.0.0.1", *args], "up")
+                self.assertEqual(r.returncode, 2)
+                self.assertEqual(r.stdout, "")
+
+    def test_xdrive_refuses_the_tunnel(self):
+        """DSC requests go out through connect_gw, so --transport most must say so instead of
+        quietly falling back to HSFZ."""
+        r = self.disconnected("xdrive-control", ["--drive-mode", "1", "--transport", "most"])
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip(), "Transfer case control requires the HSFZ gateway.")
+        self.assertNotIn("FAKE-MOST bind", r.stderr)
+
     def test_integrated_exhaust_fallback(self):
         for mode, label in enumerate(("auto", "open", "closed")):
             with self.subTest(mode=mode):

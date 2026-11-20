@@ -234,7 +234,9 @@ public:
         uint64_t now=bd_mono_ms();
         if (visible_ && child_<=0 && now>=retry_at_) {
             const DiagnosticGateway gateway("/var/opt/hmi/data/ID5/Plugins/" "ShiftDeck" "/gateway-ip.txt");
-            const char* args[]={kShiftWorker,"--host",gateway.host(),0};
+            const DiagnosticTransport transport("/var/opt/hmi/data/ID5/Plugins/" "ShiftDeck" "/transport.txt");
+            const char* args[]={kShiftWorker,"--host",gateway.host(),
+                                "--transport",transport.mode(),0};
             child_=launch(args,-1);
             retry_at_=now+1000;
         }

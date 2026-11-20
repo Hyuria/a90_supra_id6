@@ -282,14 +282,24 @@ static void control(int fd, const char *mode, unsigned value) {
 
 int main(int argc,char **argv) {
     unsigned value, port=6801;
+    int transport=DIAG_AUTO, opt;
 #ifndef BM3_ONLY
     int fd,lock;
 #endif
-    if ((argc!=5 && argc!=7) || strcmp(argv[1],"--host")) return 2;
-    if (argc==7) {
-        if (strcmp(argv[5],"--port")) return 2;
-        port=number(argv[6],1,65535);
+    /* --host HOST MODE VALUE, then optional --port/--transport pairs, so argc is odd. */
+    if (argc<5 || (argc%2)==0 || strcmp(argv[1],"--host")) return 2;
+    for (opt=5; opt<argc; opt+=2) {
+        if (!strcmp(argv[opt],"--port")) port=number(argv[opt+1],1,65535);
+        else if (!strcmp(argv[opt],"--transport")) {
+            if (!strcmp(argv[opt+1],"hsfz")) transport=DIAG_HSFZ;
+            else if (!strcmp(argv[opt+1],"most")) transport=DIAG_MOST;
+            else if (strcmp(argv[opt+1],"auto")) return 2;
+        } else return 2;
     }
+#ifndef BM3_ONLY
+    /* DSC requests go through connect_gw, so the MOST tunnel can't carry them. */
+    if (transport==DIAG_MOST) { puts("Transfer case control requires the HSFZ gateway."); return 0; }
+#endif
 #ifdef BM3_ONLY
     if (strcmp(argv[3],"--current-map") && strcmp(argv[3],"--map") && strcmp(argv[3],"--flap") && strcmp(argv[3],"--sound") && strcmp(argv[3],"--burbles")) return 2;
 #else
@@ -305,7 +315,7 @@ int main(int argc,char **argv) {
     memset(&cfg, 0, sizeof cfg);
     cfg.host = argv[2];
     cfg.port = port;
-    cfg.transport = burbles ? DIAG_HSFZ : DIAG_AUTO;
+    cfg.transport = burbles ? DIAG_HSFZ : transport;
     cfg.kind = DIAG_ONESHOT;
     cfg.dsi_name = "bootmod3";
     diag_link_init(&link, &cfg);

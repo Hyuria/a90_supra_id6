@@ -247,11 +247,13 @@ void BoostDeck::startVisibleCollector() {
     if (!gauges_visible_ || collector_>0 || fd_<0 ||
         bd_mono_ms()<retry_at_) return;
     const DiagnosticGateway gateway("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/gateway-ip.txt");
+    const DiagnosticTransport transport("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/transport.txt");
     unsigned mask=0;
     for (unsigned i=0;i<kBarCount;++i) mask |= 1u << signals_[diesel_][i];
     char selected[16];
     snprintf(selected,sizeof selected,"%u",mask);
-    const char *args[]={kCollector,"--host",gateway.host(),"--session","--signals",selected,
+    const char *args[]={kCollector,"--host",gateway.host(),"--transport",transport.mode(),
+                       "--session","--signals",selected,
                        0,0,0};
     unsigned next=6;
     if (mask & (1u<<BD_ETHANOL)) args[next++]="--ethanol";

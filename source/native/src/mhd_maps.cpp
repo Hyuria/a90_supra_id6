@@ -127,11 +127,13 @@ class CONTROL_APP_CLASS : public bmw::PluginApp {
         const char* mode=Function==1 ? "--map" : Function==2 ? "--flap" : "--cooling";
 #endif
         const DiagnosticGateway gateway("/var/opt/hmi/data/ID5/Plugins/" CONTROL_PLUGIN "/gateway-ip.txt");
+        const DiagnosticTransport transport("/var/opt/hmi/data/ID5/Plugins/" CONTROL_PLUGIN "/transport.txt");
         const char* worker=kMapWorker;
 #if defined(PERF_LAB) && !defined(BM3_ONLY) && !defined(XDRIVE_ONLY)
         if (Function==2) worker=kFlapWorker;
 #endif
-        const char* args[]={worker,"--host",gateway.host(),mode,argument,0};
+        const char* args[]={worker,"--host",gateway.host(),mode,argument,
+                            "--transport",transport.mode(),0};
         if (fcntl(channel[0],F_SETFL,O_NONBLOCK)>=0 &&
             fcntl(channel[0],F_SETFD,FD_CLOEXEC)>=0 && fcntl(channel[1],F_SETFD,FD_CLOEXEC)>=0)
             child_=launch(args,channel[1]);
