@@ -48,8 +48,8 @@ for app in Bootmod3Suite XDriveControl; do
         Bootmod3Suite) flag=-DBM3_ONLY; worker=bootmod3-qnx ;;
         XDriveControl) flag=-DXDRIVE_ONLY; worker=xdrive-control-qnx ;;
     esac
-    worker "$flag" src/collector.c out/core.o -o "out/$worker"
-    cxx -Isrc -Isdk -O2 "$flag" -fno-exceptions -fPIC -shared src/mhd_maps.cpp \
+    worker -DPERF_LAB "$flag" src/collector.c out/core.o -o "out/$worker"
+    cxx -DPERF_LAB -Isrc -Isdk -O2 "$flag" -fno-exceptions -fPIC -shared src/mhd_maps.cpp \
         "$frameworks/libAppFramework.A.so" "$frameworks/libCoreFramework.A.so" -Lout -lsocket \
         -Wl,--allow-shlib-undefined "-Wl,-soname,lib$app.so" -o "out/lib$app.so"
 done
