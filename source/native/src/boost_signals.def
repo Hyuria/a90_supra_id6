@@ -1,7 +1,10 @@
 // Keep this order stable. The IDs are stored in BoostDeck settings.
 SIGNAL(BOOST, "Boost", 0, 35, PRESSURE_PSI)
 SIGNAL(AFR, "AFR", 9, 19, NUMBER)
-SIGNAL(TIMING, "Timing", -20, 50, DEGREES)
+// Slot 2 carried ignition timing (0x4a49), which answers FFFF on the B58 in this car and
+// never decoded. It carries the validated DME oil-temp DID (0x4402) instead; the slot's
+// position is unchanged, so BoostDeck settings that name it still resolve.
+SIGNAL(OIL_TEMP_DME, "Oil temp", 40, 150, TEMPERATURE)
 SIGNAL(IAT, "Intake air", -20, 100, TEMPERATURE)
 SIGNAL(TRANS, "Trans temp", 0, 150, TEMPERATURE)
 SIGNAL(RAIL, "Rail pressure", 0, 250, PRESSURE_BAR)

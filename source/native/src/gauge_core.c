@@ -19,8 +19,9 @@ uint64_t bd_mono_ms(void) {
 int bd_decode_did(unsigned did, const unsigned char *p, size_t n, double *out) {
     unsigned r;
     double x, lo, hi;
-    if (!p || !out || n != (did == 0x580f ? 1u : 2u)) return 0;
-    r = did == 0x580f ? p[0] : ((unsigned)p[0] << 8) | p[1];
+    const int one_byte = did == 0x580f || did == 0x4650;
+    if (!p || !out || n != (one_byte ? 1u : 2u)) return 0;
+    r = one_byte ? p[0] : ((unsigned)p[0] << 8) | p[1];
     switch (did) {
     case 0x4201: x = r / 256.0; lo = 40; hi = 115; break; /* ambient kPa */
     case 0x4205: x = r / 128.0; lo = 20; hi = 450; break; /* absolute kPa */
@@ -33,6 +34,11 @@ int bd_decode_did(unsigned did, const unsigned char *p, size_t n, double *out) {
         x = (r & 0x8000 ? (int)r - 65536 : (int)r) / 10.0;
         lo = -64; hi = 64; break;
     case 0x580f: if (r == 255) return 0; x = r * .75 - 48; lo = -48; hi = 143.25; break;
+    /* Both read 0.75 C/bit with a -48 C offset, like the intake sensor above. 0x4402 held
+       00D4 (111.0 C) for six minutes while coolant drifted, and tracked a hot-to-cool
+       restart twice; 0x4650 climbed 57.75 -> 75.0 C over an idle. See source/docs/A90.md. */
+    case 0x4402: x = r * .75 - 48; lo = -48; hi = 143.25; break; /* engine oil temp, DME */
+    case 0x4650: if (r == 255) return 0; x = r * .75 - 48; lo = -48; hi = 143.25; break;
     case 0xda12: x = (double)r - 48; lo = -48; hi = 180; break;
     case 0x56d7: if (r == 65535) return 0; x = r / 50.0; lo = 0; hi = 500; break; /* rail bar */
     case 0x586f: if (r == 65535) return 0; x = r / 1000.0; lo = 0; hi = 20; break; /* oil bar */

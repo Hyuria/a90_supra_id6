@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 BARS = (
-    ('Boost', 'psi', 0, 35), ('AFR', '', 9, 19), ('Timing', 'deg', -20, 50),
+    ('Boost', 'psi', 0, 35), ('AFR', '', 9, 19), ('Oil temp', r'\260F', 40, 150),
     ('Intake air', r'\260F', -20, 100), ('Transmission', r'\260F', 0, 150),
     ('Rail pressure', 'psi', 0, 250), ('Oil pressure', 'psi', 0, 8), ('Coolant', r'\260F', 0, 130),
 )

@@ -13,7 +13,11 @@ enum {
 };
 typedef char bd_channels_fit_mask[BD_COUNT < 32 ? 1 : -1];
 const char *bd_name(unsigned i);
-enum { BD_MAX_PACKET = 768, BD_STALE_MS = 2500, BD_TEMP_STALE_MS = 3500,
+enum { BD_MAX_PACKET = 768, BD_STALE_MS = 2500,
+       /* On track a temperature that is 30 s old is still worth reading, and with a dongle
+          on the K-CAN a temp read may only land that often. Boost and AFR keep the short
+          window: a stale pressure reading misleads. */
+       BD_TEMP_STALE_MS = 45000,
        BD_UDP_PORT = 42860 };
 typedef struct {
     uint32_t seq;

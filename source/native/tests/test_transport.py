@@ -11,13 +11,16 @@ import unittest
 from pathlib import Path
 
 BIN = str(Path(__file__).resolve().parents[1] / "build/boostdeck-collector")
+# 0x4402 oil temp and 0x4650 transmission are the A90's DME-side temps; both are
+# 0.75 C/bit with a -48 C offset, and 0x4650 answers in one byte.
 VALUES = {0x4201: bytes.fromhex("63ca"), 0x4205: bytes.fromhex("31e5"),
-          0x5889: bytes.fromhex("104e"), 0x4A49: bytes.fromhex("004e"),
-          0x580F: bytes.fromhex("82"), 0xDA12: bytes.fromhex("008e")}
+          0x5889: bytes.fromhex("104e"), 0x4402: bytes.fromhex("00c8"),
+          0x580F: bytes.fromhex("82"), 0x4650: bytes.fromhex("9c")}
 VALUES.update({0x56D7: bytes.fromhex("1169"), 0x586F: bytes.fromhex("09c1"), 0x4300: bytes.fromhex("0bf8")})
+# What the car actually answered: oil temp 111.0 C, transmission 75.0 C.
 CAR_VALUES = {0x4201: bytes.fromhex("6589"), 0x4205: bytes.fromhex("32dd"),
-              0x5889: bytes.fromhex("1015"), 0x4A49: bytes.fromhex("ffff"),
-              0x580F: bytes.fromhex("8c"), 0xDA12: bytes.fromhex("005a")}
+              0x5889: bytes.fromhex("1015"), 0x4402: bytes.fromhex("00d4"),
+              0x580F: bytes.fromhex("8c"), 0x4650: bytes.fromhex("a4")}
 CAR_VALUES.update({did: VALUES[did] for did in (0x56D7, 0x586F, 0x4300)})
 
 
@@ -82,7 +85,7 @@ class TransportTest(unittest.TestCase):
                         # Wrong source with a valid-looking payload must be ignored.
                         conn.sendall(frame(1, bytes([0x99, 0xF4, 0x62]) + req[3:] + b"\0\0"))
                         conn.sendall(frame(1, bytes([ecu, 0xF4, 0x7F, 0x22, 0x78])))
-                        if mode == "no_trans" and did == 0xDA12:
+                        if mode == "no_trans" and did == 0x4650:
                             result = bytes([ecu, 0xF4, 0x7F, 0x22, 0x31])
                         else:
                             values = CAR_VALUES if mode == "car_snapshot" else VALUES
@@ -129,9 +132,9 @@ class TransportTest(unittest.TestCase):
         values = [float(p[i]) for i in (5, 7, 9, 11, 13)]
         self.assertAlmostEqual(values[0], 0)
         self.assertAlmostEqual(values[1], 4174*16/65535*14.7, places=5)
-        self.assertAlmostEqual(values[2], 7.8)
+        self.assertAlmostEqual(values[2], 102.0)   # oil temp, 0x4402 = 00C8
         self.assertAlmostEqual(values[3], 49.5)
-        self.assertAlmostEqual(values[4], 94)
+        self.assertAlmostEqual(values[4], 69.0)    # transmission, 0x4650 = 9C
         self.assertAlmostEqual(float(p[15]), 89.14)
         self.assertAlmostEqual(float(p[17]), 2.497)
         self.assertAlmostEqual(float(p[19]), 33.25)
@@ -141,11 +144,11 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(int(packet[3]), 255)
         self.assertEqual(len(packet), 21)  # eight pairs of values and ages
         self.assertNotIn(bytes.fromhex("f4120152"), requests)
-        for did in ("4205", "5889", "4A49", "56D7", "586F"):
+        for did in ("4205", "5889", "56D7", "586F"):
             samples = re.findall(rf"RAW mono_ms=(\d+) ecu=12 did={did}", trace)
             self.assertEqual(len(samples), 32)
             self.assertLess((int(samples[-1])-int(samples[1]))/30, 215)
-        for did in ("580F", "DA12", "4300"):
+        for did in ("4402", "580F", "4650", "4300"):
             samples = re.findall(rf"RAW mono_ms=(\d+) ecu=\w+ did={did}", trace)
             gaps = [int(b)-int(a) for a,b in zip(samples[1:], samples[2:])]
             self.assertTrue(gaps)
@@ -177,18 +180,21 @@ class TransportTest(unittest.TestCase):
         p, _, _ = self.run_collector("oversized")
         self.assertEqual(int(p[3]), 0)
 
-    def test_this_cars_snapshot_and_ambiguous_timing_trace(self):
+    def test_this_cars_snapshot(self):
+        """What the A90 answered, dongle out. Every base signal decodes: the slot that held
+        the ambiguous timing DID now carries the DME oil temp."""
         p, requests, trace = self.run_collector("car_snapshot", ("--trace",))
         self.assertEqual(len(requests), 9)
-        self.assertEqual(int(p[3]), 251)  # timing alone remains unavailable
+        self.assertEqual(int(p[3]), 255)
         self.assertAlmostEqual(float(p[5]), .027761, places=5)
         self.assertAlmostEqual(float(p[7]), 14.775593, places=5)
+        self.assertEqual(float(p[9]), 111)   # oil temp, 0x4402 = 00D4
         self.assertEqual(float(p[11]), 57)
-        self.assertEqual(float(p[13]), 42)
-        self.assertIn("did=4A49 payload=FFFF unavailable reason=ambiguous-FFFF", trace)
+        self.assertEqual(float(p[13]), 75)   # transmission, 0x4650 = A4
+        self.assertNotIn("4A49", trace)
         self.assertEqual(trace.count("RAW mono_ms="), 9)
 
-    def test_no_trans_flag_never_queries_egs(self):
+    def test_no_trans_flag_skips_the_transmission(self):
         p, requests, _ = self.run_collector(extra=("--no-trans",))
         self.assertEqual(int(p[3]), 239)
         self.assertEqual(len(requests), 8)
@@ -220,10 +226,11 @@ class TransportTest(unittest.TestCase):
             return s.getsockname()[1]
 
     def assert_most_values(self, p):
-        self.assertEqual(int(p[3]), 239)  # every gauge but the EGS transmission temperature
+        self.assertEqual(int(p[3]), 255)
         self.assertAlmostEqual(float(p[7]), 4174*16/65535*14.7, places=5)
-        self.assertAlmostEqual(float(p[9]), 7.8)
+        self.assertAlmostEqual(float(p[9]), 102.0)   # oil temp, 0x4402
         self.assertAlmostEqual(float(p[11]), 49.5)
+        self.assertAlmostEqual(float(p[13]), 69.0)   # transmission, 0x4650
         self.assertAlmostEqual(float(p[15]), 89.14)
         self.assertAlmostEqual(float(p[19]), 33.25)
 
@@ -253,13 +260,16 @@ class TransportTest(unittest.TestCase):
         self.assertNotIn("did=DA12", err)
         self.assertIn("ecu=12 did=4205 payload=31E5", err)
 
-    def test_boostdeck_skips_egs_on_most(self):
+    def test_boostdeck_keeps_transmission_on_most(self):
+        """The A90 answers transmission temperature from the DME (0x4650), not the EGS, so
+        unlike the F/G series it survives the tunnel and no read needs ECU 0x18."""
         packets, rc, err = self.run_most(["--transport", "most", "--trace"], cycles=4)
         self.assertEqual(rc, 0, err)
         self.assertNotIn("did=DA12", err)
         self.assertNotIn("ecu=18", err)
-        self.assertTrue(all(int(p[3]) & (1 << 4) == 0 for p in packets))  # transmission temperature invalid
-        self.assertEqual(int(packets[-1][3]), 239)
+        self.assertIn("did=4650", err.replace("DID=", "did="))
+        self.assertTrue(any(int(p[3]) & (1 << 4) for p in packets))
+        self.assertEqual(int(packets[-1][3]), 255)
 
     def test_working_gateway_never_touches_most(self):
         env = dict(os.environ, ID6_FAKE_MOST="up")
@@ -301,7 +311,7 @@ class TransportTest(unittest.TestCase):
                     except socket.timeout:
                         break
                     masks.append(mask)
-                    if mask == 239 and not held:
+                    if mask == 255 and not held:
                         held = True
                         lock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                         lock.bind(("127.0.0.1", 42861))
@@ -311,9 +321,9 @@ class TransportTest(unittest.TestCase):
                     proc.kill()
                 proc.wait()
         self.assertTrue(held, masks)
-        shown = masks[masks.index(239):]
+        shown = masks[masks.index(255):]
         # Boost needs a fresh ambient read too, so only the other MOST gauges are checked.
-        self.assertTrue(all(m & 238 == 238 for m in shown), shown)
+        self.assertTrue(all(m & 254 == 254 for m in shown), shown)
 
     def test_hsfz_needs_host(self):
         r = subprocess.run([BIN, "--transport", "hsfz"], capture_output=True)
@@ -329,7 +339,7 @@ class TransportTest(unittest.TestCase):
             try:
                 deadline = time.monotonic() + 3
                 while time.monotonic() < deadline:
-                    if int(udp.recv(512).decode().split()[3]) == 239:
+                    if int(udp.recv(512).decode().split()[3]) == 255:
                         break
                 else:
                     self.fail("no MOST values")

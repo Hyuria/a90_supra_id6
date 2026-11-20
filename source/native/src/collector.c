@@ -15,6 +15,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* Transmission oil temp. The A90 answers it from the DME, not the EGS. */
+#define DID_TRANS 0x4650u
+
 static unsigned number(const char *s, unsigned lo, unsigned hi) {
     char *end; unsigned long n = strtoul(s, &end, 10);
     if (!*s || *end || n < lo || n > hi) { fprintf(stderr, "Invalid number: %s\n", s); exit(2); }
@@ -57,6 +60,9 @@ static int exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned uds
 #endif
 #include <ctype.h>
 #include "controls.c"
+
+/* Transmission oil temp. The A90 answers it from the DME, not the EGS. */
+#define DID_TRANS 0x4650u
 #elif defined(ENGINE_CODES_ONLY)
 #include "most/most_link.h"
 
@@ -473,9 +479,13 @@ int main(int argc, char **argv) {
 #endif
     /* Each slow signal has its own deadline. Stagger temperature reads
      * after the first scan so they do not delay the fast gauges together. */
-    const unsigned dids[] = {0x4201,0x4205,0x5889,0x4a49,0x580f,0xda12,0x56d7,0x586f,0x4300};
-    const unsigned periods[] = {1000,0,0,0,2000,2000,0,0,2000};
-    const unsigned first_delay[] = {900,0,0,0,500,1150,0,0,1700};
+    /* A90 (B58) DIDs, all DME-side; see source/docs/A90.md for how each was validated.
+     * 0x4402 oil temp and 0x4650 transmission replace 0x4a49 (answers FFFF here) and
+     * 0xda12 (EGS-side on the F/G series), so no read needs ECU 0x18 and every signal
+     * survives on the MOST tunnel. */
+    const unsigned dids[] = {0x4201,0x4205,0x5889,0x4402,0x580f,0x4650,0x56d7,0x586f,0x4300};
+    const unsigned periods[] = {1000,0,0,2000,2000,2000,0,0,2000};
+    const unsigned first_delay[] = {900,0,0,1400,500,1150,0,0,1700};
     uint64_t due[sizeof dids/sizeof dids[0]] = {0};
     uint64_t failed_until[sizeof dids/sizeof dids[0]] = {0};
 #ifdef PERF_LAB
@@ -552,17 +562,17 @@ int main(int argc, char **argv) {
             int up, stopped = 0; /* the DID scan ended early on a failed read */
             diag_link_tick(&link);
             up = diag_link_up(&link);
-            if (diag_link_on_most(&link)) f.valid &= ~(1u << BD_TRANS); /* no EGS reads on MOST */
             for (i=0; up && i < sizeof dids / sizeof dids[0] && diag_running; ++i) {
                 double v = 0;
                 int rc;
                 unsigned kept;
                 int on_most = diag_link_on_most(&link);
 #ifdef PERF_LAB
-                if (diesel && dids[i] != 0xda12) continue;
+                if (diesel && dids[i] != DID_TRANS) continue;
                 if (!(selected & (1u << (i ? i-1 : BD_BOOST)))) continue;
 #endif
-                if ((no_trans || on_most) && dids[i] == 0xda12) continue;
+                /* 0x4650 comes from the DME, so unlike the EGS read it survives the tunnel. */
+                if (no_trans && dids[i] == DID_TRANS) continue;
                 if ((session || on_most) && start < failed_until[i]) continue;
                 if (!full_scan && periods[i] && start < due[i]) continue;
                 if (full_scan) due[i]=start+first_delay[i];
@@ -572,7 +582,7 @@ int main(int argc, char **argv) {
                 }
                 kept = i != 0 ? f.valid & (1u << (i-1)) : 0;
                 f.valid &= ~kept;
-                rc = read_did(&link, dids[i] == 0xda12 ? 0x18 : 0x12, dids[i], &v);
+                rc = read_did(&link, 0x12, dids[i], &v);
                 if (rc == -3) { /* skip it for a while; a value still fresh stays shown */
                     failed_until[i] = bd_mono_ms()+2000;
                     if (kept) {

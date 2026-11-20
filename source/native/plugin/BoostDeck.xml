@@ -401,7 +401,7 @@
           <label id="1000" model="340" />
           <button id="1001" action="600" text="Boost" />
           <button id="1002" action="601" text="AFR" />
-          <button id="1003" action="602" text="Timing" />
+          <button id="1003" action="602" text="Oil temp" />
           <button id="1004" action="603" text="Intake air" />
           <button id="1005" action="604" text="Trans temp" />
           <button id="1006" action="605" text="Rail pressure" />
@@ -437,7 +437,7 @@
           <label id="1032" model="341" />
           <button id="1033" action="600" text="Boost" />
           <button id="1034" action="601" text="AFR" />
-          <button id="1035" action="602" text="Timing" />
+          <button id="1035" action="602" text="Oil temp" />
           <button id="1036" action="603" text="Intake air" />
           <button id="1037" action="604" text="Trans temp" />
           <button id="1038" action="605" text="Rail pressure" />
@@ -473,7 +473,7 @@
           <label id="1064" model="342" />
           <button id="1065" action="600" text="Boost" />
           <button id="1066" action="601" text="AFR" />
-          <button id="1067" action="602" text="Timing" />
+          <button id="1067" action="602" text="Oil temp" />
           <button id="1068" action="603" text="Intake air" />
           <button id="1069" action="604" text="Trans temp" />
           <button id="1070" action="605" text="Rail pressure" />
@@ -509,7 +509,7 @@
           <label id="1096" model="343" />
           <button id="1097" action="600" text="Boost" />
           <button id="1098" action="601" text="AFR" />
-          <button id="1099" action="602" text="Timing" />
+          <button id="1099" action="602" text="Oil temp" />
           <button id="1100" action="603" text="Intake air" />
           <button id="1101" action="604" text="Trans temp" />
           <button id="1102" action="605" text="Rail pressure" />
@@ -545,7 +545,7 @@
           <label id="1128" model="344" />
           <button id="1129" action="600" text="Boost" />
           <button id="1130" action="601" text="AFR" />
-          <button id="1131" action="602" text="Timing" />
+          <button id="1131" action="602" text="Oil temp" />
           <button id="1132" action="603" text="Intake air" />
           <button id="1133" action="604" text="Trans temp" />
           <button id="1134" action="605" text="Rail pressure" />
@@ -581,7 +581,7 @@
           <label id="1160" model="345" />
           <button id="1161" action="600" text="Boost" />
           <button id="1162" action="601" text="AFR" />
-          <button id="1163" action="602" text="Timing" />
+          <button id="1163" action="602" text="Oil temp" />
           <button id="1164" action="603" text="Intake air" />
           <button id="1165" action="604" text="Trans temp" />
           <button id="1166" action="605" text="Rail pressure" />
@@ -617,7 +617,7 @@
           <label id="1192" model="346" />
           <button id="1193" action="600" text="Boost" />
           <button id="1194" action="601" text="AFR" />
-          <button id="1195" action="602" text="Timing" />
+          <button id="1195" action="602" text="Oil temp" />
           <button id="1196" action="603" text="Intake air" />
           <button id="1197" action="604" text="Trans temp" />
           <button id="1198" action="605" text="Rail pressure" />
@@ -653,7 +653,7 @@
           <label id="1224" model="347" />
           <button id="1225" action="600" text="Boost" />
           <button id="1226" action="601" text="AFR" />
-          <button id="1227" action="602" text="Timing" />
+          <button id="1227" action="602" text="Oil temp" />
           <button id="1228" action="603" text="Intake air" />
           <button id="1229" action="604" text="Trans temp" />
           <button id="1230" action="605" text="Rail pressure" />
@@ -689,7 +689,7 @@
           <label id="1256" model="348" />
           <button id="1257" action="600" text="Boost" />
           <button id="1258" action="601" text="AFR" />
-          <button id="1259" action="602" text="Timing" />
+          <button id="1259" action="602" text="Oil temp" />
           <button id="1260" action="603" text="Intake air" />
           <button id="1261" action="604" text="Trans temp" />
           <button id="1262" action="605" text="Rail pressure" />
