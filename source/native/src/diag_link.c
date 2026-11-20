@@ -159,7 +159,14 @@ int diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned 
  * shutdown. */
 enum { LOOP_FAILS_TO_MOST = 5, MOST_OPEN_MS = 2000, MOST_RETRY_MS = 30000, MOST_WAIT_MIN_MS = 2000,
        LOOP_WATCHDOG_S = 60, STOP_WATCHDOG_S = 15, LOOP_LEASE_WAIT_MS = 300, ONESHOT_LEASE_WAIT_MS = 3000,
-       LEASE_POLL_MS = 20, MOST_YIELD_MS = 100 };
+       LEASE_POLL_MS = 20, MOST_YIELD_MS = 100,
+       /* An OBD dongle on the K-CAN makes the gateway answer 7F 31 21 to most requests. A
+          refusal arrives in milliseconds, so a few short retries cost far less than the
+          read they save; 4 x 120 ms stays inside the 2 s floor on the MOST wait. */
+       MOST_BUSY_RETRIES = 4, MOST_BUSY_PAUSE_MS = 120,
+       /* Once contention is sustained, retrying only adds traffic the gateway is already
+          arbitrating, so back off entirely for a while. */
+       MOST_BUSY_STREAK = 3, MOST_BUSY_QUIET_MS = 5000 };
 static volatile sig_atomic_t most_armed;
 
 static void stop(int sig) {
@@ -274,8 +281,25 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
         if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;
     }
-    rc = most_request_wait(MOST_ECU_DME, uds, n, reply, cap, &len,
-                           timeout_ms > MOST_WAIT_MIN_MS ? timeout_ms : MOST_WAIT_MIN_MS);
+    {
+        const int retries = bd_mono_ms() >= l->busy_quiet_until ? (int)MOST_BUSY_RETRIES : 0;
+        int tries = 0;
+        for (;;) {
+            rc = most_request_wait(MOST_ECU_DME, uds, n, reply, cap, &len,
+                                   timeout_ms > MOST_WAIT_MIN_MS ? timeout_ms : MOST_WAIT_MIN_MS);
+            if (rc != MOST_BUSY || tries++ >= retries || !diag_running) break;
+            pause_until(bd_mono_ms() + MOST_BUSY_PAUSE_MS);
+        }
+        if (rc == MOST_BUSY) {
+            if (++l->busy_streak >= (unsigned)MOST_BUSY_STREAK) {
+                l->busy_quiet_until = bd_mono_ms() + MOST_BUSY_QUIET_MS;
+                l->busy_streak = 0;
+            }
+            rc = MOST_NOROUTE;
+        } else if (rc == MOST_REPLY) {
+            l->busy_streak = 0;
+        }
+    }
     if (lock >= 0) {
         char waiting;
         /* Another worker asked for the lease during this request: let it in before the next one. */

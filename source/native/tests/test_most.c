@@ -121,6 +121,23 @@ static void route_refusal(void)
     static const uint8_t d[5] = { 0xF0, 0x63, 0x7F, 0x31, 0x31 };
     fake_dme_deliver_payload(0x050, d, sizeof d);
 }
+/* 21 busyRepeatRequest and 25 noResponseFromSubnetComponent mean the gateway is arbitrating,
+   not that the route is shut; the caller retries those and only those. */
+static void route_busy(void)
+{
+    static const uint8_t d[5] = { 0xF0, 0x63, 0x7F, 0x31, 0x21 };
+    fake_dme_deliver_payload(0x050, d, sizeof d);
+}
+static void route_no_subnet(void)
+{
+    static const uint8_t d[5] = { 0xF0, 0x63, 0x7F, 0x31, 0x25 };
+    fake_dme_deliver_payload(0x050, d, sizeof d);
+}
+static void route_refusal_no_nrc(void)
+{
+    static const uint8_t d[4] = { 0xF0, 0x63, 0x7F, 0x31 };
+    fake_dme_deliver_payload(0x050, d, sizeof d);
+}
 static void drop(void) { fake_dsi_disconnect(); }
 static void close_now(void) { most_close(); }
 static void reply_100(void)
@@ -588,6 +605,9 @@ int main(void)
     test_simple(fake_dme_hs_up, stale_then_ok, 2000, MOST_REPLY, 1);
     test_simple(fake_dme_hs_up, pending_then_ok, 2000, MOST_REPLY, 1);
     test_simple(fake_dme_hs_up, route_refusal, 2000, MOST_NOROUTE, 0);
+    test_simple(fake_dme_hs_up, route_busy, 2000, MOST_BUSY, 0);
+    test_simple(fake_dme_hs_up, route_no_subnet, 2000, MOST_BUSY, 0);
+    test_simple(fake_dme_hs_up, route_refusal_no_nrc, 2000, MOST_NOROUTE, 0);
     test_simple(fake_dme_hs_up, reply_100, 300, MOST_TIMEOUT, 0);   /* over 64 inner bytes: dropped */
     test_nrc_is_a_reply();
     test_no_target();

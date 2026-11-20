@@ -29,6 +29,7 @@ static struct {
     int n_refuse;
     struct { char prefix[HEX_MAX]; uint8_t reply[REPLY_MAX]; size_t n; } raw[MAX_RAW];
     int n_raw;
+    struct { char prefix[HEX_MAX]; uint8_t nrc; int left; } tbusy;
     int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
     uint8_t slot[REQ_MAX];
     size_t slot_n;
@@ -197,10 +198,18 @@ static void answer(const uint8_t *rq, size_t n, int seq)
     size_t on = 0;
     char hex[HEX_MAX];
     int drop, silent, refused, pend, hold, i;
+    uint8_t outer_nrc = 0x31;
     to_hex(hex, rq, n);
     pthread_mutex_lock(&g_mu);
     drop = g.drop_at && seq >= g.drop_at;
     if (drop) g.drop_at = 0;
+    if (g.tbusy.left != 0 && starts_with(hex, g.tbusy.prefix)) {
+        if (g.tbusy.left > 0) g.tbusy.left--;
+        g.tunnel_refused = 1;           /* this request only */
+        outer_nrc = g.tbusy.nrc;
+    } else if (g.tbusy.prefix[0]) {
+        g.tunnel_refused = 0;
+    }
     silent = g.silent_from > 0 && seq >= g.silent_from && (g.silent_n < 0 || seq < g.silent_from + g.silent_n);
     refused = g.tunnel_refused;
     pend = g.pending;
@@ -223,7 +232,7 @@ static void answer(const uint8_t *rq, size_t n, int seq)
     if (drop) {
         fake_dsi_disconnect();
     } else if (refused) {
-        static const uint8_t outer[] = { 0xF0, 0x63, 0x7F, 0x31, 0x31 };
+        const uint8_t outer[] = { 0xF0, 0x63, 0x7F, 0x31, outer_nrc };
         fake_dme_deliver_payload(0x050, outer, sizeof outer);
     } else if (on) {
         for (i = 0; i < pend; i++) fake_dme_deliver_tunnel_reply(0x050, pending, sizeof pending);
@@ -320,6 +329,17 @@ void fake_dme_raw(const char *hex_request_prefix, const uint8_t *reply, size_t n
         g.raw[g.n_raw].n = n;
         g.n_raw++;
     }
+    pthread_mutex_unlock(&g_mu);
+}
+
+/* Refuse one specific request at the tunnel layer, so the counter cannot be eaten by the
+   handshake traffic that fake_dme_tunnel_refused() also answers. */
+void fake_dme_tunnel_busy_for(const char *hex_prefix, uint8_t nrc, int times)
+{
+    pthread_mutex_lock(&g_mu);
+    snprintf(g.tbusy.prefix, HEX_MAX, "%s", hex_prefix);
+    g.tbusy.nrc = nrc;
+    g.tbusy.left = times == 0 ? -1 : times;
     pthread_mutex_unlock(&g_mu);
 }
 

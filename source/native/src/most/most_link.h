@@ -10,8 +10,11 @@
 /* MOST_REPLY:   *resp holds the ECU's final reply, positive or negative.
    MOST_TIMEOUT: the tunnel is up but the ECU stayed silent (or pending past the 5 s cap).
    MOST_CLOSED:  DSI is down or closed; close and give up on this link.
-   MOST_NOROUTE: the tunnel refused this request (outer 7F 31); the next request starts clean. */
-enum most_rc { MOST_REPLY = 0, MOST_TIMEOUT = -1, MOST_CLOSED = -2, MOST_NOROUTE = -3 };
+   MOST_NOROUTE: the tunnel refused this request (outer 7F 31); the next request starts clean.
+   MOST_BUSY:    the refusal was busyRepeatRequest or noResponseFromSubnetComponent, so the
+                 same request may succeed shortly; the caller decides whether to retry. */
+enum most_rc { MOST_REPLY = 0, MOST_TIMEOUT = -1, MOST_CLOSED = -2, MOST_NOROUTE = -3,
+               MOST_BUSY = -4 };
 
 /* MOST_UP:         informationConnect seen for key 0x06F0.
    MOST_NO_TARGET:  the wait timed out after a registry without the key.

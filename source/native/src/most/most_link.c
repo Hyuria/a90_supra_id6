@@ -44,6 +44,7 @@ struct most_ctx {
     int have_client, have_target;
     int registry_lacks_key;  /* decides NO_TARGET over NO_SERVER at the open timeout */
     int route_refused;       /* outer 7F 31 to the request in flight */
+    unsigned route_nrc;      /* its NRC byte, so the caller can tell busy from refused */
     int disconnected, thread_exited, closing;
     int waiting, reply_ready, pending_seen;
     uint8_t req[REQ_MAX];
@@ -193,7 +194,10 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     pthread_mutex_lock(&g_mu);
     if (!m->waiting || m->reply_ready || fkt != MOST_FKTID || n < 2) goto out;
     if (n >= 5 && p[2] == 0x7F && p[3] == 0x31 && p[4] == 0x78) { m->pending_seen = 1; wake(); goto out; }
-    if (n >= 4 && p[2] == 0x7F && p[3] == 0x31) { m->route_refused = 1; wake(); goto out; }
+    if (n >= 4 && p[2] == 0x7F && p[3] == 0x31) {
+        m->route_nrc = n >= 5 ? p[4] : 0;
+        m->route_refused = 1; wake(); goto out;
+    }
     if (most_tunnel_parse(p + 2, n - 2, MOST_ROUTINE, inner, m->resp_cap, &ilen) != 0) goto out;
     r = uds_check(m->req, m->req_len, inner, ilen);
     if (r == UDS_MISMATCH) goto out;   /* a reply to some other request */
@@ -311,6 +315,7 @@ enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
     if (!g_sync_inited) return MOST_CLOSED;
     pthread_mutex_lock(&g_mu);
     m->route_refused = 0;   /* a refusal answers one request only */
+    m->route_nrc = 0;
     if (m->closing || m->disconnected || m->thread_exited || !m->have_target ||
         uds_len == 0 || uds_len > sizeof m->req) {
         pthread_mutex_unlock(&g_mu);
@@ -349,7 +354,10 @@ enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
         if (ts_after(&dl, &hard)) dl = hard;
     }
     if (m->closing || m->disconnected || m->thread_exited) rc = MOST_CLOSED;
-    else if (m->route_refused) rc = MOST_NOROUTE;
+    else if (m->route_refused)
+        /* 21 busyRepeatRequest and 25 noResponseFromSubnetComponent are contention, not a
+           closed route: the gateway is arbitrating with whatever else holds the K-CAN. */
+        rc = (m->route_nrc == 0x21 || m->route_nrc == 0x25) ? MOST_BUSY : MOST_NOROUTE;
     else if (m->reply_ready) rc = MOST_REPLY;
     else rc = MOST_TIMEOUT;
     m->waiting = 0;

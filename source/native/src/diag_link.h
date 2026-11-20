@@ -18,6 +18,8 @@ struct diag_link {
     unsigned hsfz_fails;              /* failed HSFZ connects in a row */
     uint64_t retry_at, lease_until, most_retry_at;
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */
+    uint64_t busy_quiet_until;        /* contention is sustained: skip retries until then */
+    unsigned busy_streak;             /* consecutive requests that exhausted their retries */
 };
 
 extern volatile sig_atomic_t diag_running;          /* cleared by SIGINT and SIGTERM */

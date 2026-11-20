@@ -19,6 +19,8 @@ void fake_dme_refuse(const char *hex_prefix, uint8_t nrc, int times);   /* 0 tim
 void fake_dme_pending(int n);                                /* send n inner 7F 22 78 before each reply */
 void fake_dme_silent_window(int from_request, int n_requests);          /* n_requests < 0 = forever */
 void fake_dme_tunnel_refused(int on);                        /* outer 7F 31 31 */
+/* outer 7F 31 <nrc> to the next `times` sends whose hex starts with hex_prefix (0 = always) */
+void fake_dme_tunnel_busy_for(const char *hex_prefix, uint8_t nrc, int times);
 void fake_dme_drop_link_after(int n_requests);               /* the link is lost at request n, once */
 void fake_dme_hold_ms(int ms);       /* each reply, and the DSI thread's stop, take this long; 0 = 1 ms */
 int  fake_dme_count(const char *hex_prefix);

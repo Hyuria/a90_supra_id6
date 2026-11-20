@@ -250,6 +250,62 @@ static void test_most_nrc_is_minus2(void)
     finish(&l);
 }
 
+/* With an OBD dongle on the K-CAN the gateway answers most tunnel requests with
+   7F 31 21. The refusal comes back in milliseconds, so retrying the same request a few
+   times recovers the read instead of reporting the DID as unavailable. */
+static void test_most_busy_is_retried(void)
+{
+    static const unsigned char rq[] = {0x22,0x42,0x01}, prefix[] = {0x62,0x42,0x01};
+    struct diag_link l;
+    unsigned char reply[64];
+    unsigned negative = 0;
+    start(&l, "up", 0, 6801, DIAG_AUTO, DIAG_ONESHOT, 0);
+    CHECK(diag_link_reserve_oneshot(&l) == 1);
+    CHECK(diag_link_up(&l) == 1);
+    fake_dme_tunnel_busy_for("224201", 0x21, 2);
+    CHECK(diag_link_request(&l, 0x12, rq, 3, prefix, 3, reply, sizeof reply, 1600, &negative) > 0);
+    CHECK(fake_dme_count("224201") == 3);   /* two refusals, then the read */
+    finish(&l);
+}
+
+/* A plain 7F 31 31 is a closed route: retrying it only adds traffic, so the request must
+   go out exactly once. */
+static void test_most_noroute_is_not_retried(void)
+{
+    static const unsigned char rq[] = {0x22,0x42,0x01}, prefix[] = {0x62,0x42,0x01};
+    struct diag_link l;
+    unsigned char reply[64];
+    unsigned negative = 0;
+    start(&l, "up", 0, 6801, DIAG_AUTO, DIAG_ONESHOT, 0);
+    CHECK(diag_link_reserve_oneshot(&l) == 1);
+    CHECK(diag_link_up(&l) == 1);
+    fake_dme_tunnel_busy_for("224201", 0x31, 1);
+    CHECK(diag_link_request(&l, 0x12, rq, 3, prefix, 3, reply, sizeof reply, 1600, &negative) == -3);
+    CHECK(fake_dme_count("224201") == 1);
+    finish(&l);
+}
+
+/* Sustained contention: after three requests exhaust their retries the link stops retrying
+   for a while, so a fourth request costs one send rather than five. */
+static void test_most_busy_backs_off_when_sustained(void)
+{
+    static const unsigned char rq[] = {0x22,0x42,0x01}, prefix[] = {0x62,0x42,0x01};
+    struct diag_link l;
+    unsigned char reply[64];
+    unsigned negative = 0;
+    int i;
+    start(&l, "up", 0, 6801, DIAG_AUTO, DIAG_ONESHOT, 0);
+    CHECK(diag_link_reserve_oneshot(&l) == 1);
+    CHECK(diag_link_up(&l) == 1);
+    fake_dme_tunnel_busy_for("224201", 0x21, 0);   /* refuse every attempt */
+    for (i = 0; i < 3; i++)
+        CHECK(diag_link_request(&l, 0x12, rq, 3, prefix, 3, reply, sizeof reply, 1600, &negative) == -3);
+    CHECK(fake_dme_count("224201") == 15);         /* 3 x (1 + 4 retries) */
+    CHECK(diag_link_request(&l, 0x12, rq, 3, prefix, 3, reply, sizeof reply, 1600, &negative) == -3);
+    CHECK(fake_dme_count("224201") == 16);         /* quiet period: one send, no retries */
+    finish(&l);
+}
+
 static void test_most_slot_echo(void)
 {
     static const unsigned char rq[] = {0x2f,0x01,0x02}, prefix[] = {0x6f,0x01,0x02};
@@ -641,6 +697,9 @@ int main(void)
     RUN(test_transport_hsfz_never_most);
     RUN(test_no_library_disables_most);
     RUN(test_most_nrc_is_minus2);
+    RUN(test_most_busy_is_retried);
+    RUN(test_most_noroute_is_not_retried);
+    RUN(test_most_busy_backs_off_when_sustained);
     RUN(test_most_slot_echo);
     RUN(test_most_timeout_is_minus3_and_kept);
     RUN(test_most_closed_is_minus1_lost);
