@@ -37,7 +37,7 @@ The installer accepts the exact firmware and framework pairs in [installer-profi
 | M17345I | Both framework hashes match M17365I and L17252I. |
 | R19101I | Both framework hashes match R19144I, Q18491I and T18501I. |
 | S19221I | Both framework hashes match S19322I. |
-| T23235J | Both framework hashes from the 1280 × 480 Supra in [#37](https://github.com/inotbarnacle/ID6_apps_prerelease/issues/37) exactly match the existing Y23236I profile. [The owner confirmed](https://github.com/inotbarnacle/ID6_apps_prerelease/issues/37#issuecomment-6990226041) that BoostDeck and Engine Fault Codes work after a parked restart with the car's diagnostic gateway configured. Transmission temperature stays blank because its EGS rejects the existing DID [#79](https://github.com/inotbarnacle/ID6_apps_prerelease/issues/79). |
+| T23235J | Both framework hashes from the 1280 × 480 Supra in [#37](https://github.com/inotbarnacle/ID6_apps_prerelease/issues/37) exactly match the existing Y23236I profile. [The owner confirmed](https://github.com/inotbarnacle/ID6_apps_prerelease/issues/37#issuecomment-6990226041) that BoostDeck and Engine Fault Codes work after a parked restart with the car's diagnostic gateway configured. Transmission temperature stays blank because its EGS rejects the existing DID [#79](https://github.com/inotbarnacle/ID6_apps_prerelease/issues/79) — consistent with the A90 reading it from the DME instead ([A90.md](A90.md)). |
 
 ### Firmware reports still needing evidence
 
