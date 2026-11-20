@@ -114,8 +114,15 @@ static unsigned current_map(control_link fd, const unsigned char *address, unsig
 static void control(control_link fd, const char *mode, unsigned value) {
     unsigned char reply[512];
     unsigned negative;
-    int profile=bm3_profile(fd), n;
-    if (profile<0) return;
+    /* --current-map, --map and --burbles index profiles[] for the addresses their
+       0x23 reads and 0x3D writes need, so they require a recognised CustomROM.
+       --flap and --sound build fixed 0x2F and 0x2E requests that do not depend on
+       the tune at all, and are not gated on it. */
+    const int needs_profile = !strcmp(mode,"--current-map") || !strcmp(mode,"--map") ||
+                              !strcmp(mode,"--burbles");
+    int profile = needs_profile ? bm3_profile(fd) : -1;
+    int n;
+    if (needs_profile && profile<0) return;   /* bm3_profile() has already said why */
     if (!strcmp(mode,"--current-map")) {
         unsigned actual=current_map(fd,profiles[profile].map,&negative);
         if (actual) printf("Current map: %u\n",actual);

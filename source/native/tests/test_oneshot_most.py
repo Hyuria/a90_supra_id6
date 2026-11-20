@@ -78,6 +78,18 @@ class ControlsMostTest(unittest.TestCase):
                 self.assertIn("transport: MOST", r.stderr)
                 self.assertEqual(r.stdout.strip(), message)
 
+    def test_bootmod3_short_commands_are_not_gated_on_the_rom(self):
+        """--flap and --sound are fixed DME requests and must work on a tune whose ROM
+        signature cannot be read at all."""
+        for args, message in [
+            (["--flap", "1"], "Exhaust flap request accepted by DME."),
+            (["--sound", "1"], "Active Sound request accepted by DME."),
+        ]:
+            with self.subTest(args=args):
+                r = self.disconnected("bootmod3", args, "bm3-unknown")
+                self.assertEqual(r.returncode, 0)
+                self.assertEqual(r.stdout.strip(), message)
+
     def test_bootmod3_blocks_unknown_rom(self):
         r = self.disconnected("bootmod3", ["--map", "2"], "bm3-unknown")
         self.assertEqual(r.stdout.strip(), "This Bootmod3 CustomROM is outside the supported profile list.")
