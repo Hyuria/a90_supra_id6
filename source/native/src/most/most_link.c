@@ -9,6 +9,7 @@
  * still lock them safely. Reply bytes are only read byte-wise. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+#include <stdio.h>
 #include <pthread.h>
 #include <signal.h>
 #include <string.h>
@@ -184,12 +185,27 @@ static void h_target_down(void *u)
 
 /* A FktID 0x050 report: [src][tgt], then either 71 01 <routine> <ecu> <len:2> <inner> (the ECU's reply) or
    7F 31 <nrc> (the tunnel routine itself refused). 7F 31 78 and an inner 7F xx 78 mean pending: keep waiting. */
+/* Probe mode: print every report rather than parsing it as a tunnel frame. Set only while
+   most_probe_fn waits, so the normal path is untouched. */
+static int g_probe, g_probe_seen;
+
 static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t n)
 {
     struct most_ctx *m = u;
     static uint8_t inner[MOST_INNER_MAX];   /* static: small DSI thread stack; reports are serialized */
     size_t ilen = 0;
     enum uds_result r;
+    if (g_probe) {
+        size_t k;
+        fprintf(stderr, "[probe] fkt=%03X op=%X len=%u p=", (unsigned)fkt, (unsigned)op, (unsigned)n);
+        for (k = 0; k < n && k < 96; k++) fprintf(stderr, "%02x", p[k]);
+        fprintf(stderr, "%s\n", n > 96 ? "..." : "");
+        pthread_mutex_lock(&g_mu);
+        g_probe_seen++;
+        wake();
+        pthread_mutex_unlock(&g_mu);
+        return;
+    }
     (void)op;
     pthread_mutex_lock(&g_mu);
     if (!m->waiting || m->reply_ready || fkt != MOST_FKTID || n < 2) goto out;
@@ -372,6 +388,33 @@ enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
 {
     return most_request_wait(ecu, uds, uds_len, resp, resp_cap < REPLY_CAP_DEF ? resp_cap : REPLY_CAP_DEF,
                              resp_len, (unsigned)g_most.timeout_ms);
+}
+
+int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
+                  const uint8_t *payload, size_t n, unsigned wait_ms)
+{
+    struct timespec dl;
+    int seen;
+    pthread_mutex_lock(&g_mu);
+    g_probe = 1;
+    g_probe_seen = 0;
+    pthread_mutex_unlock(&g_mu);
+    if (dsi_send_fn(fblock, inst, fkt, op, payload, n) != 0) {
+        pthread_mutex_lock(&g_mu);
+        g_probe = 0;
+        pthread_mutex_unlock(&g_mu);
+        return -1;
+    }
+    /* No reply is itself a result: an FBlock that ignores us is as informative as one that
+       answers, so this always waits the full window rather than stopping at the first report. */
+    deadline_in(&dl, (int)wait_ms);
+    pthread_mutex_lock(&g_mu);
+    while (wait_until(&dl) != ETIMEDOUT)
+        ;
+    seen = g_probe_seen;
+    g_probe = 0;
+    pthread_mutex_unlock(&g_mu);
+    return seen;
 }
 
 int most_close(void)

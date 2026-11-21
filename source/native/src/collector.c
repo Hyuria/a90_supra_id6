@@ -369,6 +369,41 @@ int main(int argc, char **argv) {
 
 static int trace_reads = 0;
 static int ring_dump = 0;
+static const char *mfn_spec = 0;
+
+/* --mfn FB.INST.FKT.OP[:hexpayload] -- one arbitrary MOST function call, printing whatever
+   comes back. FBlocks on the ring answer without the gateway crossing the UDS tunnel needs,
+   so this is the tool for finding a channel the OBD dongle cannot contend with. */
+static int run_mfn(const char *spec)
+{
+    unsigned fb, inst, fkt, op;
+    unsigned char payload[64];
+    size_t n = 0;
+    const char *colon = strchr(spec, ':');
+    int seen;
+    if (sscanf(spec, "%x.%x.%x.%x", &fb, &inst, &fkt, &op) != 4 ||
+        fb > 0xFF || inst > 0xFF || fkt > 0xFFF || op > 0xF) {
+        fprintf(stderr, "Usage: --mfn FB.INST.FKT.OP[:hexpayload]  e.g. 06.F0.000.1\n");
+        return 2;
+    }
+    if (colon) {
+        const char *h = colon + 1;
+        while (h[0] && h[1] && n < sizeof payload) {
+            unsigned b;
+            if (sscanf(h, "%2x", &b) != 1) { fprintf(stderr, "bad hex payload\n"); return 2; }
+            payload[n++] = (unsigned char)b;
+            h += 2;
+        }
+    }
+    if (most_open(4000) != MOST_UP) { fprintf(stderr, "MOST open failed\n"); return 1; }
+    fprintf(stderr, "[probe] sending fblock=%02X inst=%02X fkt=%03X op=%X len=%u\n",
+            fb, inst, fkt, op, (unsigned)n);
+    seen = most_probe_fn((unsigned char)fb, (unsigned char)inst, (unsigned short)fkt,
+                         (unsigned char)op, n ? payload : 0, n, 3000);
+    fprintf(stderr, "[probe] reports=%d\n", seen);
+    most_close();
+    return seen > 0 ? 0 : 1;
+}
 static void pause_ms(int ms) { while (diag_running && poll(0, 0, ms) < 0 && errno == EINTR) {} }
 
 static int decode_reply(unsigned ecu, unsigned did, const unsigned char *reply, int n, double *value) {
@@ -523,6 +558,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--session")) session = 1;
         else if (!strcmp(argv[i], "--trace")) trace_reads = 1;
         else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
+        else if (!strcmp(argv[i], "--mfn") && i + 1 < (unsigned)argc) mfn_spec = argv[++i];
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < (unsigned)argc) port = number(argv[++i],1,65535);
@@ -531,7 +567,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--session]\n", argv[0]); return 2; }
     }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
@@ -546,6 +582,7 @@ int main(int argc, char **argv) {
        costs the DSI thread time during the handshake, and because a traced run has to
        stay comparable with the ones taken before this existed. */
     if (ring_dump) most_log_level(MOST_LOG_D);
+    if (mfn_spec) return run_mfn(mfn_spec);
     if (session && (parent <= 1 || demo)) return 2;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) { perror("UDP socket"); return 1; }
