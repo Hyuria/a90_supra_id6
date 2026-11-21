@@ -368,6 +368,7 @@ int main(int argc, char **argv) {
 #include "most/most_link.h"
 
 static int trace_reads = 0;
+static int ring_dump = 0;
 static void pause_ms(int ms) { while (diag_running && poll(0, 0, ms) < 0 && errno == EINTR) {} }
 
 static int decode_reply(unsigned ecu, unsigned did, const unsigned char *reply, int n, double *value) {
@@ -521,6 +522,7 @@ int main(int argc, char **argv) {
 #endif
         else if (!strcmp(argv[i], "--session")) session = 1;
         else if (!strcmp(argv[i], "--trace")) trace_reads = 1;
+        else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < (unsigned)argc) port = number(argv[++i],1,65535);
@@ -529,7 +531,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--session]\n", argv[0]); return 2; }
     }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
@@ -540,6 +542,10 @@ int main(int argc, char **argv) {
     diag_link_init(&link, &cfg);
     diag_link_signals();
     if (trace_reads) most_log_level(MOST_LOG_I);
+    /* Dumps the ring's device/FBlock registry. Kept out of --trace because printing it
+       costs the DSI thread time during the handshake, and because a traced run has to
+       stay comparable with the ones taken before this existed. */
+    if (ring_dump) most_log_level(MOST_LOG_D);
     if (session && (parent <= 1 || demo)) return 2;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) { perror("UDP socket"); return 1; }

@@ -371,11 +371,25 @@ static void read_registry(void *stream)
             return;
     /* The ring's own enumeration. A key is fblock<<8 | inst, so these pairs are the FBlock
        map of every device on the ring -- the only listing we get, and until now it was
-       only ever tested for our own key and then dropped. */
-    for (i = 0; i < n; i++)
-        most_log(MOST_LOG_I, "dsi", "registry device 0x%04X key 0x%04X fblock 0x%02X inst 0x%02X",
-                 (unsigned)pairs[2 * i], (unsigned)pairs[2 * i + 1],
-                 (unsigned)(pairs[2 * i + 1] >> 8), (unsigned)(pairs[2 * i + 1] & 0xFF));
+       only ever tested for our own key and then dropped.
+       At MOST_LOG_D, not I, and batched: this runs on the DSI thread that also delivers
+       informationConnect, and on the car the ring's 113 pairs written a line apiece
+       blocked it long enough that the target-up wait timed out and the open failed with
+       "no server". --trace must also stay byte-for-byte what it was, so that a traced run
+       stays comparable with earlier ones; --ring is what asks for this. */
+    if (g_loglevel >= MOST_LOG_D) {
+        char line[200];
+        unsigned used = 0, k = 0;
+        line[0] = 0;
+        for (i = 0; i < n; i++) {
+            used += (unsigned)snprintf(line + used, sizeof line - used, " %04X:%04X",
+                                       (unsigned)pairs[2 * i], (unsigned)pairs[2 * i + 1]);
+            if (++k == 16 || i + 1 == n) {
+                most_log(MOST_LOG_D, "dsi", "registry device:key%s", line);
+                used = 0; k = 0; line[0] = 0;
+            }
+        }
+    }
     if (g_h.registry) g_h.registry(g_u, pairs, (int)n);
 }
 
