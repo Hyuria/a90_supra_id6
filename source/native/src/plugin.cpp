@@ -341,6 +341,25 @@ void BoostDeck::loadAssignments() {
         memcpy(signals_[profile],data+3+profile*stride,kBarCount);
 }
 
+/* TEMPORARY PROBE. v0.7.4 moved the tile captions out of baked artwork (the old 56300 was
+   20908 bytes of drawn text; the shipped one is 3166 and effectively blank) into Richtext
+   labels, which render at the head unit's default size -- noticeably larger. Nothing in
+   this repo, the shipped XMLs or the framework stubs records what markup this platform's
+   Richtext accepts, so each tile carries a different candidate: whichever reads smaller
+   without showing its own tags is the syntax. Slot order is column-major: slots 0/1 are
+   the left column top/bottom, 2/3 the next, 6/7 the right pair, 8 the vertical gauge. */
+static const char *const kCaptionProbe[] = {
+    "%s",                                    /* 0: control, unchanged */
+    "<font size=\"70%%\">%s</font>",         /* 1 */
+    "<p style=\"font-size:70%%\">%s</p>",    /* 2 */
+    "<span style=\"font-size:70%%\">%s</span>", /* 3 */
+    "<font size=\"-2\">%s</font>",           /* 4 */
+    "<small>%s</small>",                     /* 5 */
+    "<font size=\"10\">%s</font>",           /* 6 */
+    "<font pointsize=\"10\">%s</font>",      /* 7 */
+    "<text size=\"10\">%s</text>"            /* 8 */
+};
+
 void BoostDeck::updateAssignments() {
     for (unsigned i=0;i<kBarCount;++i) {
         char name[64];
@@ -349,7 +368,10 @@ void BoostDeck::updateAssignments() {
         const unsigned signal=signals_[diesel_][i];
         const char* caption=signal==BD_ETHANOL && i==kVerticalSlot ? "Active E" :
                             signal==BD_TRANS ? "Transmission" : bd_name(signal);
-        updateModel(370u+i,bmw::BasicString<char>(caption));
+        char probed[192];
+        const unsigned probes=sizeof kCaptionProbe/sizeof kCaptionProbe[0];
+        snprintf(probed,sizeof probed,i<probes?kCaptionProbe[i]:"%s",caption);
+        updateModel(370u+i,bmw::BasicString<char>(probed));
     }
     updateModel(360u,bmw::BasicString<char>(diesel_ ? "Selected: Diesel" : "Selected: Gasoline"));
     refresh();
