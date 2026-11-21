@@ -27,6 +27,10 @@ enum most_open_rc { MOST_UP = 0, MOST_NO_TARGET = -1, MOST_NO_SERVER = -2, MOST_
 
 /* Waits for the MOST client, registers the key, then waits for the target, each phase bounded by
    timeout_ms. timeout_ms is also most_request's wait. A failed open leaves the close to the caller. */
+/* Register for a different FBlock before most_open. A reply only reaches us if we hold
+   that block's key, so probing anything but the tunnel's 06.F0 needs this first. */
+void most_set_target(uint8_t fblock, uint8_t inst);
+
 enum most_open_rc most_open(int timeout_ms);
 /* Optional: once *running reads 0, most_open and most_request_wait stop waiting within 100 ms, as a
    timeout. NULL, the default, waits the full time. */

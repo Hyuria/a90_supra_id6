@@ -23,6 +23,21 @@
 #define MOST_FBLOCK      0x06
 #define MOST_INSTANCE    0xF0
 #define MOST_KEY         ((uint16_t)((MOST_FBLOCK << 8) | MOST_INSTANCE))
+
+/* The target we register for. The tunnel always wants 06.F0, but --mfn needs to address
+   other FBlocks, and a reply only reaches us if we registered that block's key: probing
+   06.F2 and 06.FA -- the same device 0x1002 as 06.F0 -- returned nothing at all until the
+   registration followed the target. */
+static uint8_t  g_tgt_fb   = MOST_FBLOCK;
+static uint8_t  g_tgt_inst = MOST_INSTANCE;
+static uint16_t g_tgt_key  = MOST_KEY;
+
+void most_set_target(uint8_t fblock, uint8_t inst)
+{
+    g_tgt_fb = fblock;
+    g_tgt_inst = inst;
+    g_tgt_key = (uint16_t)((fblock << 8) | inst);
+}
 #define MOST_FKTID       0x050
 #define MOST_ROUTINE     0x0F0B
 #define MOST_DIAG_SRC    0x63
@@ -157,7 +172,7 @@ static void h_registry(void *u, const uint16_t *pairs, int n_pairs)
     struct most_ctx *m = u;
     int i;
     for (i = 0; i < n_pairs; i++)
-        if (pairs[2 * i + 1] == MOST_KEY) return;
+        if (pairs[2 * i + 1] == g_tgt_key) return;
     pthread_mutex_lock(&g_mu);
     m->registry_lacks_key = 1;
     pthread_mutex_unlock(&g_mu);
@@ -296,7 +311,7 @@ enum most_open_rc most_open(int timeout_ms)
     sync_init_once();
     memset(m, 0, sizeof *m);
     m->timeout_ms = timeout_ms;
-    dsi_client_set_target(MOST_KEY, MOST_FBLOCK, MOST_INSTANCE);   /* before the client runs */
+    dsi_client_set_target(g_tgt_key, g_tgt_fb, g_tgt_inst);   /* before the client runs */
     if (pthread_create(&m->thr, NULL, most_run, m) != 0) return MOST_NO_SERVER;
     m->thr_running = 1;
 

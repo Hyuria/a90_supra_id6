@@ -395,7 +395,9 @@ static int run_mfn(const char *spec)
             h += 2;
         }
     }
-    if (most_open(4000) != MOST_UP) { fprintf(stderr, "MOST open failed\n"); return 1; }
+    /* Register for the block we are about to address, not the tunnel's. */
+    most_set_target((unsigned char)fb, (unsigned char)inst);
+    if (most_open(4000) != MOST_UP) { fprintf(stderr, "MOST open failed (no target for %02X.%02X?)\n", fb, inst); return 1; }
     fprintf(stderr, "[probe] sending fblock=%02X inst=%02X fkt=%03X op=%X len=%u\n",
             fb, inst, fkt, op, (unsigned)n);
     seen = most_probe_fn((unsigned char)fb, (unsigned char)inst, (unsigned short)fkt,
