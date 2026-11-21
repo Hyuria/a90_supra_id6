@@ -81,6 +81,21 @@ const uint64_t kCdsStaleMs = 10000;
    -48 is an invalid-signal sentinel; 0 arrives with it.  A gauge must not show either,
    and no reading at or below freezing is worth displaying from this source. */
 const double kCdsMinTemp = 0.5;
+/* One read of the car's own CDS registry, plus a short list of candidate tyre keys.
+   The 266 names tested earlier came from one open-source library, and this car was only
+   ever asked about those -- anything BMW serves under a name that library never learned
+   went untested, which is exactly where tyre pressure would hide.  Sliced a few per tick
+   and bounded: a single synchronous pass over a long list is what the watchdog killed. */
+const char* const kCdsCandidates[] = {
+    "cds.apiRegistry",
+    "sensors.tirePressure", "sensors.tyrePressure", "sensors.tirePressureWarning",
+    "sensors.tireTemperature", "sensors.tyreTemperature",
+    "sensors.targetTirePressure", "sensors.tirePressureTarget",
+    "sensors.tires", "sensors.tyres", "sensors.wheelPressure",
+    "vehicle.tirePressure", "driving.tirePressure",
+    "sensors.TPMS", "sensors.rdc", "sensors.statusTyrePressure"
+};
+const unsigned kCdsCandidateCount = sizeof kCdsCandidates / sizeof kCdsCandidates[0];
 
 }
 
@@ -112,9 +127,13 @@ class BoostDeck : public bmw::PluginApp {
     double cds_oil_, cds_coolant_;
     uint64_t cds_oil_ms_, cds_coolant_ms_;
     unsigned cds_lines_;
+    unsigned cds_probe_i_;
     bool cdsTemperature(unsigned signal, double* out) const;
+    void cdsProbeStep();
+    static void cdsProbeEntry(void* self);
     void cdsStart();
-    void cdsRead();
+    void cdsRead(const char* name);
+    void cdsAppend(const char* line);
     bool onCdsValue(const bmw::BasicString<unsigned short>& value);
     static void cdsStartEntry(void* self);
     static void cdsReadEntry(void* self);
@@ -126,7 +145,7 @@ public:
           color_(0),
           metric_(false),
           retry_at_(0), diesel_(false), editing_(kBarCount),
-          cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0), cds_lines_(0) {
+          cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0), cds_lines_(0), cds_probe_i_(0) {
         resetDisplay();
     }
     virtual ~BoostDeck() { shutdown(); }
@@ -471,22 +490,34 @@ bool BoostDeck::onCdsValue(const bmw::BasicString<unsigned short>& value) {
     return true;
 }
 
+void BoostDeck::cdsAppend(const char* line) {
+    if (cds_lines_ >= kCdsLogMaxLines) return;   /* the poll runs for the plugin's life */
+    ++cds_lines_;
+    FILE* f = fopen(kCdsLog, "a");
+    if (!f) return;
+    fputs(line, f);
+    fputc('\n', f);
+    fclose(f);
+}
+
 bool BoostDeck::invokeCDSUpdate(bmw::BasicString<char>& property,
                                 bmw::BasicString<unsigned short>& value) {
-    char text[256];
+    /* Static, not on the stack: a registry listing is far larger than a temperature
+       reading and the framework thread's stack is not generous.  CDS updates arrive on
+       the one dispatcher thread, the assumption most_link.c already makes for reports. */
+    static char text[3072];
+    char line[3200];
     const char* key = property.raw();
+    cds_narrow(value, text, sizeof text);
     if (key && !strcmp(key, "engine.temperature")) {
-        cds_narrow(value, text, sizeof text);
         const uint64_t now = bd_mono_ms();
         double v;
         if (cds_field(text, "\"oil\"", &v) && v >= kCdsMinTemp)    { cds_oil_ = v;     cds_oil_ms_ = now; }
         if (cds_field(text, "\"engine\"", &v) && v >= kCdsMinTemp) { cds_coolant_ = v; cds_coolant_ms_ = now; }
-        if (cds_lines_ < kCdsLogMaxLines) {
-            ++cds_lines_;
-            FILE* f = fopen(kCdsLog, "a");
-            if (f) { fprintf(f, "%lu %s\n", static_cast<unsigned long>(now), text); fclose(f); }
-        }
     }
+    snprintf(line, sizeof line, "%lu %s = %s",
+             static_cast<unsigned long>(bd_mono_ms()), key ? key : "(null)", text);
+    cdsAppend(line);
     return bmw::PluginApp::invokeCDSUpdate(property, value);
 }
 
@@ -504,12 +535,12 @@ bool BoostDeck::cdsTemperature(unsigned signal, double* out) const {
     return true;
 }
 
-void BoostDeck::cdsRead() {
+void BoostDeck::cdsRead(const char* name) {
     bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
     on_value.m_obj = this;
     on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
                        ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
-    bmw::BasicString<char> key("engine.temperature");
+    bmw::BasicString<char> key(name);
     cdsGetPropertyAsync(key, on_value);
 }
 
@@ -524,10 +555,26 @@ void BoostDeck::cdsStart() {
                        ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
     cdsAddPropertyChangedEventHandler(key, 1000u, on_value);
     post(new RepeatingTask(&BoostDeck::cdsReadEntry, this, this, kCdsPollMs, 0u), kCdsPollMs);
+    post(new RepeatingTask(&BoostDeck::cdsProbeEntry, this, this, 1000u, 8u), 1000u);
 }
 
+/* Four keys per tick, not sixteen in a row.  Available ones are read so their payload
+   is on record: a key that exists tells us little, what it carries tells us everything. */
+void BoostDeck::cdsProbeStep() {
+    char line[256];
+    for (unsigned n = 0; n < 4u && cds_probe_i_ < kCdsCandidateCount; ++n, ++cds_probe_i_) {
+        const char* name = kCdsCandidates[cds_probe_i_];
+        bmw::BasicString<char> key(name);          /* the call takes a non-const ref */
+        if (cdsIsPropertyAvailable(key) == 0u) continue;
+        snprintf(line, sizeof line, "available %s", name);
+        cdsAppend(line);
+        cdsRead(name);
+    }
+}
+
+void BoostDeck::cdsProbeEntry(void* self) { static_cast<BoostDeck*>(self)->cdsProbeStep(); }
 void BoostDeck::cdsStartEntry(void* self) { static_cast<BoostDeck*>(self)->cdsStart(); }
-void BoostDeck::cdsReadEntry(void* self)  { static_cast<BoostDeck*>(self)->cdsRead(); }
+void BoostDeck::cdsReadEntry(void* self)  { static_cast<BoostDeck*>(self)->cdsRead("engine.temperature"); }
 
 void BoostDeck::refresh() {
     uint64_t elapsed=received_ ? bd_mono_ms()-received_ : static_cast<uint64_t>(BD_STALE_MS);

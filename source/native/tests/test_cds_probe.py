@@ -39,7 +39,18 @@ assert "bmw::PluginApp::invokeCDSUpdate(property, value)" in override, \
 for noisy in (r"\bstderr\b", r"\bstdout\b", r"\bprintf\s*\(", r"\bputs\s*\("):
     assert not re.search(noisy, override), \
         "writing to the console from a framework callback starved the DSI link before"
-assert re.search(r"cds_lines_\s*<\s*kCdsLogMaxLines", override), "the CDS log is unbounded"
+assert re.search(r"cds_lines_\s*>=\s*kCdsLogMaxLines", body_of("void BoostDeck::cdsAppend(")), \
+    "the CDS log is unbounded"
+
+# the candidate list is the shape that killed the plugin before: keep it short, keep it
+# sliced across ticks, and never let it grow back into a full property survey
+step = body_of("void BoostDeck::cdsProbeStep()")
+assert re.search(r"n\s*<\s*\d+u\s*&&", step), "the candidate probe is not sliced per tick"
+candidates = re.search(r"kCdsCandidates\[\]\s*=\s*\{(.*?)\};", src, re.S)
+assert candidates, "no candidate list found"
+names = re.findall(r'"([^"]+)"', candidates.group(1))
+assert len(names) <= 32, "candidate list has grown to %d; that is a survey again" % len(names)
+assert "cds.apiRegistry" in names, "the car's own registry is the point of the probe"
 
 # sentinel filter: the car reported oil 0 and -48 as live values
 assert "kCdsMinTemp" in src, "no sentinel filter on CDS temperatures"
