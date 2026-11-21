@@ -70,3 +70,4 @@ test: build/xdrive-control build/boostdeck-collector build/shift-deck build/mhd-
 	$(PYTHON) -B tests/test_drive_apps.py
 	$(PYTHON) -B tests/test_oneshot_most.py
 	$(PYTHON) -B tests/test_transport.py
+	$(PYTHON) -B tests/test_captions.py
