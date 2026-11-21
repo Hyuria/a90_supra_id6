@@ -255,7 +255,12 @@ void BoostDeck::startVisibleCollector() {
     const char *args[]={kCollector,"--host",gateway.host(),"--transport",transport.mode(),
                        "--session","--signals",selected,
                        0,0,0};
-    unsigned next=6;
+    /* First free slot, found rather than counted. A fixed 6 was correct until --transport
+       added two arguments above, after which --ethanol overwrote --signals and left its
+       value as a stray argument: the collector printed usage and exited, so the gauges had
+       no source at all. Deriving it cannot drift if an argument is inserted again. */
+    unsigned next=0;
+    while (next < sizeof args / sizeof args[0] && args[next]) ++next;
     if (mask & (1u<<BD_ETHANOL)) args[next++]="--ethanol";
     if (diesel_) args[next]="--diesel";
     collector_=launch(args,-1);
