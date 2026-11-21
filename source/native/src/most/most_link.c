@@ -243,10 +243,18 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     size_t ilen = 0;
     enum uds_result r;
     if (g_probe) {
-        size_t k;
-        fprintf(stderr, "[probe] fkt=%03X op=%X len=%u p=", (unsigned)fkt, (unsigned)op, (unsigned)n);
-        for (k = 0; k < n && k < 512; k++) fprintf(stderr, "%02x", p[k]);
-        fprintf(stderr, "%s\n", n > 512 ? "..." : "");
+        /* One write, not one per byte. The caller prints its own lines from another thread onto
+           the same unbuffered stream, and fprintf is not atomic, so a payload emitted a byte at
+           a time gets cut in half by whatever the other thread writes next. A ring walk produced
+           exactly that, and a spliced payload is indistinguishable from a short one. */
+        static char line[1200];
+        size_t k, used = 0;
+        used = (size_t)snprintf(line, sizeof line, "[probe] fkt=%03X op=%X len=%u p=",
+                                (unsigned)fkt, (unsigned)op, (unsigned)n);
+        for (k = 0; k < n && k < 512 && used + 3 < sizeof line; k++)
+            used += (size_t)snprintf(line + used, sizeof line - used, "%02x", p[k]);
+        snprintf(line + used, sizeof line - used, "%s\n", n > 512 ? "..." : "");
+        fputs(line, stderr);
         pthread_mutex_lock(&g_mu);
         if (g_probe_seen == 0 && g_probe_out && g_probe_out_len) {
             size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;

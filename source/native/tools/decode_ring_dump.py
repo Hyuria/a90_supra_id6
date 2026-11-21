@@ -53,6 +53,16 @@ def transforms_u16(v):
     yield "raw*0.1-40", v * 0.1 - 40.0
     yield "(raw-2731)/10 K->C", (v - 2731) / 10.0
     yield "raw/32", v / 32.0
+    # The offsets below were only in the u8 table at first, and their absence here meant the
+    # one channel already confirmed on the car -- 05.00 fkt C09, four u16 holding degF+40 --
+    # could not be found by the tool that was built to find it. Any width a value can be stored
+    # in needs the same candidate offsets, or a miss says nothing.
+    yield "raw-40", v - 40.0
+    yield "raw-50", v - 50.0
+    yield "raw/2", v / 2.0
+    yield "(raw-40)F->C", ((v - 40.0) - 32.0) * 5.0 / 9.0
+    yield "raw/10-40", v / 10.0 - 40.0
+    yield "raw/4", v / 4.0
 
 
 def fields(payload):
@@ -89,6 +99,47 @@ def quadruplets(payload):
     return hits
 
 
+
+RECORD_STARTS = ("RUN t=", "REG dev=", "BLK t=", "BLKFAIL ", "FNLIST ", "FN t=",
+                 "DID t=", "END t=", "[probe] ")
+
+
+def unsplice(lines):
+    """The dump is written by two threads to one unbuffered stream, and the probe print emits
+    its payload a byte at a time, so a line can be cut in half by another thread's line landing
+    inside it. Split any line that has a second record starting inside it, then give a bare-hex
+    orphan back to the probe line above it when that line's declared len says bytes are missing.
+    Repairs are counted and reported: a silently patched capture is worse than a short one."""
+    out, repairs = [], 0
+    for line in lines:
+        rest = line
+        while True:
+            cut = min((rest.find(tok, 1) for tok in RECORD_STARTS
+                       if rest.find(tok, 1) > 0), default=-1)
+            if cut < 0:
+                break
+            out.append(rest[:cut])
+            repairs += 1
+            rest = rest[cut:]
+        out.append(rest)
+    merged, i = [], 0
+    while i < len(out):
+        line = out[i]
+        m = RE_PROBE.match(line)
+        if m and i + 1 < len(out):
+            want, have = int(m.group(3)), len(m.group(4)) // 2
+            nxt = out[i + 1].strip()
+            if have < want and nxt and len(nxt) % 2 == 0 \
+                    and all(c in "0123456789abcdefABCDEF" for c in nxt) \
+                    and have + len(nxt) // 2 == want:
+                line = line + nxt
+                i += 1
+                repairs += 1
+        merged.append(line)
+        i += 1
+    return merged, repairs
+
+
 def parse(path):
     run = {"path": path, "truncated": None}
     registry = []
@@ -97,9 +148,13 @@ def parse(path):
     cur_pass = None
     cur_fn = None
 
-    with open(path, "r", errors="replace") as fh:
-        for line in fh:
-            line = line.rstrip("\n")
+    raw = open(path, "rb").read()
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8",
+                      errors="replace").replace("\r\n", "\n").lstrip("\ufeff")
+    body, repairs = unsplice(text.split("\n"))
+    run["repairs"] = repairs
+    if True:
+        for line in body:
             m = RE_RUN.match(line)
             if m:
                 run["budget_s"] = int(m.group(2)); run["pairs"] = int(m.group(3)); continue
@@ -197,6 +252,9 @@ def main():
         print("=" * 78)
         print("%s  budget=%ss pairs=%s truncated=%s"
               % (path, run.get("budget_s", "?"), run.get("pairs", "?"), run.get("truncated")))
+        if run.get("repairs"):
+            print("%d line(s) repaired: two threads share one stream and a line was cut in half"
+                  % run["repairs"])
         print("=" * 78)
 
         by_dev = OrderedDict()
