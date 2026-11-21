@@ -26,7 +26,9 @@ probe = body_of("void BoostDeck::cdsProbe()")
 # snprintf into a buffer is fine -- it is writing to the console that starved the
 # link -- so match printf only as a whole word, not inside snprintf.
 for noisy in (r"\bstderr\b", r"\bstdout\b", r"\bfprintf\s*\(", r"\bprintf\s*\(", r"\bputs\s*\("):
-    for where, name in ((probe, "cdsProbe"), (override, "invokeCDSUpdate")):
+    for where, name in ((probe, "cdsProbe"), (override, "invokeCDSUpdate"),
+                        (body_of("void BoostDeck::cdsPoll()"), "cdsPoll"),
+                        (body_of("bool BoostDeck::onCdsPollValue("), "onCdsPollValue")):
         assert not re.search(noisy, where), \
             "%s writes to the console (%s); that starved the DSI link before" % (name, noisy)
 
@@ -43,4 +45,10 @@ assert len(set(names)) == len(names), "duplicate CDS keys"
 assert re.search(r"kCdsProbeMaxLines\s*=\s*\d+", src), "probe output is unbounded"
 assert "cds_lines_ >= kCdsProbeMaxLines" in src, "the line cap is declared but not enforced"
 
-print("cds probe: %d properties, chains to base, file-bound output" % len(names))
+# the timed sampler must terminate: RepeatingTask reposts itself
+poll = body_of("void BoostDeck::cdsProbe()")
+assert "RepeatingTask" in poll, "the timed CDS sample is not started"
+assert re.search(r"RepeatingTask\([^)]*,\s*\d+u,\s*\d+u\)", poll), \
+    "RepeatingTask needs a finite repeat count or it reposts forever"
+
+print("cds probe: %d properties, chains to base, bounded sampler, file-bound output" % len(names))

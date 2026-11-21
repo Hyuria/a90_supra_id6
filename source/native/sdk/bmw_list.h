@@ -222,13 +222,19 @@ public:
     //     The property key is ASCII ("engine.temperature"); values arrive as UTF-16
     //     JSON.  Note the non-const key reference: callers need a named BasicString.
     typedef Delegate<bool, const BasicString<unsigned short>&> CDSDelegate;
-    bool cdsIsPropertyAvailable(BasicString<char>&);                                      // _ZN3bmw9PluginApp22cdsIsPropertyAvailableERNS_11BasicStringIcEE
-    bool cdsGetPropertyAsync(BasicString<char>&, const CDSDelegate&);                     // _ZN3bmw9PluginApp19cdsGetPropertyAsyncERNS_11BasicStringIcEERKNS_8DelegateIbRKNS1_ItEEvvvEE
-    bool cdsSetPropertyAsync(BasicString<char>&, BasicString<unsigned short>&,
+    // These do not return a 0/1 bool: on the car both cdsAddPropertyChangedEventHandler
+    // calls came back 0x27F87C7C, which g++ passed straight through because it assumes
+    // a bool is already 0 or 1.  Whether that is a handle or leftover register content
+    // from a void return is still open, so callers compare against 0 rather than trust
+    // it as a boolean.  The Itanium ABI does not mangle return types, so widening these
+    // does not change which symbols they bind to.
+    unsigned cdsIsPropertyAvailable(BasicString<char>&);                                      // _ZN3bmw9PluginApp22cdsIsPropertyAvailableERNS_11BasicStringIcEE
+    unsigned cdsGetPropertyAsync(BasicString<char>&, const CDSDelegate&);                     // _ZN3bmw9PluginApp19cdsGetPropertyAsyncERNS_11BasicStringIcEERKNS_8DelegateIbRKNS1_ItEEvvvEE
+    unsigned cdsSetPropertyAsync(BasicString<char>&, BasicString<unsigned short>&,
                              const unsigned char*, unsigned int);                         // _ZN3bmw9PluginApp19cdsSetPropertyAsyncERNS_11BasicStringIcEERNS1_ItEEPKhj
-    bool cdsAddPropertyChangedEventHandler(BasicString<char>&, unsigned int,
+    unsigned cdsAddPropertyChangedEventHandler(BasicString<char>&, unsigned int,
                                            const CDSDelegate&);                           // _ZN3bmw9PluginApp33cdsAddPropertyChangedEventHandlerERNS_11BasicStringIcEEjRKNS_8DelegateIbRKNS1_ItEEvvvEE
-    bool cdsRemovePropertyChangedEventHandler(BasicString<char>&);                        // _ZN3bmw9PluginApp36cdsRemovePropertyChangedEventHandlerERNS_11BasicStringIcEE
+    unsigned cdsRemovePropertyChangedEventHandler(BasicString<char>&);                        // _ZN3bmw9PluginApp36cdsRemovePropertyChangedEventHandlerERNS_11BasicStringIcEE
 
     // --- 34 primary virtuals in EXACT slot order (only params/const matter for the ABI) ---
     virtual ~PluginApp();                                                  // 0,1

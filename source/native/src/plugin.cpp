@@ -40,6 +40,28 @@ private:
     void* arg_;
 };
 
+/* Same contract, but reposts itself a fixed number of times before freeing.  Used to
+   sample CDS on a clock: a push subscription only reports changes, and at the whole-
+   degree resolution CDS returns, a warm engine at idle can legitimately sit still for
+   minutes -- which is indistinguishable from a stale value unless you ask repeatedly. */
+class RepeatingTask : public bmw::Runnable {
+public:
+    RepeatingTask(void (*fn)(void*), void* arg, bmw::PluginApp* app,
+                  unsigned every_ms, unsigned times)
+        : fn_(fn), arg_(arg), app_(app), every_(every_ms), left_(times) {}
+    virtual void run() {
+        fn_(arg_);
+        if (left_ && --left_) app_->post(this, every_);
+        else delete this;
+    }
+private:
+    void (*fn_)(void*);
+    void* arg_;
+    bmw::PluginApp* app_;
+    unsigned every_;
+    unsigned left_;
+};
+
 // In the installed AppFramework, this message reads a UInt32 key from its
 // Parcel and dispatches through the primary invokeDataUpdate virtual.
 const unsigned kDataUpdateMessage = 0x40000003u;
@@ -62,7 +84,7 @@ const char kAssignments[] = "/var/opt/hmi/data/ID5/BoostDeck.signals";
    a framework callback is what starved the DSI target-up wait during the MOST registry
    work, and a file is also what survives long enough to read over SSH afterwards. */
 const char kCdsProbe[] = "/var/opt/hmi/data/ID5/Plugins/BoostDeck/cds-probe.txt";
-const unsigned kCdsProbeMaxLines = 200;
+const unsigned kCdsProbeMaxLines = 400;
 
 }
 
@@ -93,6 +115,9 @@ class BoostDeck : public bmw::PluginApp {
     bool cds_header_logged_;
     void cdsProbe();
     static void cdsProbeEntry(void* self);
+    void cdsPoll();
+    static void cdsPollEntry(void* self);
+    bool onCdsPollValue(const bmw::BasicString<unsigned short>& value);
     bool onCdsValue(const bmw::BasicString<unsigned short>& value);
     void cdsAppend(const char* line);
 public:
@@ -438,6 +463,30 @@ bool BoostDeck::invokeCDSUpdate(bmw::BasicString<char>& property,
     return bmw::PluginApp::invokeCDSUpdate(property, value);
 }
 
+/* A timed one-shot read of the same property the subscription watches.  If these
+   track the engine while the subscription stays quiet, CDS is live and push simply
+   reports changes; if they repeat one frozen value, it is a cached snapshot and CDS
+   is no use as a gauge source.  Either answer is worth the two minutes. */
+bool BoostDeck::onCdsPollValue(const bmw::BasicString<unsigned short>& value) {
+    char text[512], line[640];
+    cds_narrow(value, text, sizeof text);
+    snprintf(line, sizeof line, "poll %lu %s",
+             static_cast<unsigned long>(bd_mono_ms()), text);
+    cdsAppend(line);
+    return true;
+}
+
+void BoostDeck::cdsPollEntry(void* self) { static_cast<BoostDeck*>(self)->cdsPoll(); }
+
+void BoostDeck::cdsPoll() {
+    bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
+    on_value.m_obj = this;
+    on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
+                       ::execImpl<BoostDeck, &BoostDeck::onCdsPollValue>;
+    bmw::BasicString<char> key("engine.temperature");
+    cdsGetPropertyAsync(key, on_value);
+}
+
 void BoostDeck::cdsProbeEntry(void* self) { static_cast<BoostDeck*>(self)->cdsProbe(); }
 
 void BoostDeck::cdsProbe() {
@@ -455,7 +504,7 @@ void BoostDeck::cdsProbe() {
     cdsAppend("-- available --");
     for (unsigned i = 0; i < count; ++i) {
         bmw::BasicString<char> key(kNames[i]);     /* the call takes a non-const ref */
-        if (!cdsIsPropertyAvailable(key)) continue;
+        if (cdsIsPropertyAvailable(key) == 0u) continue;
         const unsigned need = static_cast<unsigned>(strlen(kNames[i])) + 1u;
         if (used + need + 1u >= sizeof line) { cdsAppend(line); line[0] = '\0'; used = 0; }
         if (used) { line[used++] = ' '; line[used] = '\0'; }
@@ -474,11 +523,15 @@ void BoostDeck::cdsProbe() {
                        ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
     bmw::BasicString<char> temp("engine.temperature");
     bmw::BasicString<char> speed("driving.speedactual");
-    const bool a = cdsAddPropertyChangedEventHandler(temp, 1000u, on_value);
-    const bool b = cdsAddPropertyChangedEventHandler(speed, 0u, on_value);
-    snprintf(line, sizeof line, "-- subscribed engine.temperature(1000)=%d driving.speedactual(0)=%d --",
-             a ? 1 : 0, b ? 1 : 0);
+    const unsigned a = cdsAddPropertyChangedEventHandler(temp, 1000u, on_value);
+    const unsigned b = cdsAddPropertyChangedEventHandler(speed, 0u, on_value);
+    snprintf(line, sizeof line, "-- subscribed engine.temperature(1000)=%08x driving.speedactual(0)=%08x --",
+             a, b);
     cdsAppend(line);
+
+    /* Sample every two seconds for two minutes, timestamped, so a value that never
+       moves can be told apart from one that is never refreshed. */
+    post(new RepeatingTask(&BoostDeck::cdsPollEntry, this, this, 2000u, 60u), 2000u);
 }
 
 void BoostDeck::updateAssignments() {
