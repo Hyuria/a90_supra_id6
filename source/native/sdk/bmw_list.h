@@ -37,6 +37,10 @@ public:
     BasicString(const BasicString& o);           // _ZN3bmw11BasicStringIcEC1ERKS1_
     ~BasicString();                              // _ZN3bmw11BasicStringIcED1Ev
     BasicString& operator=(const BasicString&);  // _ZN3bmw11BasicStringIcEaSERKS1_
+    // Reading one: the COW buffer is NUL-terminated, so a bounded scan needs no
+    // assumption about the [-12..-1] header's field order.  Inline, so the layout
+    // above is unchanged.
+    const T* raw() const { return m_data; }
 };
 
 // --- 4-byte POD passed by value
@@ -209,6 +213,22 @@ public:
     // Return value, if any, unknown; unused.
     void triggerEvent(unsigned int event);                                // _ZN3bmw9PluginApp12triggerEventEj 0x5444
     void triggerEvent(unsigned int event, const Parcel& value);           // _ZN3bmw9PluginApp12triggerEventEjRKNS_6ParcelE 0x5464
+
+    // --- Car Data Service.  Vehicle signals the head unit already holds -- the same
+    //     property set RHMI apps read over BCL -- delivered in-process.  Nothing here
+    //     touches the diagnostic gateway, so these do not contend with a scan tool on
+    //     the OBD port.  Signatures demangled from libAppFramework.A.so; all five are
+    //     non-virtual, so declaring them does not disturb the 352-byte layout.
+    //     The property key is ASCII ("engine.temperature"); values arrive as UTF-16
+    //     JSON.  Note the non-const key reference: callers need a named BasicString.
+    typedef Delegate<bool, const BasicString<unsigned short>&> CDSDelegate;
+    bool cdsIsPropertyAvailable(BasicString<char>&);                                      // _ZN3bmw9PluginApp22cdsIsPropertyAvailableERNS_11BasicStringIcEE
+    bool cdsGetPropertyAsync(BasicString<char>&, const CDSDelegate&);                     // _ZN3bmw9PluginApp19cdsGetPropertyAsyncERNS_11BasicStringIcEERKNS_8DelegateIbRKNS1_ItEEvvvEE
+    bool cdsSetPropertyAsync(BasicString<char>&, BasicString<unsigned short>&,
+                             const unsigned char*, unsigned int);                         // _ZN3bmw9PluginApp19cdsSetPropertyAsyncERNS_11BasicStringIcEERNS1_ItEEPKhj
+    bool cdsAddPropertyChangedEventHandler(BasicString<char>&, unsigned int,
+                                           const CDSDelegate&);                           // _ZN3bmw9PluginApp33cdsAddPropertyChangedEventHandlerERNS_11BasicStringIcEEjRKNS_8DelegateIbRKNS1_ItEEvvvEE
+    bool cdsRemovePropertyChangedEventHandler(BasicString<char>&);                        // _ZN3bmw9PluginApp36cdsRemovePropertyChangedEventHandlerERNS_11BasicStringIcEE
 
     // --- 34 primary virtuals in EXACT slot order (only params/const matter for the ABI) ---
     virtual ~PluginApp();                                                  // 0,1

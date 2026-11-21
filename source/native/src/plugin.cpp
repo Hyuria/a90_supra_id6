@@ -27,6 +27,19 @@ typedef char bd_delegate_size[(sizeof(bmw::Delegate<bool,const bmw::Parcel&>)==8
 #endif
 
 namespace {
+/* Runs a plain function on the HMI dispatcher thread after a delay, then frees itself,
+   per the Runnable contract in the SDK header.  The CDS probe uses it to stay off the
+   init path: onInit is on the HMI's startup sequence and the framework may not have
+   its CDS connection up that early. */
+class DeferredTask : public bmw::Runnable {
+public:
+    DeferredTask(void (*fn)(void*), void* arg) : fn_(fn), arg_(arg) {}
+    virtual void run() { fn_(arg_); delete this; }
+private:
+    void (*fn_)(void*);
+    void* arg_;
+};
+
 // In the installed AppFramework, this message reads a UInt32 key from its
 // Parcel and dispatches through the primary invokeDataUpdate virtual.
 const unsigned kDataUpdateMessage = 0x40000003u;
@@ -45,6 +58,11 @@ const unsigned kVerticalSteps = 20;
 const unsigned kCaptionFirst = 56400;
 const unsigned kCaptionVerticalFirst = 56500;
 const char kAssignments[] = "/var/opt/hmi/data/ID5/BoostDeck.signals";
+/* The CDS probe reports to a file rather than stderr: writing 58 lines to stderr from
+   a framework callback is what starved the DSI target-up wait during the MOST registry
+   work, and a file is also what survives long enough to read over SSH afterwards. */
+const char kCdsProbe[] = "/var/opt/hmi/data/ID5/Plugins/BoostDeck/cds-probe.txt";
+const unsigned kCdsProbeMaxLines = 200;
 
 }
 
@@ -71,6 +89,12 @@ class BoostDeck : public bmw::PluginApp {
     char labels_[kBarCount][128];
     unsigned images_[kBarCount];
     void postPoll();
+    unsigned cds_lines_;
+    bool cds_header_logged_;
+    void cdsProbe();
+    static void cdsProbeEntry(void* self);
+    bool onCdsValue(const bmw::BasicString<unsigned short>& value);
+    void cdsAppend(const char* line);
 public:
     BoostDeck(bmw::IDispatcher& d, bmw::BasicString<char> name, unsigned maj, unsigned mn,
               bmw::RHMIInterfaceVersion rhmi, const bmw::Bundle& cfg, const bmw::Bundle& res)
@@ -78,13 +102,20 @@ public:
           received_(0), collector_(-1), stopping_(false), gauges_visible_(false),
           color_(0),
           metric_(false),
-          retry_at_(0), diesel_(false), editing_(kBarCount) {
+          retry_at_(0), diesel_(false), editing_(kBarCount),
+          cds_lines_(0), cds_header_logged_(false) {
         resetDisplay();
     }
     virtual ~BoostDeck() { shutdown(); }
     virtual bool onInit();
     virtual bool onFinalize() { shutdown(); return true; }
     virtual bool invokeDataUpdate(unsigned key, const bmw::Parcel& data);
+    /* Slot 30.  The framework delivers every CDS update here and its own
+       implementation routes them to the handlers registered with
+       cdsAddPropertyChangedEventHandler, so this records what arrived and then chains
+       -- swallowing it would break the delegates we just registered. */
+    virtual bool invokeCDSUpdate(bmw::BasicString<char>& property,
+                                 bmw::BasicString<unsigned short>& value);
     bool gaugeVisibility(const bmw::Parcel&);
     template <unsigned Color> bool changeColor(const bmw::Parcel&) {
         saveGaugePreferences(kPreferences, Color, metric_);
@@ -229,6 +260,9 @@ bool BoostDeck::onInit() {
         ++poll_generation_;
         postPoll();
     }
+    /* Read-only CDS probe, five seconds after init so it cannot delay the display.
+       Writes to cds-probe.txt and leaves the gauges alone. */
+    post(new DeferredTask(&BoostDeck::cdsProbeEntry, this), 5000u);
     return true;
 }
 
@@ -344,6 +378,107 @@ void BoostDeck::loadAssignments() {
     diesel_=data[2]!=0;
     for (unsigned profile=0;profile<2;++profile)
         memcpy(signals_[profile],data+3+profile*stride,kBarCount);
+}
+
+/* ---- Car Data Service probe -------------------------------------------------
+   Read-only.  It answers three questions a bench cannot: which CDS properties this
+   head unit admits to having, what engine.temperature actually contains on a B58,
+   and -- the point of the exercise -- whether those values keep arriving while a
+   scan tool holds the OBD port.  None of it touches the gauges. */
+
+void BoostDeck::cdsAppend(const char* line) {
+    if (cds_lines_ >= kCdsProbeMaxLines) return;   /* a subscription can fire forever */
+    ++cds_lines_;
+    FILE* f = fopen(kCdsProbe, "a");
+    if (!f) return;
+    fputs(line, f);
+    fputc('\n', f);
+    fclose(f);
+}
+
+/* CDS values are UTF-16.  The payload is ASCII JSON, so the low byte of each code
+   unit is the character; scanning to the NUL avoids depending on where the COW
+   header keeps its length. */
+static void cds_narrow(const bmw::BasicString<unsigned short>& v, char* out, unsigned cap) {
+    const unsigned short* p = v.raw();
+    unsigned n = 0;
+    if (p) {
+        for (; n + 1 < cap && p[n]; ++n)
+            out[n] = (p[n] < 0x80u) ? static_cast<char>(p[n]) : '?';
+    }
+    out[n] = '\0';
+}
+
+bool BoostDeck::onCdsValue(const bmw::BasicString<unsigned short>& value) {
+    char text[512], line[640];
+    cds_narrow(value, text, sizeof text);
+    snprintf(line, sizeof line, "value %s", text);
+    cdsAppend(line);
+    return true;
+}
+
+bool BoostDeck::invokeCDSUpdate(bmw::BasicString<char>& property,
+                                bmw::BasicString<unsigned short>& value) {
+    char text[512], line[700];
+    const char* key = property.raw();
+    cds_narrow(value, text, sizeof text);
+    if (!cds_header_logged_) {
+        /* One look at the three words below the buffer, so a later reader knows
+           where the length lives instead of guessing at it as this code does. */
+        const unsigned short* p = value.raw();
+        cds_header_logged_ = true;
+        if (p) {
+            const unsigned* h = reinterpret_cast<const unsigned*>(p);
+            snprintf(line, sizeof line, "cow header %08x %08x %08x", h[-3], h[-2], h[-1]);
+            cdsAppend(line);
+        }
+    }
+    snprintf(line, sizeof line, "update %s = %s", key ? key : "(null)", text);
+    cdsAppend(line);
+    return bmw::PluginApp::invokeCDSUpdate(property, value);
+}
+
+void BoostDeck::cdsProbeEntry(void* self) { static_cast<BoostDeck*>(self)->cdsProbe(); }
+
+void BoostDeck::cdsProbe() {
+    static const char* const kNames[] = {
+#define CDS(name) #name,
+#include "cds_properties.def"
+#undef CDS
+    };
+    const unsigned count = sizeof kNames / sizeof kNames[0];
+    /* One line per batch rather than one per property: 58 separate appends from a
+       framework thread is the same mistake as the MOST registry logging. */
+    char line[512];
+    unsigned used = 0;
+    line[0] = '\0';
+    cdsAppend("-- available --");
+    for (unsigned i = 0; i < count; ++i) {
+        bmw::BasicString<char> key(kNames[i]);     /* the call takes a non-const ref */
+        if (!cdsIsPropertyAvailable(key)) continue;
+        const unsigned need = static_cast<unsigned>(strlen(kNames[i])) + 1u;
+        if (used + need + 1u >= sizeof line) { cdsAppend(line); line[0] = '\0'; used = 0; }
+        if (used) { line[used++] = ' '; line[used] = '\0'; }
+        memcpy(line + used, kNames[i], need);
+        used += need - 1u;
+    }
+    if (used) cdsAppend(line);
+
+    /* Subscribe to two, with different values for the unsigned argument.  Its meaning
+       is not documented anywhere we have; if only the 1000 delivers it is a rate in
+       milliseconds, if both do it is something else.  speedactual is the liveness
+       check -- it moves whenever the car does. */
+    bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
+    on_value.m_obj = this;
+    on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
+                       ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
+    bmw::BasicString<char> temp("engine.temperature");
+    bmw::BasicString<char> speed("driving.speedactual");
+    const bool a = cdsAddPropertyChangedEventHandler(temp, 1000u, on_value);
+    const bool b = cdsAddPropertyChangedEventHandler(speed, 0u, on_value);
+    snprintf(line, sizeof line, "-- subscribed engine.temperature(1000)=%d driving.speedactual(0)=%d --",
+             a ? 1 : 0, b ? 1 : 0);
+    cdsAppend(line);
 }
 
 void BoostDeck::updateAssignments() {
