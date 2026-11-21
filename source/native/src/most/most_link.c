@@ -213,8 +213,8 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     if (g_probe) {
         size_t k;
         fprintf(stderr, "[probe] fkt=%03X op=%X len=%u p=", (unsigned)fkt, (unsigned)op, (unsigned)n);
-        for (k = 0; k < n && k < 96; k++) fprintf(stderr, "%02x", p[k]);
-        fprintf(stderr, "%s\n", n > 96 ? "..." : "");
+        for (k = 0; k < n && k < 512; k++) fprintf(stderr, "%02x", p[k]);
+        fprintf(stderr, "%s\n", n > 512 ? "..." : "");
         pthread_mutex_lock(&g_mu);
         g_probe_seen++;
         wake();
