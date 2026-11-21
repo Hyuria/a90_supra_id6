@@ -27,23 +27,9 @@ typedef char bd_delegate_size[(sizeof(bmw::Delegate<bool,const bmw::Parcel&>)==8
 #endif
 
 namespace {
-/* Runs a plain function on the HMI dispatcher thread after a delay, then frees itself,
-   per the Runnable contract in the SDK header.  The CDS probe uses it to stay off the
-   init path: onInit is on the HMI's startup sequence and the framework may not have
-   its CDS connection up that early. */
-class DeferredTask : public bmw::Runnable {
-public:
-    DeferredTask(void (*fn)(void*), void* arg) : fn_(fn), arg_(arg) {}
-    virtual void run() { fn_(arg_); delete this; }
-private:
-    void (*fn_)(void*);
-    void* arg_;
-};
-
-/* Same contract, but reposts itself a fixed number of times before freeing.  Used to
-   sample CDS on a clock: a push subscription only reports changes, and at the whole-
-   degree resolution CDS returns, a warm engine at idle can legitimately sit still for
-   minutes -- which is indistinguishable from a stale value unless you ask repeatedly. */
+/* Runs a function on the HMI dispatcher thread on a repeat, per the Runnable contract
+   in the SDK header: the framework never frees it, so a finite task deletes itself and
+   an endless one reposts and returns.  times == 0 means forever. */
 class RepeatingTask : public bmw::Runnable {
 public:
     RepeatingTask(void (*fn)(void*), void* arg, bmw::PluginApp* app,
@@ -51,7 +37,7 @@ public:
         : fn_(fn), arg_(arg), app_(app), every_(every_ms), left_(times) {}
     virtual void run() {
         fn_(arg_);
-        if (left_ && --left_) app_->post(this, every_);
+        if (left_ == 0u || --left_) app_->post(this, every_);
         else delete this;
     }
 private:
@@ -80,11 +66,21 @@ const unsigned kVerticalSteps = 20;
 const unsigned kCaptionFirst = 56400;
 const unsigned kCaptionVerticalFirst = 56500;
 const char kAssignments[] = "/var/opt/hmi/data/ID5/BoostDeck.signals";
-/* The CDS probe reports to a file rather than stderr: writing 58 lines to stderr from
-   a framework callback is what starved the DSI target-up wait during the MOST registry
-   work, and a file is also what survives long enough to read over SSH afterwards. */
-const char kCdsProbe[] = "/var/opt/hmi/data/ID5/Plugins/BoostDeck/cds-probe.txt";
-const unsigned kCdsProbeMaxLines = 900;
+/* A short record of what CDS delivered, for confirming the fallback works on the car.
+   Hard-capped: writing from a framework callback is what starved the DSI link during
+   the MOST registry work, and the poll below runs for as long as the plugin does. */
+const char kCdsLog[] = "/var/opt/hmi/data/ID5/Plugins/BoostDeck/cds.txt";
+const unsigned kCdsLogMaxLines = 50;
+/* CDS pushes only on change, so a steady engine can go minutes without an update and a
+   last-seen timestamp alone cannot distinguish steady from dead.  Re-reading on a clock
+   keeps the timestamp meaningful; one async call every two seconds is nothing next to
+   the 266 synchronous availability calls that tripped the watchdog. */
+const unsigned kCdsPollMs = 2000;
+const uint64_t kCdsStaleMs = 10000;
+/* Oil reported 0 and -48 on the car while coolant stayed plausible and kept cooling.
+   -48 is an invalid-signal sentinel; 0 arrives with it.  A gauge must not show either,
+   and no reading at or below freezing is worth displaying from this source. */
+const double kCdsMinTemp = 0.5;
 
 }
 
@@ -111,19 +107,17 @@ class BoostDeck : public bmw::PluginApp {
     char labels_[kBarCount][128];
     unsigned images_[kBarCount];
     void postPoll();
+    /* Last good Car Data Service temperatures, in Celsius as CDS reports them, which is
+       also what the collector puts in frame_ -- so either source feeds the same path. */
+    double cds_oil_, cds_coolant_;
+    uint64_t cds_oil_ms_, cds_coolant_ms_;
     unsigned cds_lines_;
-    void cdsProbe();
-    void cdsRead(const char* name);
-    void cdsDumpStep();
-    static void cdsProbeEntry(void* self);
-    static void cdsDumpEntry(void* self);
-    static void cdsPollEntry(void* self);
-    unsigned short cds_avail_[266];
-    unsigned cds_avail_n_;
-    unsigned cds_dump_i_;
-    bool cds_polling_;
+    bool cdsTemperature(unsigned signal, double* out) const;
+    void cdsStart();
+    void cdsRead();
     bool onCdsValue(const bmw::BasicString<unsigned short>& value);
-    void cdsAppend(const char* line);
+    static void cdsStartEntry(void* self);
+    static void cdsReadEntry(void* self);
 public:
     BoostDeck(bmw::IDispatcher& d, bmw::BasicString<char> name, unsigned maj, unsigned mn,
               bmw::RHMIInterfaceVersion rhmi, const bmw::Bundle& cfg, const bmw::Bundle& res)
@@ -132,18 +126,16 @@ public:
           color_(0),
           metric_(false),
           retry_at_(0), diesel_(false), editing_(kBarCount),
-          cds_lines_(0),
-          cds_avail_n_(0), cds_dump_i_(0), cds_polling_(false) {
+          cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0), cds_lines_(0) {
         resetDisplay();
     }
     virtual ~BoostDeck() { shutdown(); }
     virtual bool onInit();
     virtual bool onFinalize() { shutdown(); return true; }
     virtual bool invokeDataUpdate(unsigned key, const bmw::Parcel& data);
-    /* Slot 30.  The framework delivers every CDS update here and its own
-       implementation routes them to the handlers registered with
-       cdsAddPropertyChangedEventHandler, so this records what arrived and then chains
-       -- swallowing it would break the delegates we just registered. */
+    /* Slot 30.  The framework delivers CDS updates here and its own implementation
+       routes them on to the registered handlers, so this records the value and chains;
+       swallowing it would stop the delegate firing. */
     virtual bool invokeCDSUpdate(bmw::BasicString<char>& property,
                                  bmw::BasicString<unsigned short>& value);
     bool gaugeVisibility(const bmw::Parcel&);
@@ -290,9 +282,9 @@ bool BoostDeck::onInit() {
         ++poll_generation_;
         postPoll();
     }
-    /* Read-only CDS probe, five seconds after init so it cannot delay the display.
-       Writes to cds-probe.txt and leaves the gauges alone. */
-    post(new DeferredTask(&BoostDeck::cdsProbeEntry, this), 5000u);
+    /* Off the init path: onInit is on the HMI startup sequence and the framework's CDS
+       connection may not be up this early. */
+    post(new RepeatingTask(&BoostDeck::cdsStartEntry, this, this, 5000u, 1u), 5000u);
     return true;
 }
 
@@ -410,128 +402,6 @@ void BoostDeck::loadAssignments() {
         memcpy(signals_[profile],data+3+profile*stride,kBarCount);
 }
 
-/* ---- Car Data Service survey ------------------------------------------------
-   Read-only.  Walks every property BMW defines, records which this head unit serves,
-   then reads each one once so its payload is on record -- engine.temperature was only
-   found to carry oil because somebody looked inside it, and 265 others have never been
-   looked inside on a Supra.  Afterwards it samples engine.temperature on a clock, so a
-   steady value can be told from a stale one.  Nothing here touches the gauges. */
-
-void BoostDeck::cdsAppend(const char* line) {
-    if (cds_lines_ >= kCdsProbeMaxLines) return;   /* a subscription fires indefinitely */
-    ++cds_lines_;
-    FILE* f = fopen(kCdsProbe, "a");
-    if (!f) return;
-    fputs(line, f);
-    fputc('\n', f);
-    fclose(f);
-}
-
-/* CDS values are UTF-16.  The payload is ASCII JSON, so the low byte of each code unit
-   is the character; scanning to the NUL avoids depending on where the COW header keeps
-   its length -- the car reported 00000001 0000000d 0000000d for a 13-character value,
-   which fixes the refcount but leaves length and capacity indistinguishable. */
-static void cds_narrow(const bmw::BasicString<unsigned short>& v, char* out, unsigned cap) {
-    const unsigned short* p = v.raw();
-    unsigned n = 0;
-    if (p) {
-        for (; n + 1 < cap && p[n]; ++n)
-            out[n] = (p[n] < 0x80u) ? static_cast<char>(p[n]) : '?';
-    }
-    out[n] = '\0';
-}
-
-/* The delegate is required to register, but logging happens in invokeCDSUpdate, which
-   is the only place the property name is available alongside the value. */
-bool BoostDeck::onCdsValue(const bmw::BasicString<unsigned short>& value) {
-    (void)value;
-    return true;
-}
-
-bool BoostDeck::invokeCDSUpdate(bmw::BasicString<char>& property,
-                                bmw::BasicString<unsigned short>& value) {
-    char text[700], line[900];
-    const char* key = property.raw();
-    cds_narrow(value, text, sizeof text);
-    snprintf(line, sizeof line, "%lu %s = %s",
-             static_cast<unsigned long>(bd_mono_ms()), key ? key : "(null)", text);
-    cdsAppend(line);
-    /* The base implementation routes the update to the handlers registered with
-       cdsAddPropertyChangedEventHandler; swallowing it would stop them firing. */
-    return bmw::PluginApp::invokeCDSUpdate(property, value);
-}
-
-namespace {
-const char* const kCdsNames[] = {
-#define CDS(ident, name) name,
-#include "cds_properties.def"
-#undef CDS
-};
-const unsigned kCdsCount = sizeof kCdsNames / sizeof kCdsNames[0];
-}
-
-void BoostDeck::cdsRead(const char* name) {
-    bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
-    on_value.m_obj = this;
-    on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
-                       ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
-    bmw::BasicString<char> key(name);
-    cdsGetPropertyAsync(key, on_value);
-}
-
-/* Reads are issued a few per tick rather than all at once: an available list can run to
-   dozens of properties and the framework is answering on the HMI thread. */
-void BoostDeck::cdsDumpStep() {
-    for (unsigned n = 0; n < 4u && cds_dump_i_ < cds_avail_n_; ++n, ++cds_dump_i_)
-        cdsRead(kCdsNames[cds_avail_[cds_dump_i_]]);
-    if (cds_dump_i_ >= cds_avail_n_ && !cds_polling_) {
-        cds_polling_ = true;
-        cdsAppend("-- payloads done, sampling engine.temperature --");
-        post(new RepeatingTask(&BoostDeck::cdsPollEntry, this, this, 2000u, 45u), 2000u);
-    }
-}
-
-void BoostDeck::cdsDumpEntry(void* self) { static_cast<BoostDeck*>(self)->cdsDumpStep(); }
-void BoostDeck::cdsPollEntry(void* self) { static_cast<BoostDeck*>(self)->cdsRead("engine.temperature"); }
-void BoostDeck::cdsProbeEntry(void* self) { static_cast<BoostDeck*>(self)->cdsProbe(); }
-
-void BoostDeck::cdsProbe() {
-    char line[512];
-    unsigned used = 0;
-    line[0] = '\0';
-    snprintf(line, sizeof line, "-- available of %u --", kCdsCount);
-    cdsAppend(line);
-    line[0] = '\0';
-    /* Batched into full lines: 266 separate appends from a framework thread is the
-       mistake that starved the DSI link during the MOST registry work. */
-    for (unsigned i = 0; i < kCdsCount; ++i) {
-        bmw::BasicString<char> key(kCdsNames[i]);      /* the call takes a non-const ref */
-        if (cdsIsPropertyAvailable(key) == 0u) continue;
-        if (cds_avail_n_ < kCdsCount) cds_avail_[cds_avail_n_++] = static_cast<unsigned short>(i);
-        const unsigned need = static_cast<unsigned>(strlen(kCdsNames[i])) + 1u;
-        if (used + need + 1u >= sizeof line) { cdsAppend(line); line[0] = '\0'; used = 0; }
-        if (used) { line[used++] = ' '; line[used] = '\0'; }
-        memcpy(line + used, kCdsNames[i], need);
-        used += need - 1u;
-    }
-    if (used) cdsAppend(line);
-    snprintf(line, sizeof line, "-- %u available, reading each --", cds_avail_n_);
-    cdsAppend(line);
-
-    /* Subscribe to the one that matters, so push deliveries show up among the reads
-       and the cadence question gets answered either way. */
-    bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
-    on_value.m_obj = this;
-    on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
-                       ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
-    bmw::BasicString<char> temp("engine.temperature");
-    const unsigned h = cdsAddPropertyChangedEventHandler(temp, 1000u, on_value);
-    snprintf(line, sizeof line, "-- subscribed engine.temperature -> %08x --", h);
-    cdsAppend(line);
-
-    post(new RepeatingTask(&BoostDeck::cdsDumpEntry, this, this, 1000u, 80u), 1000u);
-}
-
 void BoostDeck::updateAssignments() {
     for (unsigned i=0;i<kBarCount;++i) {
         char name[64];
@@ -565,6 +435,100 @@ void BoostDeck::assignmentsChanged() {
     updateAssignments();
 }
 
+/* ---- Car Data Service as a fallback temperature source ----------------------
+   Every reading the collector produces is a UDS request through the diagnostic
+   gateway, and a scan tool on the OBD port takes most of them: 94% refused, all of it
+   0x21 busy or 0x25 noResponseFromSubnet.  CDS is the same vehicle data arriving from
+   the car side and handed to the plugin in-process, with no request of our own, so it
+   survives what the gateway cannot.  It carries only coolant and oil -- BMW defines no
+   intake-air or gearbox temperature anywhere in CDS -- and at whole-degree resolution
+   against the DID's 0.05, which is why it is the fallback and not the primary. */
+
+static void cds_narrow(const bmw::BasicString<unsigned short>& v, char* out, unsigned cap) {
+    const unsigned short* p = v.raw();
+    unsigned n = 0;
+    if (p) {
+        for (; n + 1 < cap && p[n]; ++n)
+            out[n] = (p[n] < 0x80u) ? static_cast<char>(p[n]) : '?';
+    }
+    out[n] = '\0';
+}
+
+/* {"temperature":{"engine":105,"oil":111}} -- small and fixed enough that finding the
+   key and reading the number after it beats carrying a JSON parser into the plugin. */
+static bool cds_field(const char* json, const char* key, double* out) {
+    const char* p = strstr(json, key);
+    if (!p) return false;
+    p += strlen(key);
+    while (*p == ' ' || *p == ':' || *p == '"') ++p;
+    if (*p != '-' && (*p < '0' || *p > '9')) return false;
+    *out = atof(p);
+    return true;
+}
+
+bool BoostDeck::onCdsValue(const bmw::BasicString<unsigned short>& value) {
+    (void)value;   /* the value is recorded in invokeCDSUpdate, which also has the name */
+    return true;
+}
+
+bool BoostDeck::invokeCDSUpdate(bmw::BasicString<char>& property,
+                                bmw::BasicString<unsigned short>& value) {
+    char text[256];
+    const char* key = property.raw();
+    if (key && !strcmp(key, "engine.temperature")) {
+        cds_narrow(value, text, sizeof text);
+        const uint64_t now = bd_mono_ms();
+        double v;
+        if (cds_field(text, "\"oil\"", &v) && v >= kCdsMinTemp)    { cds_oil_ = v;     cds_oil_ms_ = now; }
+        if (cds_field(text, "\"engine\"", &v) && v >= kCdsMinTemp) { cds_coolant_ = v; cds_coolant_ms_ = now; }
+        if (cds_lines_ < kCdsLogMaxLines) {
+            ++cds_lines_;
+            FILE* f = fopen(kCdsLog, "a");
+            if (f) { fprintf(f, "%lu %s\n", static_cast<unsigned long>(now), text); fclose(f); }
+        }
+    }
+    return bmw::PluginApp::invokeCDSUpdate(property, value);
+}
+
+bool BoostDeck::cdsTemperature(unsigned signal, double* out) const {
+    double value; uint64_t stamp;
+    if (signal == BD_COOLANT)                              { value = cds_coolant_; stamp = cds_coolant_ms_; }
+#ifdef PERF_LAB
+    else if (signal == BD_OIL_TEMP_DME || signal == BD_OIL_TEMP) { value = cds_oil_; stamp = cds_oil_ms_; }
+#else
+    else if (signal == BD_OIL_TEMP_DME)                    { value = cds_oil_;     stamp = cds_oil_ms_; }
+#endif
+    else return false;
+    if (!stamp || bd_mono_ms() - stamp > kCdsStaleMs) return false;
+    *out = value;
+    return true;
+}
+
+void BoostDeck::cdsRead() {
+    bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
+    on_value.m_obj = this;
+    on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
+                       ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
+    bmw::BasicString<char> key("engine.temperature");
+    cdsGetPropertyAsync(key, on_value);
+}
+
+void BoostDeck::cdsStart() {
+    bmw::BasicString<char> key("engine.temperature");
+    /* One availability call, not 266: surveying the whole property set synchronously is
+       what the watchdog killed the plugin for, and this is the only key we need. */
+    if (cdsIsPropertyAvailable(key) == 0u) return;
+    bmw::Delegate<bool, const bmw::BasicString<unsigned short>&> on_value;
+    on_value.m_obj = this;
+    on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
+                       ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
+    cdsAddPropertyChangedEventHandler(key, 1000u, on_value);
+    post(new RepeatingTask(&BoostDeck::cdsReadEntry, this, this, kCdsPollMs, 0u), kCdsPollMs);
+}
+
+void BoostDeck::cdsStartEntry(void* self) { static_cast<BoostDeck*>(self)->cdsStart(); }
+void BoostDeck::cdsReadEntry(void* self)  { static_cast<BoostDeck*>(self)->cdsRead(); }
+
 void BoostDeck::refresh() {
     uint64_t elapsed=received_ ? bd_mono_ms()-received_ : static_cast<uint64_t>(BD_STALE_MS);
     for (unsigned i=0;i<kBarCount;++i) {
@@ -573,8 +537,11 @@ void BoostDeck::refresh() {
         const bool vertical=i==kVerticalSlot;
         const unsigned steps=vertical ? kVerticalSteps : kDialSteps;
         unsigned image=vertical ? kVerticalFirst : kBarFirst;
-        if (received_ && bd_is_fresh(&frame_,signal,elapsed)) {
-            const double value=frame_.value[signal];
+        double value;
+        bool have=received_ && bd_is_fresh(&frame_,signal,elapsed);
+        if (have) value=frame_.value[signal];
+        else have=cdsTemperature(signal,&value);   /* gateway refused; CDS may still know */
+        if (have) {
             const char *unit=bd_unit(signal,metric_);
             double reading=bd_display_value(signal,value,metric_);
             if (signal==BD_BOOST && fabs(reading)<0.05) reading=0;

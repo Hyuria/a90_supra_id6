@@ -1,15 +1,22 @@
-"""The CDS probe has two invariants that fail silently rather than loudly.
+"""Guards on the Car Data Service fallback, each one earned on the car.
 
-invokeCDSUpdate is virtual slot 30: the framework delivers every CDS update through
-it and its own implementation is what routes them to the handlers registered by
-cdsAddPropertyChangedEventHandler.  An override that does not chain to the base
-swallows those updates -- the delegates simply never fire, with no error anywhere.
+The watchdog killed the plugin -- and the head unit then emptied all three plugin
+directories -- because cdsProbe walked 266 properties with synchronous
+cdsIsPropertyAvailable calls on the HMI dispatcher thread.  The availability list
+printed three times in the log, once per restart, each run dying straight after it.
+So: no bulk availability walk, ever.  One key is all the fallback needs.
 
-And the probe must not log from a framework callback the way the MOST registry work
-did; 113 stderr writes on the DSI callback thread starved the target-up wait and
-broke the link.  The probe writes to a file, and this checks it stays that way.
+invokeCDSUpdate is virtual slot 30; the framework's own implementation routes updates
+to the handlers registered by cdsAddPropertyChangedEventHandler, so an override that
+does not chain silently stops the delegates firing.
+
+Oil reported 0 and -48 on the car while coolant stayed plausible, so a sentinel filter
+is not optional -- a gauge showing -48 is worse than a gauge showing dashes.
+
+And CDS is the fallback, not the source: it gives whole degrees where the DID gives
+0.05, so the gateway reading must be preferred whenever it is fresh.
 """
-import os, re, sys
+import os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = open(os.path.join(ROOT, "src", "plugin.cpp"), encoding="utf-8").read()
@@ -18,44 +25,34 @@ def body_of(signature):
     i = src.index(signature)
     return src[i:src.index("\n}", i)]
 
+start = body_of("void BoostDeck::cdsStart()")
+assert start.count("cdsIsPropertyAvailable") <= 1, \
+    "more than one availability call: a bulk walk is what the watchdog killed"
+for loop in ("for (", "while ("):
+    assert loop not in start, "cdsStart must not loop over properties"
+assert "cds_properties.def" not in src, \
+    "the 266-name table must not be compiled into the plugin again"
+
 override = body_of("bool BoostDeck::invokeCDSUpdate(")
 assert "bmw::PluginApp::invokeCDSUpdate(property, value)" in override, \
-    "invokeCDSUpdate must chain to the base or registered CDS delegates stop firing"
+    "invokeCDSUpdate must chain or the registered CDS delegates stop firing"
+for noisy in (r"\bstderr\b", r"\bstdout\b", r"\bprintf\s*\(", r"\bputs\s*\("):
+    assert not re.search(noisy, override), \
+        "writing to the console from a framework callback starved the DSI link before"
+assert re.search(r"cds_lines_\s*<\s*kCdsLogMaxLines", override), "the CDS log is unbounded"
 
-probe = body_of("void BoostDeck::cdsProbe()")
-# snprintf into a buffer is fine -- it is writing to the console that starved the
-# link -- so match printf only as a whole word, not inside snprintf.
-for noisy in (r"\bstderr\b", r"\bstdout\b", r"\bfprintf\s*\(", r"\bprintf\s*\(", r"\bputs\s*\("):
-    for where, name in ((probe, "cdsProbe"), (override, "invokeCDSUpdate"),
-                        (body_of("void BoostDeck::cdsDumpStep()"), "cdsDumpStep"),
-                        (body_of("void BoostDeck::cdsRead("), "cdsRead")):
-        assert not re.search(noisy, where), \
-            "%s writes to the console (%s); that starved the DSI link before" % (name, noisy)
+# sentinel filter: the car reported oil 0 and -48 as live values
+assert "kCdsMinTemp" in src, "no sentinel filter on CDS temperatures"
+assert override.count("kCdsMinTemp") >= 2, "both oil and coolant must be filtered"
 
-# every name in the .def is a bare CDS key, and the one that matters is present
-defsrc = open(os.path.join(ROOT, "src", "cds_properties.def"), encoding="utf-8").read()
-rows = re.findall(r'^CDS\((\d+), "([^"]+)"\)', defsrc, re.M)
-names = [n for _, n in rows]
-assert names, "no CDS property names found"
-# names are case-exact: the first probe lowercased them and may have missed
-# properties whose canonical spelling carries capitals
-for n in names:
-    assert re.match(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)*$", n), "malformed CDS key: %r" % n
-assert any(c.isupper() for c in "".join(names)), \
-    "every name is lowercase -- the case-exact list was not regenerated"
-idents = [int(i) for i, _ in rows]
-assert len(set(idents)) == len(idents), "duplicate CDS idents"
-assert "engine.temperature" in names, "the property carrying oil and coolant is missing"
-assert len(set(names)) == len(names), "duplicate CDS keys"
+# freshness, so a dead feed cannot masquerade as a steady one
+fresh = body_of("bool BoostDeck::cdsTemperature(")
+assert "kCdsStaleMs" in fresh, "CDS values are used without a freshness check"
 
-# the probe is bounded: a subscription fires indefinitely
-assert re.search(r"kCdsProbeMaxLines\s*=\s*\d+", src), "probe output is unbounded"
-assert "cds_lines_ >= kCdsProbeMaxLines" in src, "the line cap is declared but not enforced"
+# the gateway reading wins when it is fresh
+refresh = body_of("void BoostDeck::refresh()")
+did = refresh.index("bd_is_fresh")
+cds = refresh.index("cdsTemperature")
+assert did < cds, "CDS must be the fallback, not preferred over the DID reading"
 
-# the timed sampler must terminate: RepeatingTask reposts itself
-poll = body_of("void BoostDeck::cdsProbe()") + body_of("void BoostDeck::cdsDumpStep()")
-assert "RepeatingTask" in poll, "the timed CDS sample is not started"
-assert re.search(r"RepeatingTask\([^)]*,\s*\d+u,\s*\d+u\)", poll), \
-    "RepeatingTask needs a finite repeat count or it reposts forever"
-
-print("cds survey: %d properties (case-exact), chains to base, bounded sampler, file-bound output" % len(names))
+print("cds fallback: single availability call, chains to base, sentinel-filtered, DID preferred")
