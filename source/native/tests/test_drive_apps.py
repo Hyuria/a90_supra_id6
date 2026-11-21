@@ -169,7 +169,10 @@ class DriveAppsTest(unittest.TestCase):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             ) as worker:
                 try:
-                    with self.assertRaises(TimeoutError):
+                    # socket.timeout only became an alias of TimeoutError in 3.10; on
+                    # older interpreters it is a plain OSError subclass and TimeoutError
+                    # does not catch it.  Naming socket.timeout is correct on every version.
+                    with self.assertRaises(socket.timeout):
                         gateway.accept()
                     self.assertIsNone(worker.poll())
                     lock.close()
