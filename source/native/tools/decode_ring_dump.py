@@ -281,33 +281,86 @@ def main():
             print("  (none within tolerance)")
 
         for name, vals in expectations:
-            print("\nMATCHES AGAINST --expect %s = %s" % (name, vals))
-            found = 0
+            print("\n--expect %s = %s" % (name, vals))
+            print("  order is recovered, not assumed: a channel whose wheels are in another")
+            print("  order than the screen still matches, and the order it used is reported.")
+            hits = []
+            slots = 0
             for k, v in blocks.items():
                 for f in v["fns"]:
                     for r in f["reports"]:
-                        if len(r["bytes"]) < len(vals):
+                        if r["fkt"] != f["fkt"] or len(r["bytes"]) < len(vals):
                             continue
                         for width in (1, 2):
-                            for start in range(0, len(r["bytes"]) - width * len(vals) + 1):
+                            tf = transforms_u8 if width == 1 else transforms_u16
+                            span = width * len(vals)
+                            for start in range(0, len(r["bytes"]) - span + 1):
                                 got = []
                                 for idx in range(len(vals)):
                                     o = start + idx * width
                                     got.append(r["bytes"][o] if width == 1
                                                else (r["bytes"][o] << 8) | r["bytes"][o + 1])
-                                tf = transforms_u8 if width == 1 else transforms_u16
-                                names = [t for t, _ in tf(got[0])]
-                                for tname in names:
-                                    conv = []
-                                    for gv in got:
-                                        conv.append(dict(tf(gv))[tname])
-                                    if all(abs(c - w) <= args.tol for c, w in zip(conv, vals)):
-                                        found += 1
-                                        print("  %s fkt=%s u%d+%d %s raw=%s -> %s  p=%s"
-                                              % (k, f["fkt"], width * 8, start, tname, got,
-                                                 ["%.1f" % c for c in conv], r["hex"]))
-            if found == 0:
-                print("  (none within tolerance)")
+                                for tname in [t for t, _ in tf(got[0])]:
+                                    slots += 1
+                                    conv = [dict(tf(g))[tname] for g in got]
+                                    order = match_multiset(conv, vals, args.tol)
+                                    if order is None:
+                                        continue
+                                    resid = max(abs(conv[order[i]] - vals[i])
+                                                for i in range(len(vals)))
+                                    hits.append({
+                                        "blk": k, "fkt": f["fkt"], "width": width,
+                                        "start": start, "tf": tname, "raw": got,
+                                        "conv": conv, "order": order, "resid": resid,
+                                        "hex": r["hex"], "chance": chance(width, vals, args.tol),
+                                    })
+            if not hits:
+                print("  (no field matches those values in any order)")
+                continue
+            # Rank by how hard the hit is to get by accident: tightest residual first, then the
+            # narrower field, then the rarer window.
+            hits.sort(key=lambda h: (round(h["resid"], 3), -h["width"], h["chance"]))
+            for h in hits:
+                expected_false = slots * h["chance"]
+                ident = "in screen order" if h["order"] == list(range(len(vals))) \
+                        else "screen slot order " + "".join(str(o + 1) for o in h["order"])
+                print("  %-7s fkt=%-3s u%-2d +%-2d %-18s raw=%s -> %s"
+                      % (h["blk"], h["fkt"], h["width"] * 8, h["start"], h["tf"],
+                         h["raw"], ["%.1f" % c for c in h["conv"]]))
+                print("            %s, worst residual %.2f, ~%.3g such hits expected by chance"
+                      % (ident, h["resid"], expected_false))
+                print("            p=%s" % h["hex"])
+
+
+def match_multiset(got, want, tol):
+    """Can got be lined up with want within tol, in some order? Returns the order it took:
+    order[i] is the index in got that supplies want[i]. Greedy on the tightest pair first,
+    which is exact for the small, nearly-distinct sets a four-wheel channel gives."""
+    if len(got) != len(want):
+        return None
+    free = list(range(len(got)))
+    order = [None] * len(want)
+    pairs = sorted(((abs(got[g] - want[w]), w, g)
+                    for w in range(len(want)) for g in range(len(got))))
+    for d, w, g in pairs:
+        if d > tol:
+            break
+        if order[w] is None and g in free:
+            order[w] = g
+            free.remove(g)
+    return None if any(o is None for o in order) else order
+
+
+def chance(width, vals, tol):
+    """Roughly how often one field of this width lands in the window every value needs, in
+    any order, if its bytes were uniform. Payload bytes are not uniform -- small integers,
+    00 and FF are over-represented -- so this understates the real rate. It is here to rank
+    hits against each other, not to be believed as a probability."""
+    span = 256 if width == 1 else 65536
+    lo, hi = min(vals) - tol, max(vals) + tol
+    per = max(1.0, hi - lo + 1) / span
+    import math
+    return (per ** len(vals)) * math.factorial(len(vals))
 
 
 if __name__ == "__main__":
