@@ -31,6 +31,7 @@ int  fake_dme_overlaps(void);                                /* a request arrive
 void fake_dme_give_client(void);                             /* responseMOSTClient */
 void fake_dme_give_target_up(void);                          /* informationConnect listing key 0x06F0 */
 void fake_dme_give_registry_without_key(void);
+void fake_dme_give_registry(void);
 void fake_dme_hs_up(void);                                   /* connect, client, wait for register, target */
 void fake_dme_hs_no_target(void);                            /* the same, then a registry without the key */
 void fake_dme_set_handshake(void (*hs)(void));               /* NULL: no handshake at all */

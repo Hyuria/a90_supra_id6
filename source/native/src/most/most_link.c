@@ -58,6 +58,7 @@ struct most_ctx {
     int thr_running;         /* created and not yet joined; caller thread only */
     /* Below, guarded by g_mu. */
     int have_client, have_target;
+    int retargeting;         /* a deliberate unregister is in flight: a target-down is expected */
     int registry_lacks_key;  /* decides NO_TARGET over NO_SERVER at the open timeout */
     int route_refused;       /* outer 7F 31 to the request in flight */
     unsigned route_nrc;      /* its NRC byte, so the caller can tell busy from refused */
@@ -166,16 +167,45 @@ static void h_most_client(void *u, uint32_t client_id, uint16_t device_id)
     pthread_mutex_unlock(&g_mu);
 }
 
+/* The ring's own enumeration, as the DSI server hands it to us at connect: (device, key) for
+   every FBlock instance present, key = fblock<<8 | inst. Captured rather than printed, because
+   this arrives on the DSI thread that also delivers informationConnect and formatting it there
+   once cost us the open. */
+#define MOST_REG_MAX 256
+static uint16_t g_reg_dev[MOST_REG_MAX], g_reg_key[MOST_REG_MAX];
+static int g_reg_n;
+
 /* Registries can arrive in pieces, so one without the key does not end the open's wait. */
 static void h_registry(void *u, const uint16_t *pairs, int n_pairs)
 {
     struct most_ctx *m = u;
-    int i;
-    for (i = 0; i < n_pairs; i++)
-        if (pairs[2 * i + 1] == g_tgt_key) return;
+    int i, j, found = 0;
     pthread_mutex_lock(&g_mu);
-    m->registry_lacks_key = 1;
+    for (i = 0; i < n_pairs; i++) {
+        if (pairs[2 * i + 1] == g_tgt_key) found = 1;
+        for (j = 0; j < g_reg_n; j++)
+            if (g_reg_key[j] == pairs[2 * i + 1]) break;
+        if (j == g_reg_n && g_reg_n < MOST_REG_MAX) {
+            g_reg_dev[g_reg_n] = pairs[2 * i];
+            g_reg_key[g_reg_n] = pairs[2 * i + 1];
+            g_reg_n++;
+        }
+    }
+    if (!found) m->registry_lacks_key = 1;
     pthread_mutex_unlock(&g_mu);
+}
+
+int most_registry(uint16_t *dev, uint16_t *key, int max)
+{
+    int n;
+    pthread_mutex_lock(&g_mu);
+    n = g_reg_n < max ? g_reg_n : max;
+    if (n > 0) {
+        memcpy(dev, g_reg_dev, (size_t)n * sizeof *dev);
+        memcpy(key, g_reg_key, (size_t)n * sizeof *key);
+    }
+    pthread_mutex_unlock(&g_mu);
+    return n;
 }
 
 static void h_target_up(void *u, uint16_t device)
@@ -193,7 +223,7 @@ static void h_target_down(void *u)
     struct most_ctx *m = u;
     pthread_mutex_lock(&g_mu);
     m->have_target = 0;
-    m->disconnected = 1;
+    if (!m->retargeting) m->disconnected = 1;
     wake();
     pthread_mutex_unlock(&g_mu);
 }
@@ -317,6 +347,7 @@ enum most_open_rc most_open(int timeout_ms)
     if (most_dsi_bind() != 0) return MOST_NO_LIBRARY;
     sync_init_once();
     memset(m, 0, sizeof *m);
+    g_reg_n = 0;                  /* a new link re-enumerates; stale pairs are worse than none */
     m->timeout_ms = timeout_ms;
     dsi_client_set_target(g_tgt_key, g_tgt_fb, g_tgt_inst);   /* before the client runs */
     if (pthread_create(&m->thr, NULL, most_run, m) != 0) return MOST_NO_SERVER;
@@ -428,6 +459,43 @@ int most_listen(unsigned wait_ms)
     g_probe = 0;
     pthread_mutex_unlock(&g_mu);
     return seen;
+}
+
+/* Point the open link at another FBlock instance without tearing the DSI thread down.
+   dsi_send_fn routes to the registered target's *device*, so a block on another device is only
+   reachable after re-registering: unregister, set the key, register, wait for informationConnect.
+   0 when the new target is up, -1 otherwise (the link itself survives a refusal). */
+int most_retarget(uint8_t fblock, uint8_t inst, int timeout_ms)
+{
+    struct most_ctx *m = &g_most;
+    struct timespec dl;
+    int up;
+    if (g_stuck || !m->thr_running) return -1;
+    pthread_mutex_lock(&g_mu);
+    if (m->disconnected || m->thread_exited) { pthread_mutex_unlock(&g_mu); return -1; }
+    m->retargeting = 1;
+    pthread_mutex_unlock(&g_mu);
+    dsi_unregister_target();
+    pthread_mutex_lock(&g_mu);
+    m->have_target = 0;
+    m->registry_lacks_key = 0;
+    pthread_mutex_unlock(&g_mu);
+    most_set_target(fblock, inst);
+    dsi_client_set_target(g_tgt_key, fblock, inst);
+    if (dsi_register_target() != 0) {
+        pthread_mutex_lock(&g_mu);
+        m->retargeting = 0;
+        pthread_mutex_unlock(&g_mu);
+        return -1;
+    }
+    deadline_in(&dl, timeout_ms);
+    pthread_mutex_lock(&g_mu);
+    while (!m->have_target && !m->disconnected && !m->thread_exited)
+        if (wait_until(&dl) == ETIMEDOUT) break;
+    up = m->have_target;
+    m->retargeting = 0;
+    pthread_mutex_unlock(&g_mu);
+    return up ? 0 : -1;
 }
 
 int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,

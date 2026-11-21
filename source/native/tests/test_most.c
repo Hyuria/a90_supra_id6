@@ -591,6 +591,110 @@ static void test_most_request_unchanged(void)
     alarm(0);
 }
 
+/* The ring announces a target only in answer to a register, so a retarget needs the server to
+   speak again. One informationConnect per register stands in for that. */
+static volatile int g_retarget_server;
+
+static void *retarget_server(void *arg)
+{
+    int seen = 1;
+    (void)arg;
+    while (__atomic_load_n(&g_retarget_server, __ATOMIC_ACQUIRE)) {
+        int now = fake_dsi_req_count(0x01);
+        if (now > seen) {
+            seen = now;
+            sleep_us(2000);
+            fake_dme_give_target_up();
+        }
+        sleep_us(200);
+    }
+    return NULL;
+}
+
+static void hs_registry_then_up(void)
+{
+    fake_dsi_connect();
+    fake_dme_give_client();
+    wait_req_count(0x01, 1);
+    fake_dme_give_registry_without_key();   /* 0x8200 and 0x06F1 */
+    fake_dme_give_registry();               /* 0x06F0, 0x0500, 0x0501, and 0x06F0 again */
+    fake_dme_give_target_up();
+}
+
+static int reg_has(const uint16_t *key, int n, uint16_t want)
+{
+    int i;
+    for (i = 0; i < n; i++) if (key[i] == want) return 1;
+    return 0;
+}
+
+static void test_registry_capture(void)
+{
+    uint16_t dev[16], key[16];
+    int n;
+    alarm(10);
+    fake_dsi_reset();
+    fake_dme_start(FAKE_UP);
+    fake_dme_set_handshake(hs_registry_then_up);
+    CHECK(most_open(2000) == MOST_UP);
+    n = most_registry(dev, key, 16);
+    /* Two registries, six pairs, one of them a repeat: five distinct FBlock instances. */
+    CHECK(n == 5);
+    CHECK(reg_has(key, n, 0x8200) && reg_has(key, n, 0x06F1) && reg_has(key, n, 0x06F0));
+    CHECK(reg_has(key, n, 0x0500) && reg_has(key, n, 0x0501));
+    CHECK(most_close() == 0);
+    fake_dme_stop();
+
+    /* A later open starts from an empty registry rather than the last link's. */
+    fake_dsi_reset();
+    fake_dme_start(FAKE_UP);
+    CHECK(most_open(1000) == MOST_UP);
+    CHECK(most_registry(dev, key, 16) == 0);
+    CHECK(most_close() == 0);
+    fake_dme_stop();
+    alarm(0);
+}
+
+static void test_retarget(void)
+{
+    static const uint8_t data[2] = { 0x31, 0xE5 };
+    uint8_t resp[64];
+    size_t rlen = 0;
+    pthread_t srv;
+    alarm(20);
+    fake_dsi_reset();
+    fake_dme_start(FAKE_UP);
+    fake_dme_set_handshake(hs_registry_then_up);
+    fake_dme_plain(0x4205, data, sizeof data);
+    __atomic_store_n(&g_retarget_server, 1, __ATOMIC_RELEASE);
+    pthread_create(&srv, NULL, retarget_server, NULL);
+    CHECK(most_open(2000) == MOST_UP);
+    CHECK(most_request(MOST_ECU_DME, UDS_READ, 3, resp, sizeof resp, &rlen) == MOST_REPLY);
+
+    /* Point the link at another block and back. The deliberate unregister must not be taken for a
+       dropped link: the tunnel has to still answer afterwards, or a ring walk costs a restart. */
+    CHECK(most_retarget(0x05, 0x00, 2000) == 0);
+    CHECK(fake_dsi_req_count(0x05) == 1);     /* exactly one unregister per retarget */
+    CHECK(most_retarget(0x06, 0xF0, 2000) == 0);
+    CHECK(most_request(MOST_ECU_DME, UDS_READ, 3, resp, sizeof resp, &rlen) == MOST_REPLY &&
+          got_ok(resp, rlen));
+
+    /* A block that never answers times out without taking the link down with it. */
+    __atomic_store_n(&g_retarget_server, 0, __ATOMIC_RELEASE);
+    pthread_join(srv, NULL);
+    CHECK(most_retarget(0x31, 0x02, 300) == -1);
+    __atomic_store_n(&g_retarget_server, 1, __ATOMIC_RELEASE);
+    pthread_create(&srv, NULL, retarget_server, NULL);
+    CHECK(most_retarget(0x06, 0xF0, 2000) == 0);
+    CHECK(most_request(MOST_ECU_DME, UDS_READ, 3, resp, sizeof resp, &rlen) == MOST_REPLY &&
+          got_ok(resp, rlen));
+    __atomic_store_n(&g_retarget_server, 0, __ATOMIC_RELEASE);
+    pthread_join(srv, NULL);
+    CHECK(most_close() == 0);
+    fake_dme_stop();
+    alarm(0);
+}
+
 int main(void)
 {
     signal(SIGALRM, on_alarm);
@@ -623,6 +727,8 @@ int main(void)
     test_raw_negative();
     test_most_request_unchanged();
     test_pid_and_subfunction_echo();
+    test_registry_capture();
+    test_retarget();
     printf("test-most: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

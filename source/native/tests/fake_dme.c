@@ -89,6 +89,20 @@ void fake_dme_give_registry_without_key(void)
     deliver(0xC0000001u, &p);
 }
 
+/* A registry that does hold the tunnel's key, plus other blocks and one repeat, so a caller
+   that captures the ring's enumeration is tested on accumulation and on de-duplication. */
+void fake_dme_give_registry(void)
+{
+    pb_t p;
+    p.n = 0;
+    p32(&p, 4);
+    p16(&p, 0x0300); p16(&p, 0x06F0);
+    p16(&p, 0x0300); p16(&p, 0x0500);
+    p16(&p, 0x0301); p16(&p, 0x0501);
+    p16(&p, 0x0300); p16(&p, 0x06F0);   /* repeat: must not be kept twice */
+    deliver(0xC0000001u, &p);
+}
+
 /* informationProcessMessage, kind 2, flags 0: a report rather than a transmission status. */
 void fake_dme_deliver_payload(uint16_t fkt, const uint8_t *payload, size_t n)
 {

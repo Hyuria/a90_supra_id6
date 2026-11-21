@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""Offline correlation for a --dump-ring capture.
+
+The dump holds, on one clock: the ring's FBlock registry, every function each block
+advertises with whatever it answered, and repeated passes over the DIDs the gauges already
+decode. This reads the two against each other, so an unknown payload is matched to a known
+value by arithmetic rather than by eye.
+
+  python3 decode_ring_dump.py dump.txt [--expect tyre_temp_f=66,66,64,64] [--tol 1.5]
+
+Every match it prints is a candidate, not a finding: a byte that happens to equal a
+temperature is common. Two captures taken at different temperatures are what settle it,
+so pass both files and only the matches that hold in each are worth chasing.
+"""
+import argparse
+import re
+import sys
+from collections import OrderedDict
+
+RE_REG = re.compile(r"^REG dev=([0-9A-Fa-f]{4}) blk=([0-9A-Fa-f]{2})\.([0-9A-Fa-f]{2})")
+RE_BLK = re.compile(r"^BLK t=(\d+) dev=([0-9A-Fa-f]{4}) blk=([0-9A-Fa-f]{2})\.([0-9A-Fa-f]{2})")
+RE_FAIL = re.compile(r"^BLKFAIL blk=([0-9A-Fa-f]{2})\.([0-9A-Fa-f]{2}) reason=(\S+)")
+RE_LIST = re.compile(r"^FNLIST blk=([0-9A-Fa-f]{2})\.([0-9A-Fa-f]{2}) count=(\d+)")
+RE_FN = re.compile(r"^FN t=(\d+) blk=([0-9A-Fa-f]{2})\.([0-9A-Fa-f]{2}) fkt=([0-9A-Fa-f]{3})")
+RE_PROBE = re.compile(r"^\[probe\] fkt=([0-9A-Fa-f]{3}) op=([0-9A-Fa-f]) len=(\d+) p=([0-9a-fA-F]*)")
+RE_DID = re.compile(r"^DID t=(\d+) tag=(\w+) did=([0-9A-Fa-f]{4}) (.*)$")
+RE_RUN = re.compile(r"^RUN t=(\d+) budget_s=(\d+) pairs=(-?\d+)")
+RE_END = re.compile(r"^END t=(\d+) truncated=(\d)")
+
+# What each DID in the dump means, for the report.
+DID_NAME = {
+    0x4201: "ambient/baro reference", 0x4205: "manifold pressure (abs)",
+    0x5889: "lambda", 0x4402: "oil temp (DME)", 0x580f: "intake air temp",
+    0x4650: "transmission temp", 0x56d7: "fuel rail pressure",
+    0x586f: "oil temp", 0x4300: "coolant temp",
+}
+
+
+def transforms_u8(v):
+    yield "raw", float(v)
+    yield "raw-40", v - 40.0
+    yield "(raw-40)F->C", ((v - 40.0) - 32.0) * 5.0 / 9.0
+    yield "raw/2", v / 2.0
+    yield "raw*0.75-48", v * 0.75 - 48.0
+    yield "raw-50", v - 50.0
+
+
+def transforms_u16(v):
+    yield "raw", float(v)
+    yield "raw/10", v / 10.0
+    yield "raw/100", v / 100.0
+    yield "raw/16-50", v / 16.0 - 50.0
+    yield "raw*0.1-40", v * 0.1 - 40.0
+    yield "(raw-2731)/10 K->C", (v - 2731) / 10.0
+    yield "raw/32", v / 32.0
+
+
+def fields(payload):
+    """Every single- and two-byte field in a payload, with where it sits."""
+    out = []
+    for i, b in enumerate(payload):
+        out.append(("u8", i, b, transforms_u8(b)))
+    for i in range(len(payload) - 1):
+        be = (payload[i] << 8) | payload[i + 1]
+        le = (payload[i + 1] << 8) | payload[i]
+        out.append(("u16be", i, be, transforms_u16(be)))
+        if le != be:
+            out.append(("u16le", i, le, transforms_u16(le)))
+    return out
+
+
+def quadruplets(payload):
+    """Runs of four equal-width fields whose values sit close together: the shape a
+    per-wheel channel has, which is what makes C09 recognisable at a glance."""
+    hits = []
+    for width in (1, 2):
+        step = width
+        for start in range(0, max(0, len(payload) - 4 * step + 1)):
+            vals = []
+            for k in range(4):
+                off = start + k * step
+                vals.append(payload[off] if width == 1 else (payload[off] << 8) | payload[off + 1])
+            lo, hi = min(vals), max(vals)
+            if hi == 0 or hi == lo and lo in (0, 0xFF, 0xFFFF):
+                continue
+            spread = hi - lo
+            if spread <= max(8, hi * 0.15):
+                hits.append((width, start, vals, spread))
+    return hits
+
+
+def parse(path):
+    run = {"path": path, "truncated": None}
+    registry = []
+    blocks = OrderedDict()          # "FB.INST" -> {"dev","fns":[],"fail":None,"count":None}
+    did_passes = []                 # [{"tag","t","values":{did:(t,value,raw)}}]
+    cur_pass = None
+    cur_fn = None
+
+    with open(path, "r", errors="replace") as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            m = RE_RUN.match(line)
+            if m:
+                run["budget_s"] = int(m.group(2)); run["pairs"] = int(m.group(3)); continue
+            m = RE_END.match(line)
+            if m:
+                run["truncated"] = m.group(2) == "1"; continue
+            m = RE_REG.match(line)
+            if m:
+                registry.append((m.group(1).upper(), m.group(2).upper(), m.group(3).upper())); continue
+            m = RE_DID.match(line)
+            if m:
+                t, tag, did, rest = int(m.group(1)), m.group(2), int(m.group(3), 16), m.group(4)
+                if cur_pass is None or cur_pass["tag"] != tag or did in cur_pass["values"]:
+                    cur_pass = {"tag": tag, "t": t, "values": {}}
+                    did_passes.append(cur_pass)
+                val, raw = None, None
+                mr = re.search(r"raw=([0-9a-fA-F]*)", rest)
+                if mr:
+                    raw = mr.group(1)
+                md = re.search(r"decoded=(-?[\d.]+)", rest)
+                if md:
+                    val = float(md.group(1))
+                cur_pass["values"][did] = (t, val, raw)
+                continue
+            m = RE_BLK.match(line)
+            if m:
+                key = "%s.%s" % (m.group(3).upper(), m.group(4).upper())
+                blocks.setdefault(key, {"dev": m.group(2).upper(), "fns": [], "fail": None, "count": None})
+                cur_fn = None
+                continue
+            m = RE_FAIL.match(line)
+            if m:
+                key = "%s.%s" % (m.group(1).upper(), m.group(2).upper())
+                blocks.setdefault(key, {"dev": "????", "fns": [], "fail": None, "count": None})
+                blocks[key]["fail"] = m.group(3)
+                continue
+            m = RE_LIST.match(line)
+            if m:
+                key = "%s.%s" % (m.group(1).upper(), m.group(2).upper())
+                blocks.setdefault(key, {"dev": "????", "fns": [], "fail": None, "count": None})
+                blocks[key]["count"] = int(m.group(3))
+                continue
+            m = RE_FN.match(line)
+            if m:
+                key = "%s.%s" % (m.group(2).upper(), m.group(3).upper())
+                blocks.setdefault(key, {"dev": "????", "fns": [], "fail": None, "count": None})
+                cur_fn = {"t": int(m.group(1)), "fkt": m.group(4).upper(), "blk": key, "reports": []}
+                blocks[key]["fns"].append(cur_fn)
+                continue
+            m = RE_PROBE.match(line)
+            if m:
+                rep = {"fkt": m.group(1).upper(), "op": m.group(2).upper(),
+                       "len": int(m.group(3)), "hex": m.group(4).lower()}
+                rep["bytes"] = bytes.fromhex(rep["hex"]) if rep["hex"] else b""
+                if cur_fn is not None:
+                    cur_fn["reports"].append(rep)
+                continue
+    return run, registry, blocks, did_passes
+
+
+def nearest_pass(did_passes, t, did):
+    best = None
+    for p in did_passes:
+        if did in p["values"]:
+            pt, val, _ = p["values"][did]
+            if val is None:
+                continue
+            d = abs(pt - t)
+            if best is None or d < best[0]:
+                best = (d, val, p["tag"])
+    return best
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("dumps", nargs="+")
+    ap.add_argument("--tol", type=float, default=1.5,
+                    help="how close a transformed field must sit to a known value")
+    ap.add_argument("--expect", action="append", default=[],
+                    help="name=v1,v2,... values read off a stock screen, e.g. tyre_temp_f=66,66,64,64")
+    ap.add_argument("--quiet-payloads", action="store_true",
+                    help="skip the per-function payload listing")
+    args = ap.parse_args()
+
+    expectations = []
+    for spec in args.expect:
+        name, _, vals = spec.partition("=")
+        try:
+            expectations.append((name, [float(v) for v in vals.split(",") if v != ""]))
+        except ValueError:
+            sys.exit("bad --expect %r" % spec)
+
+    for path in args.dumps:
+        run, registry, blocks, did_passes = parse(path)
+        print("=" * 78)
+        print("%s  budget=%ss pairs=%s truncated=%s"
+              % (path, run.get("budget_s", "?"), run.get("pairs", "?"), run.get("truncated")))
+        print("=" * 78)
+
+        by_dev = OrderedDict()
+        for dev, fb, inst in registry:
+            by_dev.setdefault(dev, []).append("%s.%s" % (fb, inst))
+        print("\nRING: %d instances across %d devices" % (len(registry), len(by_dev)))
+        for dev, keys in by_dev.items():
+            print("  dev %s: %s" % (dev, " ".join(keys)))
+
+        print("\nDID GROUND TRUTH (%d passes)" % len(did_passes))
+        dids = []
+        for p in did_passes:
+            for d in p["values"]:
+                if d not in dids:
+                    dids.append(d)
+        for d in sorted(dids):
+            seq = []
+            for p in did_passes:
+                if d in p["values"]:
+                    _, v, raw = p["values"][d]
+                    seq.append("%s" % ("%.2f" % v if v is not None else (raw or "-")))
+            print("  %04X %-26s %s" % (d, DID_NAME.get(d, ""), " ".join(seq)))
+
+        answered = [(k, v) for k, v in blocks.items() if v["fns"]]
+        print("\nBLOCKS: %d walked, %d answered fkt 000, %d refused"
+              % (len(blocks), len(answered), sum(1 for v in blocks.values() if v["fail"])))
+        for k, v in blocks.items():
+            if v["fail"]:
+                print("  %s dev=%s  -- %s" % (k, v["dev"], v["fail"]))
+        for k, v in answered:
+            got = sum(1 for f in v["fns"] if f["reports"])
+            print("  %s dev=%s advertises=%s probed=%d answered=%d"
+                  % (k, v["dev"], v["count"], len(v["fns"]), got))
+
+        # Everything that answered with bytes, and what those bytes could be.
+        print("\nPAYLOADS THAT ANSWERED")
+        n_any = 0
+        for k, v in blocks.items():
+            for f in v["fns"]:
+                live = [r for r in f["reports"] if r["bytes"]]
+                if not live:
+                    continue
+                n_any += 1
+                if args.quiet_payloads:
+                    continue
+                for r in live:
+                    # A report whose FktID is not the one we asked for landed late, in the next
+                    # function's window. Its payload belongs to whatever asked for it, not here.
+                    tag = "" if r["fkt"] == f["fkt"] else "   << LATE: belongs to fkt=%s" % r["fkt"]
+                    print("  %s fkt=%s op=%s len=%d p=%s%s"
+                          % (k, f["fkt"], r["op"], r["len"], r["hex"], tag))
+                    for width, start, vals, spread in quadruplets(r["bytes"]):
+                        print("      4x u%d at +%d: %s  (spread %d)"
+                              % (width * 8, start, vals, spread))
+        if n_any == 0:
+            print("  (none)")
+
+        print("\nMATCHES AGAINST THE DIDs  (tolerance %.2f)" % args.tol)
+        hits = 0
+        for k, v in blocks.items():
+            for f in v["fns"]:
+                for r in f["reports"]:
+                    if not r["bytes"]:
+                        continue
+                    if r["fkt"] != f["fkt"]:
+                        continue          # misattributed: correlating it would invent a finding
+                    for kind, off, raw, tfs in fields(r["bytes"]):
+                        for tname, got in tfs:
+                            for did in dids:
+                                near = nearest_pass(did_passes, f["t"], did)
+                                if near is None:
+                                    continue
+                                dt, want, tag = near
+                                if abs(got - want) <= args.tol and abs(want) > 0.5:
+                                    hits += 1
+                                    print("  %s fkt=%s %s+%d raw=%d %s -> %.2f  ~ %04X %s = %.2f"
+                                          " (%s pass, %+dms)"
+                                          % (k, f["fkt"], kind, off, raw, tname, got, did,
+                                             DID_NAME.get(did, ""), want, tag,
+                                             -dt))
+        if hits == 0:
+            print("  (none within tolerance)")
+
+        for name, vals in expectations:
+            print("\nMATCHES AGAINST --expect %s = %s" % (name, vals))
+            found = 0
+            for k, v in blocks.items():
+                for f in v["fns"]:
+                    for r in f["reports"]:
+                        if len(r["bytes"]) < len(vals):
+                            continue
+                        for width in (1, 2):
+                            for start in range(0, len(r["bytes"]) - width * len(vals) + 1):
+                                got = []
+                                for idx in range(len(vals)):
+                                    o = start + idx * width
+                                    got.append(r["bytes"][o] if width == 1
+                                               else (r["bytes"][o] << 8) | r["bytes"][o + 1])
+                                tf = transforms_u8 if width == 1 else transforms_u16
+                                names = [t for t, _ in tf(got[0])]
+                                for tname in names:
+                                    conv = []
+                                    for gv in got:
+                                        conv.append(dict(tf(gv))[tname])
+                                    if all(abs(c - w) <= args.tol for c, w in zip(conv, vals)):
+                                        found += 1
+                                        print("  %s fkt=%s u%d+%d %s raw=%s -> %s  p=%s"
+                                              % (k, f["fkt"], width * 8, start, tname, got,
+                                                 ["%.1f" % c for c in conv], r["hex"]))
+            if found == 0:
+                print("  (none within tolerance)")
+
+
+if __name__ == "__main__":
+    main()

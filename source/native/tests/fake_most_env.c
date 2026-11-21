@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <time.h>
 #include "most/dsi_abi.h"
 #include "fake_dme.h"
 
@@ -33,6 +35,43 @@ static void long_codes(size_t n)
     fake_dme_raw("1902", b, n);
 }
 
+/* "ring-walk": a ring that enumerates itself and keeps answering registers, so a walk that
+   retargets from block to block can be exercised off the car. The blocks stay silent to
+   function sends, which is the common case on the ring and the one a walk must not stall on. */
+static volatile int g_ring_walk;
+
+static void ring_sleep_us(long us)
+{
+    struct timespec ts;
+    ts.tv_sec = us / 1000000L;
+    ts.tv_nsec = (us % 1000000L) * 1000L;
+    nanosleep(&ts, NULL);
+}
+
+static void *ring_walk_server(void *arg)
+{
+    int seen = 1;
+    (void)arg;
+    while (__atomic_load_n(&g_ring_walk, __ATOMIC_ACQUIRE)) {
+        int now = fake_dsi_req_count(0x01);
+        if (now > seen) {
+            seen = now;
+            fake_dme_give_target_up();
+        }
+        ring_sleep_us(500);
+    }
+    return NULL;
+}
+
+static void ring_walk_handshake(void)
+{
+    fake_dsi_connect();
+    fake_dme_give_client();
+    while (fake_dsi_req_count(0x01) == 0) ring_sleep_us(200);
+    fake_dme_give_registry();
+    fake_dme_give_target_up();
+}
+
 int most_fake_bind(void)
 {
     static const struct { uint16_t did; uint8_t n, b[2]; } dids[] = {
@@ -54,9 +93,15 @@ int most_fake_bind(void)
        that exercises the registry listing, which is how we enumerate the ring's FBlocks. */
     if (!strcmp(mode, "ring")) { fake_dme_start(FAKE_NO_TARGET); return 0; }
     if (strcmp(mode, "up") && strcmp(mode, "drop") && strcmp(mode, "mhd-refuse") &&
-        strcmp(mode, "codes-512") && strcmp(mode, "codes-513") &&
+        strcmp(mode, "codes-512") && strcmp(mode, "codes-513") && strcmp(mode, "ring-walk") &&
         strcmp(mode, "bm3-unknown") && strcmp(mode, "contended")) return -1;
     fake_dme_start(FAKE_UP);
+    if (!strcmp(mode, "ring-walk")) {
+        pthread_t t;
+        fake_dme_set_handshake(ring_walk_handshake);
+        __atomic_store_n(&g_ring_walk, 1, __ATOMIC_RELEASE);
+        if (pthread_create(&t, NULL, ring_walk_server, NULL) == 0) pthread_detach(t);
+    }
     if (delay && atoi(delay) > 0 && atoi(delay) <= 2000) fake_dme_hold_ms(atoi(delay));
     if (!strcmp(mode, "drop")) fake_dme_drop_link_after(5);
     if (!strcmp(mode, "mhd-refuse")) fake_dme_refuse("2F", 0x31, 0);

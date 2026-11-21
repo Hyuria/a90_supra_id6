@@ -54,6 +54,13 @@ enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
    Truly passive: no request is made, so nothing can be refused. Returns reports seen. */
 int most_listen(unsigned wait_ms);
 
+/* The ring's (device, key) enumeration captured at connect; key = fblock<<8 | inst.
+   Returns pairs written, which is 0 until the DSI server has sent it. */
+int most_registry(uint16_t *dev, uint16_t *key, int max);
+
+/* Re-register the open link against another FBlock instance. 0 when it is up. */
+int most_retarget(uint8_t fblock, uint8_t inst, int timeout_ms);
+
 int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
                   const uint8_t *payload, size_t n, unsigned wait_ms,
                   uint8_t *first_out, size_t first_cap, size_t *first_len);

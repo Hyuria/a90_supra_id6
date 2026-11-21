@@ -371,6 +371,7 @@ static int trace_reads = 0;
 static int ring_dump = 0;
 static const char *mfn_spec = 0;
 static const char *scan_spec = 0;
+static const char *dump_spec = 0;
 static const char *listen_spec = 0;
 
 /* --listen FB.INST[:SECONDS] -- register for a block and send nothing at all, printing
@@ -509,6 +510,126 @@ static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *
     return decode_reply(ecu,did,reply,n,value);
 }
 
+/* --dump-ring [SECS] -- every FBlock on the ring plus the DIDs the gauges already decode, in one
+   process on one clock. An FBlock only answers the holder of its key, so this retargets its way
+   around the registry instead of opening a link per block, and drops back to the UDS tunnel every
+   few blocks to re-read the DIDs. The temperatures we are hunting move slowly, so a DID reading
+   taken near an unknown payload in time is what pins that payload to a value offline. Read-only:
+   FktID 000 and Get, nothing else. Everything goes to stderr, where most_probe_fn already prints,
+   so one redirect captures the whole run in order. */
+#define DUMP_IDS_MAX 340
+#define DUMP_REG_MAX 256
+
+static const unsigned dump_dids[] = {0x4201,0x4205,0x5889,0x4402,0x580f,0x4650,0x56d7,0x586f,0x4300};
+
+/* One sweep of those DIDs through the tunnel. The link must already be targeted at 06.F0. */
+static void dump_did_pass(const char *tag)
+{
+    unsigned i;
+    for (i = 0; i < sizeof dump_dids / sizeof dump_dids[0] && diag_running; ++i) {
+        unsigned did = dump_dids[i];
+        unsigned char uds[3] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
+        unsigned char reply[MOST_INNER_MAX];
+        size_t len = 0, k;
+        double v = 0;
+        enum most_rc rc = most_request_wait(MOST_ECU_DME, uds, 3, reply, sizeof reply, &len, 600);
+        fprintf(stderr, "DID t=%llu tag=%s did=%04X ",
+                (unsigned long long)bd_mono_ms(), tag, did);
+        if (rc != MOST_REPLY) { fprintf(stderr, "rc=%d\n", (int)rc); continue; }
+        if (len < 3 || reply[0] != 0x62 || reply[1] != uds[1] || reply[2] != uds[2]) {
+            fprintf(stderr, "unexpected=");
+            for (k = 0; k < len; ++k) fprintf(stderr, "%02x", reply[k]);
+            fprintf(stderr, "\n");
+            continue;
+        }
+        fprintf(stderr, "raw=");
+        for (k = 3; k < len; ++k) fprintf(stderr, "%02x", reply[k]);
+        if (bd_decode_did(did, reply + 3, len - 3, &v)) fprintf(stderr, " decoded=%.6f\n", v);
+        else fprintf(stderr, " undecoded\n");
+    }
+}
+
+static int run_dump_ring(const char *spec)
+{
+    uint16_t dev[DUMP_REG_MAX], key[DUMP_REG_MAX];
+    unsigned order[DUMP_REG_MAX];
+    unsigned budget_s = spec && *spec ? number(spec, 10, 7200) : 900;
+    unsigned ids[DUMP_IDS_MAX];
+    unsigned char list[512];
+    uint64_t deadline;
+    int n = 0, i, j, b;
+
+    most_set_target(0x06, 0xF0);
+    if (most_open(6000) != MOST_UP) { fprintf(stderr, "MOST open failed (tunnel 06.F0)\n"); return 1; }
+    deadline = bd_mono_ms() + (uint64_t)budget_s * 1000u;
+
+    /* The registry rides in with the connect; it may land a moment after the target does. */
+    for (i = 0; i < 20 && diag_running; ++i) {
+        n = most_registry(dev, key, DUMP_REG_MAX);
+        if (n > 0) break;
+        pause_ms(100);
+    }
+    fprintf(stderr, "RUN t=%llu budget_s=%u pairs=%d\n",
+            (unsigned long long)bd_mono_ms(), budget_s, n);
+    for (i = 0; i < n; ++i)
+        fprintf(stderr, "REG dev=%04X blk=%02X.%02X\n",
+                (unsigned)dev[i], (unsigned)(key[i] >> 8), (unsigned)(key[i] & 0xFF));
+    if (n <= 0) { most_close(); return 1; }
+
+    /* FBlock 05 first. Its fkt C09 is the only ring channel already tied to a number the stock
+       screens show, so a run that exhausts its budget still lands on C09's neighbours. */
+    for (j = 0, b = 0; b < 2; ++b)
+        for (i = 0; i < n; ++i)
+            if ((b == 0) == ((key[i] >> 8) == 0x05)) order[j++] = (unsigned)i;
+
+    dump_did_pass("pre");
+
+    for (j = 0; j < n && diag_running && bd_mono_ms() < deadline; ++j) {
+        unsigned idx = order[j];
+        unsigned fb = key[idx] >> 8, inst = key[idx] & 0xFF;
+        size_t list_len = 0;
+        unsigned count;
+        if (fb == 0x06) continue;              /* the tunnel itself: the DID passes cover it */
+        fprintf(stderr, "BLK t=%llu dev=%04X blk=%02X.%02X\n",
+                (unsigned long long)bd_mono_ms(), (unsigned)dev[idx], fb, inst);
+        if (most_retarget((unsigned char)fb, (unsigned char)inst, 2000) != 0) {
+            fprintf(stderr, "BLKFAIL blk=%02X.%02X reason=no-target\n", fb, inst);
+            continue;
+        }
+        if (most_probe_fn((unsigned char)fb, (unsigned char)inst, 0x000, 1, 0, 0, 2000,
+                          list, sizeof list, &list_len) <= 0 || list_len < 2) {
+            fprintf(stderr, "BLKFAIL blk=%02X.%02X reason=no-fkt000\n", fb, inst);
+            continue;
+        }
+        count = (unsigned)(list_len * 2) / 3;
+        if (count > DUMP_IDS_MAX) count = DUMP_IDS_MAX;
+        for (i = 0; i < (int)count; ++i) {
+            unsigned n0 = (i * 3 + 0) & 1 ? (list[(i * 3 + 0) / 2] & 0x0F) : (list[(i * 3 + 0) / 2] >> 4);
+            unsigned n1 = (i * 3 + 1) & 1 ? (list[(i * 3 + 1) / 2] & 0x0F) : (list[(i * 3 + 1) / 2] >> 4);
+            unsigned n2 = (i * 3 + 2) & 1 ? (list[(i * 3 + 2) / 2] & 0x0F) : (list[(i * 3 + 2) / 2] >> 4);
+            ids[i] = (n0 << 8) | (n1 << 4) | n2;
+        }
+        fprintf(stderr, "FNLIST blk=%02X.%02X count=%u\n", fb, inst, count);
+        for (i = 0; i < (int)count && diag_running && bd_mono_ms() < deadline; ++i) {
+            if (ids[i] == 0x000) continue;     /* the list itself, already captured */
+            fprintf(stderr, "FN t=%llu blk=%02X.%02X fkt=%03X\n",
+                    (unsigned long long)bd_mono_ms(), fb, inst, ids[i]);
+            /* 350 ms, as --scan uses: a report that lands after its own window is attributed to
+               the next function, and a mis-attributed payload is worse than a slower walk. */
+            most_probe_fn((unsigned char)fb, (unsigned char)inst, (unsigned short)ids[i],
+                          1, 0, 0, 350, 0, 0, 0);
+        }
+        if ((j % 4) == 3 && diag_running && bd_mono_ms() < deadline &&
+            most_retarget(0x06, 0xF0, 2000) == 0) dump_did_pass("mid");
+    }
+
+    if (diag_running && most_retarget(0x06, 0xF0, 2000) == 0) dump_did_pass("post");
+    fprintf(stderr, "END t=%llu truncated=%d\n", (unsigned long long)bd_mono_ms(),
+            bd_mono_ms() >= deadline ? 1 : 0);
+    most_close();
+    return 0;
+}
+
 #ifdef PERF_LAB
 /* Query selected standardized channels only. Diesel substitutes Mode 01
  * for unverified gasoline DIDs and reads the ambient reference before boost. */
@@ -631,6 +752,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
         else if (!strcmp(argv[i], "--mfn") && i + 1 < (unsigned)argc) mfn_spec = argv[++i];
         else if (!strcmp(argv[i], "--scan") && i + 1 < (unsigned)argc) scan_spec = argv[++i];
+        else if (!strcmp(argv[i], "--dump-ring")) {
+            dump_spec = i + 1 < (unsigned)argc && argv[i + 1][0] != '-' ? argv[++i] : "";
+        }
         else if (!strcmp(argv[i], "--listen") && i + 1 < (unsigned)argc) listen_spec = argv[++i];
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
@@ -640,7 +764,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--dump-ring [SECS]] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
     }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
@@ -657,6 +781,7 @@ int main(int argc, char **argv) {
     if (ring_dump) most_log_level(MOST_LOG_D);
     if (mfn_spec) return run_mfn(mfn_spec);
     if (scan_spec) return run_scan(scan_spec);
+    if (dump_spec) return run_dump_ring(dump_spec);
     if (listen_spec) return run_listen(listen_spec);
     if (session && (parent <= 1 || demo)) return 2;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
