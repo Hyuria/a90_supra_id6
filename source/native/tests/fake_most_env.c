@@ -50,6 +50,9 @@ int most_fake_bind(void)
     fake_dsi_reset();
     atexit(report);
     if (!strcmp(mode, "no-server")) { fake_dme_start(FAKE_NO_SERVER); return 0; }
+    /* The ring reports its (device, key) registry and our key is not in it: the one path
+       that exercises the registry listing, which is how we enumerate the ring's FBlocks. */
+    if (!strcmp(mode, "ring")) { fake_dme_start(FAKE_NO_TARGET); return 0; }
     if (strcmp(mode, "up") && strcmp(mode, "drop") && strcmp(mode, "mhd-refuse") &&
         strcmp(mode, "codes-512") && strcmp(mode, "codes-513") &&
         strcmp(mode, "bm3-unknown") && strcmp(mode, "contended")) return -1;

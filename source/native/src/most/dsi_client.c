@@ -369,6 +369,13 @@ static void read_registry(void *stream)
     for (i = 0; i < n; i++)
         if (!RD(pairs[2 * i], 2) || !RD(pairs[2 * i + 1], 2))
             return;
+    /* The ring's own enumeration. A key is fblock<<8 | inst, so these pairs are the FBlock
+       map of every device on the ring -- the only listing we get, and until now it was
+       only ever tested for our own key and then dropped. */
+    for (i = 0; i < n; i++)
+        most_log(MOST_LOG_I, "dsi", "registry device 0x%04X key 0x%04X fblock 0x%02X inst 0x%02X",
+                 (unsigned)pairs[2 * i], (unsigned)pairs[2 * i + 1],
+                 (unsigned)(pairs[2 * i + 1] >> 8), (unsigned)(pairs[2 * i + 1] & 0xFF));
     if (g_h.registry) g_h.registry(g_u, pairs, (int)n);
 }
 
