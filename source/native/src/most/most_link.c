@@ -203,6 +203,8 @@ static void h_target_down(void *u)
 /* Probe mode: print every report rather than parsing it as a tunnel frame. Set only while
    most_probe_fn waits, so the normal path is untouched. */
 static int g_probe, g_probe_seen;
+static uint8_t *g_probe_out;      /* first report's payload, for a caller that parses it */
+static size_t   g_probe_out_cap, *g_probe_out_len;
 
 static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t n)
 {
@@ -216,6 +218,11 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
         for (k = 0; k < n && k < 512; k++) fprintf(stderr, "%02x", p[k]);
         fprintf(stderr, "%s\n", n > 512 ? "..." : "");
         pthread_mutex_lock(&g_mu);
+        if (g_probe_seen == 0 && g_probe_out && g_probe_out_len) {
+            size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;
+            if (cp) memcpy(g_probe_out, p, cp);
+            *g_probe_out_len = cp;
+        }
         g_probe_seen++;
         wake();
         pthread_mutex_unlock(&g_mu);
@@ -406,17 +413,24 @@ enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
 }
 
 int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
-                  const uint8_t *payload, size_t n, unsigned wait_ms)
+                  const uint8_t *payload, size_t n, unsigned wait_ms,
+                  uint8_t *first_out, size_t first_cap, size_t *first_len)
 {
     struct timespec dl;
     int seen;
     pthread_mutex_lock(&g_mu);
     g_probe = 1;
     g_probe_seen = 0;
+    g_probe_out = first_out;
+    g_probe_out_cap = first_cap;
+    g_probe_out_len = first_len;
+    if (first_len) *first_len = 0;
     pthread_mutex_unlock(&g_mu);
     if (dsi_send_fn(fblock, inst, fkt, op, payload, n) != 0) {
         pthread_mutex_lock(&g_mu);
         g_probe = 0;
+        g_probe_out = 0;
+        g_probe_out_len = 0;
         pthread_mutex_unlock(&g_mu);
         return -1;
     }
@@ -428,6 +442,8 @@ int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
         ;
     seen = g_probe_seen;
     g_probe = 0;
+    g_probe_out = 0;
+    g_probe_out_len = 0;
     pthread_mutex_unlock(&g_mu);
     return seen;
 }

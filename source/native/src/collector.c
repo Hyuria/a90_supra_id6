@@ -370,6 +370,51 @@ int main(int argc, char **argv) {
 static int trace_reads = 0;
 static int ring_dump = 0;
 static const char *mfn_spec = 0;
+static const char *scan_spec = 0;
+
+/* --scan FB.INST: ask the block for its function list (FktID 0x000), then Get every
+   function it advertises, in one session. The ring answers these without the gateway
+   crossing the UDS tunnel needs, so this is cheap where a DID read is not; and using the
+   block's own list beats guessing which FktIDs exist. */
+static int run_scan(const char *spec)
+{
+    unsigned fb, inst, i, count;
+    unsigned char list[512];
+    size_t list_len = 0;
+    unsigned ids[340];
+    if (sscanf(spec, "%x.%x", &fb, &inst) != 2 || fb > 0xFF || inst > 0xFF) {
+        fprintf(stderr, "Usage: --scan FB.INST   e.g. 05.00\n");
+        return 2;
+    }
+    most_set_target((unsigned char)fb, (unsigned char)inst);
+    if (most_open(4000) != MOST_UP) { fprintf(stderr, "MOST open failed (no target for %02X.%02X?)\n", fb, inst); return 1; }
+    if (most_probe_fn((unsigned char)fb, (unsigned char)inst, 0x000, 1, 0, 0, 3000,
+                      list, sizeof list, &list_len) <= 0 || list_len < 2) {
+        fprintf(stderr, "[scan] %02X.%02X did not answer FktID 000\n", fb, inst);
+        most_close();
+        return 1;
+    }
+    /* 12-bit ids, packed, zero-nibble padded to a byte boundary. */
+    count = (unsigned)(list_len * 2) / 3;
+    if (count > sizeof ids / sizeof ids[0]) count = sizeof ids / sizeof ids[0];
+    for (i = 0; i < count; i++) {
+        unsigned nib0 = (i * 3 + 0) & 1 ? (list[(i * 3 + 0) / 2] & 0x0F) : (list[(i * 3 + 0) / 2] >> 4);
+        unsigned nib1 = (i * 3 + 1) & 1 ? (list[(i * 3 + 1) / 2] & 0x0F) : (list[(i * 3 + 1) / 2] >> 4);
+        unsigned nib2 = (i * 3 + 2) & 1 ? (list[(i * 3 + 2) / 2] & 0x0F) : (list[(i * 3 + 2) / 2] >> 4);
+        ids[i] = (nib0 << 8) | (nib1 << 4) | nib2;
+    }
+    fprintf(stderr, "[scan] %02X.%02X advertises %u functions\n", fb, inst, count);
+    for (i = 0; i < count; i++) {
+        if (ids[i] == 0x000) continue;                 /* already have it */
+        fprintf(stderr, "[scan] fkt=%03X ", ids[i]);
+        if (most_probe_fn((unsigned char)fb, (unsigned char)inst, (unsigned short)ids[i], 1,
+                          0, 0, 700, 0, 0, 0) <= 0)
+            fprintf(stderr, "(silent)\n");
+        if (!diag_running) break;
+    }
+    most_close();
+    return 0;
+}
 
 /* --mfn FB.INST.FKT.OP[:hexpayload] -- one arbitrary MOST function call, printing whatever
    comes back. FBlocks on the ring answer without the gateway crossing the UDS tunnel needs,
@@ -401,7 +446,7 @@ static int run_mfn(const char *spec)
     fprintf(stderr, "[probe] sending fblock=%02X inst=%02X fkt=%03X op=%X len=%u\n",
             fb, inst, fkt, op, (unsigned)n);
     seen = most_probe_fn((unsigned char)fb, (unsigned char)inst, (unsigned short)fkt,
-                         (unsigned char)op, n ? payload : 0, n, 3000);
+                         (unsigned char)op, n ? payload : 0, n, 3000, 0, 0, 0);
     fprintf(stderr, "[probe] reports=%d\n", seen);
     most_close();
     return seen > 0 ? 0 : 1;
@@ -561,6 +606,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace")) trace_reads = 1;
         else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
         else if (!strcmp(argv[i], "--mfn") && i + 1 < (unsigned)argc) mfn_spec = argv[++i];
+        else if (!strcmp(argv[i], "--scan") && i + 1 < (unsigned)argc) scan_spec = argv[++i];
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < (unsigned)argc) port = number(argv[++i],1,65535);
@@ -569,7 +615,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--session]\n", argv[0]); return 2; }
     }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
@@ -585,6 +631,7 @@ int main(int argc, char **argv) {
        stay comparable with the ones taken before this existed. */
     if (ring_dump) most_log_level(MOST_LOG_D);
     if (mfn_spec) return run_mfn(mfn_spec);
+    if (scan_spec) return run_scan(scan_spec);
     if (session && (parent <= 1 || demo)) return 2;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) { perror("UDP socket"); return 1; }
