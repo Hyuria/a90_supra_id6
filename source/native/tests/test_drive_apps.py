@@ -1,6 +1,7 @@
 """Verify the two new workers on a simulated HSFZ gateway."""
 from pathlib import Path
 import os
+import tempfile
 import signal
 import socket
 import struct
@@ -114,6 +115,37 @@ class DriveAppsTest(unittest.TestCase):
                     ("3d14d001d006020101",[write_reply]),("2314d001d00601",["63"+map_byte])
                 ])
                 self.assertEqual(result,expected)
+
+    def test_bm3_cached_profile_skips_identification(self):
+        """The map picker fails with a scan tool on the OBD port because identification
+        needs two consecutive requests through a gateway that refuses most of them.  The
+        cache exists so the usual case needs none: only the map read goes out, and the
+        identification exchanges must not appear at all -- the fake gateway fails the run
+        if an unexpected request arrives."""
+        with tempfile.NamedTemporaryFile(suffix=".profile", delete=False) as handle:
+            handle.write(bytes([ord("B"), 1, 0]))
+            cache = handle.name
+        try:
+            result = self.run_worker("bootmod3", ["--current-map", "0"],
+                [("2314d001d00601", ["6302"])],
+                env=dict(os.environ, ID6_BM3_PROFILE=cache))
+            self.assertEqual(result, "Current map: 3\n")
+        finally:
+            os.unlink(cache)
+
+    def test_bm3_identification_is_cached_for_next_time(self):
+        """A successful identification is written to disk, so a later run -- including
+        after a restart with the dongle already attached -- does not have to repeat it."""
+        marker = b"BM3_R #011000".ljust(255, b"\x00")
+        cache = os.path.join(tempfile.mkdtemp(), "bm3.profile")
+        result = self.run_worker("bootmod3", ["--current-map", "0"], [
+            ("2c02f30124807ffe5000ff", ["6c02f301"]),
+            ("22f301", ["62f301" + marker.hex()]),
+            ("2314d001d00601", ["6301"]),
+        ], env=dict(os.environ, ID6_BM3_PROFILE=cache))
+        self.assertEqual(result, "Current map: 2\n")
+        self.assertTrue(os.path.exists(cache), "identification was not cached")
+        self.assertEqual(open(cache, "rb").read()[:2], bytes([ord("B"), 1]))
 
     def test_bm3_security_refusal_stops_identification(self):
         result=self.run_worker("bootmod3",["--current-map","0"],[

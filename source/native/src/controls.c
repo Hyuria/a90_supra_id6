@@ -64,18 +64,95 @@ static int bm3_match(const unsigned char *marker) {
     return matched;
 }
 
+/* A map change is something the driver asks for a few times a day, not a gauge poll:
+   it can afford to wait.  With a scan tool on the OBD port the gateway refuses most
+   requests -- 94% measured, and identification needs two in a row, which is why the
+   map picker fails while the single-request flap control works.  Retrying against a
+   deadline turns that into near-certainty, and costs nothing when the port is free.
+   Safe to block here: this is a spawned worker process, not the HMI thread. */
+enum { BM3_PATIENCE_MS = 12000, BM3_RETRY_PAUSE_MS = 250 };
+
+/* Only wait out answers that waiting can change.  A gateway that is busy, or that
+   could not reach the DME, will likely answer later; securityAccessDenied or
+   requestOutOfRange will not, and retrying those just makes the driver watch a spinner
+   before the same refusal. */
+static int bm3_transient(int n, unsigned negative) {
+    if (n != -2) return 1;                 /* timeout, or a route the tunnel refused */
+    return negative == 0x21 || negative == 0x25 || negative == 0x78;
+}
+
+static int bm3_again(uint64_t deadline) {
+    struct timespec pause;
+    if (bd_mono_ms() >= deadline) return 0;
+    pause.tv_sec = 0;
+    pause.tv_nsec = BM3_RETRY_PAUSE_MS * 1000000L;
+    nanosleep(&pause, 0);
+    return bd_mono_ms() < deadline;
+}
+
+/* The identified tune is remembered on disk, so the usual case needs no identification
+   at all.  Without it the cache could only ever be seeded with the dongle unplugged,
+   which is not how the car is normally driven. */
+static const char kBm3Cache[] = "/var/opt/hmi/data/ID5/Bootmod3.profile";
+
+/* The cache decides which memory addresses a 0x3D write lands on, so it is worth
+   testing rather than trusting; ID6_BM3_PROFILE lets the suite point it at a temporary
+   file, the same seam ID6_FAKE_MOST already uses for the tunnel. */
+static const char *bm3_cache_path(void) {
+    const char *override = getenv("ID6_BM3_PROFILE");
+    return override && *override ? override : kBm3Cache;
+}
+
+static int bm3_cache_load(void) {
+    unsigned char data[3];
+    FILE *f = fopen(bm3_cache_path(), "rb");
+    int ok;
+    if (!f) return -1;
+    ok = fread(data, 1, sizeof data, f) == sizeof data;
+    fclose(f);
+    if (!ok || data[0] != 'B' || data[1] != 1) return -1;
+    return data[2] < sizeof profiles / sizeof profiles[0] ? (int)data[2] : -1;
+}
+
+static void bm3_cache_save(int profile) {
+    unsigned char data[3];
+    FILE *f;
+    if (profile < 0 || (unsigned)profile >= sizeof profiles / sizeof profiles[0]) return;
+    f = fopen(bm3_cache_path(), "wb");
+    if (!f) return;
+    data[0] = 'B'; data[1] = 1; data[2] = (unsigned char)profile;
+    fwrite(data, 1, sizeof data, f);
+    fclose(f);
+}
+
 static int bm3_profile(control_link fd) {
     const unsigned char define[]={0x2c,2,0xf3,1,0x24,0x80,0x7f,0xfe,0x50,0,BM3_MARKER_SIZE};
     const unsigned char defined[]={0x6c,2,0xf3,1}, read[]={0x22,0xf3,1}, prefix[]={0x62,0xf3,1};
     const unsigned char direct[]={0x23,0x14,0x80,0x7f,0xfe,0x50,BM3_MARKER_SIZE}, direct_ack[]={0x63};
     unsigned char reply[512];
-    unsigned negative, offset=3;
-    int n=exchange(fd,0x12,define,sizeof define,defined,sizeof defined,reply,sizeof reply,1600,&negative);
-    if (n>=4) n=exchange(fd,0x12,read,sizeof read,prefix,sizeof prefix,reply,sizeof reply,1600,&negative);
-    // The upstream direct read covers an unsupported dynamic DID, including issue #95's NRC 31.
-    if (n==-2 && (negative==0x31 || negative==0x11 || negative==0x12)) {
-        offset=1;
-        n=exchange(fd,0x12,direct,sizeof direct,direct_ack,sizeof direct_ack,reply,sizeof reply,1600,&negative);
+    unsigned negative, offset;
+    const uint64_t deadline=bd_mono_ms()+BM3_PATIENCE_MS;
+    int n;
+    for (;;) {
+        offset=3;
+        n=exchange(fd,0x12,define,sizeof define,defined,sizeof defined,reply,sizeof reply,1600,&negative);
+        if (n>=4) n=exchange(fd,0x12,read,sizeof read,prefix,sizeof prefix,reply,sizeof reply,1600,&negative);
+        /* The direct read covers a DME that will not take the dynamic DID, including
+           issue #95's NRC 31.  It used to run only after an NRC, so a define that timed
+           out -- which is what a contended gateway produces -- skipped it entirely and
+           the whole identification gave up having tried a single request. */
+        if (n!=(int)(offset+BM3_MARKER_SIZE)) {
+            /* Fall through to the direct read when the dynamic-DID route is simply not
+               supported, or when the request never landed -- but not when the DME gave
+               a definitive answer such as securityAccessDenied, which the direct read's
+               own timeout would otherwise hide. */
+            if (n==-2 && negative!=0x31 && negative!=0x11 && negative!=0x12 &&
+                !bm3_transient(n,negative)) break;
+            offset=1;
+            n=exchange(fd,0x12,direct,sizeof direct,direct_ack,sizeof direct_ack,reply,sizeof reply,1600,&negative);
+        }
+        if (n==(int)(offset+BM3_MARKER_SIZE)) break;
+        if (!bm3_transient(n,negative) || !bm3_again(deadline)) break;
     }
     if (n!=(int)(offset+BM3_MARKER_SIZE)) {
         if (n==-2) printf("CustomROM identification refused (NRC %02X).\n",negative);
@@ -94,8 +171,16 @@ static int write_memory(control_link fd, unsigned char sid, const unsigned char 
     const unsigned char ack[]={ (unsigned char)(sid+0x40),0x3d };
     unsigned char reply[64];
     unsigned negative;
+    const uint64_t deadline=bd_mono_ms()+BM3_PATIENCE_MS;
+    int n;
     memcpy(req+7,bytes,size);
-    return exchange(fd,0x12,req,7+size,ack,sid==0x3e?2:1,reply,sizeof reply,1600,&negative)>0;
+    /* Re-sending a 0x3D that writes the same bytes to the same address is harmless, so
+       a refused write is worth retrying rather than reporting as a failed map change. */
+    for (;;) {
+        n=exchange(fd,0x12,req,7+size,ack,sid==0x3e?2:1,reply,sizeof reply,1600,&negative);
+        if (n>0 || !bm3_transient(n,negative) || !bm3_again(deadline)) break;
+    }
+    return n>0;
 }
 
 static int verify_memory(control_link fd, const unsigned char *address, const unsigned char *bytes, unsigned size) {
@@ -112,8 +197,13 @@ static unsigned current_map(control_link fd, const unsigned char *address, unsig
     const unsigned char req[]={0x23,0x14,address[0],address[1],address[2],address[3],1};
     const unsigned char ack[]={0x63};
     unsigned char reply[8];
+    const uint64_t deadline=bd_mono_ms()+BM3_PATIENCE_MS;
+    int n;
     *negative=0;
-    int n=exchange(fd,0x12,req,sizeof req,ack,sizeof ack,reply,sizeof reply,1600,negative);
+    for (;;) {
+        n=exchange(fd,0x12,req,sizeof req,ack,sizeof ack,reply,sizeof reply,1600,negative);
+        if (n==2 || !bm3_transient(n,*negative) || !bm3_again(deadline)) break;
+    }
     return n==2 && reply[1]<=3 ? (unsigned)reply[1]+1 : 0;
 }
 
@@ -126,9 +216,27 @@ static void control(control_link fd, const char *mode, unsigned value) {
        the tune at all, and are not gated on it. */
     const int needs_profile = !strcmp(mode,"--current-map") || !strcmp(mode,"--map") ||
                               !strcmp(mode,"--burbles");
-    int profile = needs_profile ? bm3_profile(fd) : -1;
+    /* A write takes the cached profile's addresses on trust, so it is checked first. */
+    const int writes = !strcmp(mode,"--map") || !strcmp(mode,"--burbles");
+    int profile = -1;
     int n;
-    if (needs_profile && profile<0) return;   /* bm3_profile() has already said why */
+    if (needs_profile) {
+        profile = bm3_cache_load();
+        /* The cache holds the memory addresses a 0x3D writes to.  Reflash to a
+           different CustomROM and those addresses may belong to the old one, so before
+           writing, read the map slot back: a plausible answer means the cached profile
+           still matches the tune.  One request, and it turns a silent wrong-address
+           write into a refusal. */
+        if (profile >= 0 && writes && !current_map(fd, profiles[profile].map, &negative)) {
+            puts("Cached tune profile no longer matches the DME. Re-identifying.");
+            profile = -1;
+        }
+        if (profile < 0) {
+            profile = bm3_profile(fd);
+            if (profile >= 0) bm3_cache_save(profile);
+        }
+        if (profile < 0) return;   /* bm3_profile() has already said why */
+    }
     if (!strcmp(mode,"--current-map")) {
         unsigned actual=current_map(fd,profiles[profile].map,&negative);
         if (actual) printf("Current map: %u\n",actual);
