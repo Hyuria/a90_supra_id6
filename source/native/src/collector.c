@@ -371,6 +371,30 @@ static int trace_reads = 0;
 static int ring_dump = 0;
 static const char *mfn_spec = 0;
 static const char *scan_spec = 0;
+static const char *listen_spec = 0;
+
+/* --listen FB.INST[:SECONDS] -- register for a block and send nothing at all, printing
+   whatever it pushes. FBlock 05.00 pushed ~9.5 reports/s unprompted with the dongle
+   fitted, so a block that carries vehicle data should show itself without being asked.
+   Nothing is requested here, so there is nothing for the gateway to refuse. */
+static int run_listen(const char *spec)
+{
+    unsigned fb, inst, secs = 10;
+    int seen;
+    if (sscanf(spec, "%x.%x:%u", &fb, &inst, &secs) < 2 || fb > 0xFF || inst > 0xFF) {
+        fprintf(stderr, "Usage: --listen FB.INST[:SECONDS]   e.g. 05.00:15\n");
+        return 2;
+    }
+    if (secs < 1) secs = 1;
+    if (secs > 45) secs = 45;          /* alarm() bounds a MOST loop at 60 s */
+    most_set_target((unsigned char)fb, (unsigned char)inst);
+    if (most_open(4000) != MOST_UP) { fprintf(stderr, "MOST open failed (no target for %02X.%02X?)\n", fb, inst); return 1; }
+    fprintf(stderr, "[listen] %02X.%02X for %us, sending nothing\n", fb, inst, secs);
+    seen = most_listen(secs * 1000);
+    fprintf(stderr, "[listen] %02X.%02X reports=%d\n", fb, inst, seen);
+    most_close();
+    return 0;
+}
 
 /* --scan FB.INST: ask the block for its function list (FktID 0x000), then Get every
    function it advertises, in one session. The ring answers these without the gateway
@@ -408,7 +432,7 @@ static int run_scan(const char *spec)
         if (ids[i] == 0x000) continue;                 /* already have it */
         fprintf(stderr, "[scan] fkt=%03X ", ids[i]);
         if (most_probe_fn((unsigned char)fb, (unsigned char)inst, (unsigned short)ids[i], 1,
-                          0, 0, 700, 0, 0, 0) <= 0)
+                          0, 0, 350, 0, 0, 0) <= 0)
             fprintf(stderr, "(silent)\n");
         if (!diag_running) break;
     }
@@ -607,6 +631,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
         else if (!strcmp(argv[i], "--mfn") && i + 1 < (unsigned)argc) mfn_spec = argv[++i];
         else if (!strcmp(argv[i], "--scan") && i + 1 < (unsigned)argc) scan_spec = argv[++i];
+        else if (!strcmp(argv[i], "--listen") && i + 1 < (unsigned)argc) listen_spec = argv[++i];
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < (unsigned)argc) port = number(argv[++i],1,65535);
@@ -615,7 +640,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
     }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
@@ -632,6 +657,7 @@ int main(int argc, char **argv) {
     if (ring_dump) most_log_level(MOST_LOG_D);
     if (mfn_spec) return run_mfn(mfn_spec);
     if (scan_spec) return run_scan(scan_spec);
+    if (listen_spec) return run_listen(listen_spec);
     if (session && (parent <= 1 || demo)) return 2;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) { perror("UDP socket"); return 1; }

@@ -412,6 +412,24 @@ enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
                              resp_len, (unsigned)g_most.timeout_ms);
 }
 
+int most_listen(unsigned wait_ms)
+{
+    struct timespec dl;
+    int seen;
+    pthread_mutex_lock(&g_mu);
+    g_probe = 1;
+    g_probe_seen = 0;
+    pthread_mutex_unlock(&g_mu);
+    deadline_in(&dl, (int)wait_ms);
+    pthread_mutex_lock(&g_mu);
+    while (wait_until(&dl) != ETIMEDOUT)
+        ;
+    seen = g_probe_seen;
+    g_probe = 0;
+    pthread_mutex_unlock(&g_mu);
+    return seen;
+}
+
 int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
                   const uint8_t *payload, size_t n, unsigned wait_ms,
                   uint8_t *first_out, size_t first_cap, size_t *first_len)

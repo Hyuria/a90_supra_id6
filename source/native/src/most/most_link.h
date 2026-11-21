@@ -50,6 +50,10 @@ enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
    arrives within wait_ms, whatever its FktID. The ring's FBlocks answer here without the
    gateway crossing that the UDS tunnel needs, so this is how we find out what else on the
    ring will talk to us. Returns reports seen, or -1 if the send failed. */
+/* Wait on the open link without sending anything, printing every report that arrives.
+   Truly passive: no request is made, so nothing can be refused. Returns reports seen. */
+int most_listen(unsigned wait_ms);
+
 int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
                   const uint8_t *payload, size_t n, unsigned wait_ms,
                   uint8_t *first_out, size_t first_cap, size_t *first_len);
