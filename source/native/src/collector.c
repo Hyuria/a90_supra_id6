@@ -373,6 +373,8 @@ static const char *mfn_spec = 0;
 static const char *scan_spec = 0;
 static const char *dump_spec = 0;
 static const char *strings_spec = 0;
+static const char *didscan_spec = 0;
+static int ecu_scan = 0;
 static const char *listen_spec = 0;
 
 /* --listen FB.INST[:SECONDS] -- register for a block and send nothing at all, printing
@@ -509,6 +511,100 @@ static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *
     if (n==-3) return -3;
     if (n<0) return -1;
     return decode_reply(ecu,did,reply,n,value);
+}
+
+/* Every diagnostic read in this project has gone to one ECU, the DME at 0x12, because that is
+   all the MOST tunnel will carry. HSFZ has no such limit -- the target is a byte in the frame --
+   so the rest of the car has never been asked anything. Tyre pressure lives in the RDC module,
+   which is not the DME, which is why neither the ring nor CDS has it.
+
+   --ecu-scan finds who answers. An ECU that refuses with an NRC has still answered: it exists.
+   Only silence means absent. */
+static int run_ecu_scan(void)
+{
+    struct diag_link link;
+    struct diag_link_cfg cfg;
+    unsigned ecu, found = 0;
+    diag_link_signals();
+    memset(&cfg, 0, sizeof cfg);
+    cfg.port = 6801;                  /* host unset: diag_link discovers the DIAGADR10 gateway */
+    cfg.transport = DIAG_HSFZ;        /* MOST only ever reaches the DME */
+    cfg.kind = DIAG_ONESHOT;
+    cfg.dsi_name = "boostdeck";
+    diag_link_init(&link, &cfg);
+    if (!diag_link_reserve_oneshot(&link)) {
+        fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
+        return 1;
+    }
+    fprintf(stderr, "ECUSCAN start (HSFZ, gateway by discovery)\n");
+    for (ecu = 0; ecu <= 0xFF && diag_running; ++ecu) {
+        unsigned char request[] = {0x22, 0xF1, 0x90};     /* VIN: almost universally served */
+        unsigned char prefix[] = {0x62, 0xF1, 0x90};
+        unsigned char reply[512];
+        unsigned negative = 0;
+        int n = diag_link_request(&link, ecu, request, 3, prefix, 3, reply, sizeof reply,
+                                  300, &negative);
+        if (n == -2) {
+            fprintf(stderr, "ECU %02X present (refused, NRC %02X)\n", ecu, negative);
+            ++found;
+        } else if (n >= 0) {
+            int i;
+            fprintf(stderr, "ECU %02X present, VIN=", ecu);
+            for (i = 3; i < n; ++i)
+                fputc(reply[i] >= 0x20 && reply[i] < 0x7F ? reply[i] : '.', stderr);
+            fputc('\n', stderr);
+            ++found;
+        }
+    }
+    fprintf(stderr, "ECUSCAN done, %u present\n", found);
+    diag_link_close(&link);
+    return 0;
+}
+
+/* --did-scan ECU:LO-HI -- every DID in a range off one ECU, raw, timestamped. Nothing is
+   decoded here: the DME's scaling does not apply to another module, so the payloads go back
+   whole and the correlation happens offline against values read off the car's own screen. */
+static int run_did_scan(const char *spec)
+{
+    struct diag_link link;
+    struct diag_link_cfg cfg;
+    unsigned ecu, lo, hi, did, answered = 0;
+    if (sscanf(spec, "%x:%x-%x", &ecu, &lo, &hi) != 3 || ecu > 0xFF || lo > 0xFFFF ||
+        hi > 0xFFFF || hi < lo) {
+        fprintf(stderr, "Usage: --did-scan ECU:LO-HI   e.g. 33:4000-4FFF\n");
+        return 2;
+    }
+    diag_link_signals();
+    memset(&cfg, 0, sizeof cfg);
+    cfg.port = 6801;
+    cfg.transport = DIAG_HSFZ;
+    cfg.kind = DIAG_ONESHOT;
+    cfg.dsi_name = "boostdeck";
+    diag_link_init(&link, &cfg);
+    if (!diag_link_reserve_oneshot(&link)) {
+        fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
+        return 1;
+    }
+    fprintf(stderr, "DIDSCAN ecu=%02X range=%04X-%04X\n", ecu, lo, hi);
+    for (did = lo; did <= hi && diag_running; ++did) {
+        unsigned char request[] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
+        unsigned char prefix[] = {0x62, request[1], request[2]};
+        unsigned char reply[512];
+        unsigned negative = 0;
+        int n = diag_link_request(&link, ecu, request, 3, prefix, 3, reply, sizeof reply,
+                                  200, &negative);
+        if (n >= 3) {
+            int i;
+            ++answered;
+            fprintf(stderr, "DIDR t=%llu ecu=%02X did=%04X raw=",
+                    (unsigned long long)bd_mono_ms(), ecu, did);
+            for (i = 3; i < n; ++i) fprintf(stderr, "%02x", reply[i]);
+            fputc('\n', stderr);
+        }
+    }
+    fprintf(stderr, "DIDSCAN done, %u answered\n", answered);
+    diag_link_close(&link);
+    return 0;
 }
 
 /* --dump-ring [SECS] -- every FBlock on the ring plus the DIDs the gauges already decode, in one
@@ -796,6 +892,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mfn") && i + 1 < (unsigned)argc) mfn_spec = argv[++i];
         else if (!strcmp(argv[i], "--scan") && i + 1 < (unsigned)argc) scan_spec = argv[++i];
         else if (!strcmp(argv[i], "--strings") && i + 1 < (unsigned)argc) strings_spec = argv[++i];
+        else if (!strcmp(argv[i], "--ecu-scan")) ecu_scan = 1;
+        else if (!strcmp(argv[i], "--did-scan") && i + 1 < (unsigned)argc) didscan_spec = argv[++i];
         else if (!strcmp(argv[i], "--dump-ring")) {
             dump_spec = i + 1 < (unsigned)argc && argv[i + 1][0] != '-' ? argv[++i] : "";
         }
@@ -808,7 +906,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--dump-ring [SECS]] [--strings PATH[:MINLEN]] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--dump-ring [SECS]] [--strings PATH[:MINLEN]] [--ecu-scan] [--did-scan ECU:LO-HI] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
     }
     /* Reads a file and nothing else: no vehicle link, so it runs before the link is set up
        and without --host or --demo. */
@@ -826,6 +924,8 @@ int main(int argc, char **argv) {
        costs the DSI thread time during the handshake, and because a traced run has to
        stay comparable with the ones taken before this existed. */
     if (ring_dump) most_log_level(MOST_LOG_D);
+    if (ecu_scan) return run_ecu_scan();
+    if (didscan_spec) return run_did_scan(didscan_spec);
     if (mfn_spec) return run_mfn(mfn_spec);
     if (scan_spec) return run_scan(scan_spec);
     if (dump_spec) return run_dump_ring(dump_spec);
