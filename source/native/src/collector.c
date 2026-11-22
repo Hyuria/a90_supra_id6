@@ -372,6 +372,7 @@ static int ring_dump = 0;
 static const char *mfn_spec = 0;
 static const char *scan_spec = 0;
 static const char *dump_spec = 0;
+static const char *strings_spec = 0;
 static const char *listen_spec = 0;
 
 /* --listen FB.INST[:SECONDS] -- register for a block and send nothing at all, printing
@@ -547,6 +548,48 @@ static void dump_did_pass(const char *tag)
         if (bd_decode_did(did, reply + 3, len - 3, &v)) fprintf(stderr, " decoded=%.6f\n", v);
         else fprintf(stderr, " undecoded\n");
     }
+}
+
+/* This unit has no strings(1), and its grep does not read binary files at all: a grep for a
+   string certainly present in our own binary returns 0. Every "that string is not in that
+   binary" conclusion drawn with grep on this unit is therefore void, which is how an HMI
+   binary came to be called searched when it had never been read. This supplies the missing
+   tool -- printable runs out of any file, as text -- so the unit's own grep can filter the
+   output instead of the input. --strings PATH[:MINLEN], default MINLEN 6. */
+static int run_strings(const char *spec)
+{
+    char path[512];
+    char run[1024];
+    unsigned char buf[32768];
+    unsigned minlen = 6;
+    const char *colon = strrchr(spec, ':');
+    size_t used = 0, got, i;
+    FILE *f;
+    if (colon && colon[1] >= '0' && colon[1] <= '9') {
+        size_t len = (size_t)(colon - spec);
+        if (len >= sizeof path) len = sizeof path - 1;
+        memcpy(path, spec, len);
+        path[len] = 0;
+        minlen = number(colon + 1, 1, sizeof run - 1);
+    } else {
+        snprintf(path, sizeof path, "%s", spec);
+    }
+    f = fopen(path, "rb");
+    if (!f) { fprintf(stderr, "--strings: cannot open %s\n", path); return 1; }
+    while ((got = fread(buf, 1, sizeof buf, f)) > 0 && diag_running) {
+        for (i = 0; i < got; ++i) {
+            unsigned char c = buf[i];
+            if (c >= 0x20 && c < 0x7F) {
+                if (used + 1 < sizeof run) run[used++] = (char)c;
+            } else {
+                if (used >= minlen) { run[used] = 0; puts(run); }
+                used = 0;
+            }
+        }
+    }
+    if (used >= minlen) { run[used] = 0; puts(run); }
+    fclose(f);
+    return 0;
 }
 
 static int run_dump_ring(const char *spec)
@@ -752,6 +795,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
         else if (!strcmp(argv[i], "--mfn") && i + 1 < (unsigned)argc) mfn_spec = argv[++i];
         else if (!strcmp(argv[i], "--scan") && i + 1 < (unsigned)argc) scan_spec = argv[++i];
+        else if (!strcmp(argv[i], "--strings") && i + 1 < (unsigned)argc) strings_spec = argv[++i];
         else if (!strcmp(argv[i], "--dump-ring")) {
             dump_spec = i + 1 < (unsigned)argc && argv[i + 1][0] != '-' ? argv[++i] : "";
         }
@@ -764,8 +808,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--dump-ring [SECS]] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--ring] [--mfn FB.INST.FKT.OP[:hex]] [--scan FB.INST] [--dump-ring [SECS]] [--strings PATH[:MINLEN]] [--listen FB.INST[:SECS]] [--session]\n", argv[0]); return 2; }
     }
+    /* Reads a file and nothing else: no vehicle link, so it runs before the link is set up
+       and without --host or --demo. */
+    if (strings_spec) { diag_link_signals(); return run_strings(strings_spec); }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
     if (transport == DIAG_MOST) host = 0;
