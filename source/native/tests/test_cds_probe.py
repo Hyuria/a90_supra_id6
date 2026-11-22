@@ -49,8 +49,20 @@ assert re.search(r"n\s*<\s*\d+u\s*&&", step), "the candidate probe is not sliced
 candidates = re.search(r"kCdsCandidates\[\]\s*=\s*\{(.*?)\};", src, re.S)
 assert candidates, "no candidate list found"
 names = re.findall(r'"([^"]+)"', candidates.group(1))
-assert len(names) <= 32, "candidate list has grown to %d; that is a survey again" % len(names)
 assert "cds.apiRegistry" in names, "the car's own registry is the point of the probe"
+
+# What killed the plugin was 266 availability calls in ONE synchronous pass, not the length
+# of a list: the watchdog measures how long the dispatcher thread is held, and that is calls
+# per tick. This guarded list length, which let a safely-sliced sweep fail while an unsliced
+# short list would have passed. Guard the real invariant instead.
+per_tick = re.search(r"n\s*<\s*(\d+)u\s*&&", step)
+assert per_tick and int(per_tick.group(1)) <= 8, \
+    "probe does more than 8 availability calls per tick; that is what the watchdog kills"
+ticks = re.search(r"cdsProbeEntry[^;]*?,\s*(\d+)u\s*,\s*([^)]*?)\)", src, re.S)
+assert ticks, "the candidate probe is not posted as a bounded RepeatingTask"
+assert int(ticks.group(1)) >= 1000, "probe ticks faster than 1 s"
+assert "kCdsCandidateCount" in ticks.group(2), \
+    "tick count must be derived from the list, or a longer list silently goes unprobed"
 
 # sentinel filter: the car reported oil 0 and -48 as live values
 assert "kCdsMinTemp" in src, "no sentinel filter on CDS temperatures"

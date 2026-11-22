@@ -70,7 +70,7 @@ const char kAssignments[] = "/var/opt/hmi/data/ID5/BoostDeck.signals";
    Hard-capped: writing from a framework callback is what starved the DSI link during
    the MOST registry work, and the poll below runs for as long as the plugin does. */
 const char kCdsLog[] = "/var/opt/hmi/data/ID5/Plugins/BoostDeck/cds.txt";
-const unsigned kCdsLogMaxLines = 50;
+const unsigned kCdsLogMaxLines = 400;
 /* CDS pushes only on change, so a steady engine can go minutes without an update and a
    last-seen timestamp alone cannot distinguish steady from dead.  Re-reading on a clock
    keeps the timestamp meaningful; one async call every two seconds is nothing next to
@@ -87,13 +87,84 @@ const double kCdsMinTemp = 0.5;
    went untested, which is exactly where tyre pressure would hide.  Sliced a few per tick
    and bounded: a single synchronous pass over a long list is what the watchdog killed. */
 const char* const kCdsCandidates[] = {
-    "cds.apiRegistry",
-    "sensors.tirePressure", "sensors.tyrePressure", "sensors.tirePressureWarning",
-    "sensors.tireTemperature", "sensors.tyreTemperature",
-    "sensors.targetTirePressure", "sensors.tirePressureTarget",
-    "sensors.tires", "sensors.tyres", "sensors.wheelPressure",
-    "vehicle.tirePressure", "driving.tirePressure",
-    "sensors.TPMS", "sensors.rdc", "sensors.statusTyrePressure"
+    "cds.apiRegistry", "sensors.tirePressureWarning", "sensors.tirePressure",
+    "sensors.tirePressures", "sensors.tirePressureValue", "sensors.tirePressureValues",
+    "sensors.tirePressureStatus", "sensors.tirePressureData", "sensors.tirePressureInfo",
+    "sensors.tirePressureDisplay", "sensors.tirePressureCurrent", "sensors.tirePressureActual",
+    "sensors.tirePressureTarget", "sensors.tirePressureSetpoint",
+    "sensors.tirePressureRecommended", "sensors.tirePressureLoss",
+    "sensors.tirePressureMonitoring", "sensors.tirePressureDetail",
+    "sensors.tirePressureDetails", "sensors.tirePressurePerWheel", "sensors.tirePressureAll",
+    "sensors.tirePressureSystem", "sensors.tireTemperature", "sensors.tireTemperatures",
+    "sensors.tireTemp", "sensors.tireStatus", "sensors.tireState", "sensors.tireInfo",
+    "sensors.tireData", "sensors.tireDetails", "sensors.tires", "sensors.tire",
+    "sensors.tyrePressure", "sensors.tyrePressures", "sensors.tyrePressureStatus",
+    "sensors.tyreTemperature", "sensors.tyreStatus", "sensors.tyres", "sensors.wheelPressure",
+    "sensors.wheelPressures", "sensors.wheelStatus", "sensors.wheelData", "sensors.wheelInfo",
+    "sensors.wheels", "sensors.wheel", "sensors.rdc", "sensors.rdcStatus", "sensors.rdcData",
+    "sensors.rdcInfo", "sensors.rdcPressure", "sensors.tpms", "sensors.tpmsStatus",
+    "sensors.tpmsData", "sensors.pressure", "sensors.pressures", "vehicle.tirePressure",
+    "vehicle.tirePressures", "vehicle.tirePressureValue", "vehicle.tirePressureValues",
+    "vehicle.tirePressureStatus", "vehicle.tirePressureData", "vehicle.tirePressureInfo",
+    "vehicle.tirePressureDisplay", "vehicle.tirePressureCurrent", "vehicle.tirePressureActual",
+    "vehicle.tirePressureTarget", "vehicle.tirePressureSetpoint",
+    "vehicle.tirePressureRecommended", "vehicle.tirePressureLoss",
+    "vehicle.tirePressureMonitoring", "vehicle.tirePressureDetail",
+    "vehicle.tirePressureDetails", "vehicle.tirePressurePerWheel", "vehicle.tirePressureAll",
+    "vehicle.tirePressureSystem", "vehicle.tireTemperature", "vehicle.tireTemperatures",
+    "vehicle.tireTemp", "vehicle.tireStatus", "vehicle.tireState", "vehicle.tireInfo",
+    "vehicle.tireData", "vehicle.tireDetails", "vehicle.tires", "vehicle.tire",
+    "vehicle.tyrePressure", "vehicle.tyrePressures", "vehicle.tyrePressureStatus",
+    "vehicle.tyreTemperature", "vehicle.tyreStatus", "vehicle.tyres", "vehicle.wheelPressure",
+    "vehicle.wheelPressures", "vehicle.wheelStatus", "vehicle.wheelData", "vehicle.wheelInfo",
+    "vehicle.wheels", "vehicle.wheel", "vehicle.rdc", "vehicle.rdcStatus", "vehicle.rdcData",
+    "vehicle.rdcInfo", "vehicle.rdcPressure", "vehicle.tpms", "vehicle.tpmsStatus",
+    "vehicle.tpmsData", "vehicle.pressure", "vehicle.pressures", "driving.tirePressure",
+    "driving.tirePressures", "driving.tirePressureValue", "driving.tirePressureValues",
+    "driving.tirePressureStatus", "driving.tirePressureData", "driving.tirePressureInfo",
+    "driving.tirePressureDisplay", "driving.tirePressureCurrent", "driving.tirePressureActual",
+    "driving.tirePressureTarget", "driving.tirePressureSetpoint",
+    "driving.tirePressureRecommended", "driving.tirePressureLoss",
+    "driving.tirePressureMonitoring", "driving.tirePressureDetail",
+    "driving.tirePressureDetails", "driving.tirePressurePerWheel", "driving.tirePressureAll",
+    "driving.tirePressureSystem", "driving.tireTemperature", "driving.tireTemperatures",
+    "driving.tireTemp", "driving.tireStatus", "driving.tireState", "driving.tireInfo",
+    "driving.tireData", "driving.tireDetails", "driving.tires", "driving.tire",
+    "driving.tyrePressure", "driving.tyrePressures", "driving.tyrePressureStatus",
+    "driving.tyreTemperature", "driving.tyreStatus", "driving.tyres", "driving.wheelPressure",
+    "driving.wheelPressures", "driving.wheelStatus", "driving.wheelData", "driving.wheelInfo",
+    "driving.wheels", "driving.wheel", "driving.rdc", "driving.rdcStatus", "driving.rdcData",
+    "driving.rdcInfo", "driving.rdcPressure", "driving.tpms", "driving.tpmsStatus",
+    "driving.tpmsData", "driving.pressure", "driving.pressures", "car.tirePressure",
+    "car.tirePressures", "car.tirePressureValue", "car.tirePressureValues",
+    "car.tirePressureStatus", "car.tirePressureData", "car.tirePressureInfo",
+    "car.tirePressureDisplay", "car.tirePressureCurrent", "car.tirePressureActual",
+    "car.tirePressureTarget", "car.tirePressureSetpoint", "car.tirePressureRecommended",
+    "car.tirePressureLoss", "car.tirePressureMonitoring", "car.tirePressureDetail",
+    "car.tirePressureDetails", "car.tirePressurePerWheel", "car.tirePressureAll",
+    "car.tirePressureSystem", "car.tireTemperature", "car.tireTemperatures", "car.tireTemp",
+    "car.tireStatus", "car.tireState", "car.tireInfo", "car.tireData", "car.tireDetails",
+    "car.tires", "car.tire", "car.tyrePressure", "car.tyrePressures", "car.tyrePressureStatus",
+    "car.tyreTemperature", "car.tyreStatus", "car.tyres", "car.wheelPressure",
+    "car.wheelPressures", "car.wheelStatus", "car.wheelData", "car.wheelInfo", "car.wheels",
+    "car.wheel", "car.rdc", "car.rdcStatus", "car.rdcData", "car.rdcInfo", "car.rdcPressure",
+    "car.tpms", "car.tpmsStatus", "car.tpmsData", "car.pressure", "car.pressures",
+    "chassis.tirePressure", "chassis.tirePressures", "chassis.tirePressureValue",
+    "chassis.tirePressureValues", "chassis.tirePressureStatus", "chassis.tirePressureData",
+    "chassis.tirePressureInfo", "chassis.tirePressureDisplay", "chassis.tirePressureCurrent",
+    "chassis.tirePressureActual", "chassis.tirePressureTarget", "chassis.tirePressureSetpoint",
+    "chassis.tirePressureRecommended", "chassis.tirePressureLoss",
+    "chassis.tirePressureMonitoring", "chassis.tirePressureDetail",
+    "chassis.tirePressureDetails", "chassis.tirePressurePerWheel", "chassis.tirePressureAll",
+    "chassis.tirePressureSystem", "chassis.tireTemperature", "chassis.tireTemperatures",
+    "chassis.tireTemp", "chassis.tireStatus", "chassis.tireState", "chassis.tireInfo",
+    "chassis.tireData", "chassis.tireDetails", "chassis.tires", "chassis.tire",
+    "chassis.tyrePressure", "chassis.tyrePressures", "chassis.tyrePressureStatus",
+    "chassis.tyreTemperature", "chassis.tyreStatus", "chassis.tyres", "chassis.wheelPressure",
+    "chassis.wheelPressures", "chassis.wheelStatus", "chassis.wheelData", "chassis.wheelInfo",
+    "chassis.wheels", "chassis.wheel", "chassis.rdc", "chassis.rdcStatus", "chassis.rdcData",
+    "chassis.rdcInfo", "chassis.rdcPressure", "chassis.tpms", "chassis.tpmsStatus",
+    "chassis.tpmsData", "chassis.pressure", "chassis.pressures"
 };
 const unsigned kCdsCandidateCount = sizeof kCdsCandidates / sizeof kCdsCandidates[0];
 
@@ -128,6 +199,7 @@ class BoostDeck : public bmw::PluginApp {
     uint64_t cds_oil_ms_, cds_coolant_ms_;
     unsigned cds_lines_;
     unsigned cds_probe_i_;
+    char cds_last_[256];
     bool cdsTemperature(unsigned signal, double* out) const;
     void cdsProbeStep();
     static void cdsProbeEntry(void* self);
@@ -146,6 +218,7 @@ public:
           metric_(false),
           retry_at_(0), diesel_(false), editing_(kBarCount),
           cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0), cds_lines_(0), cds_probe_i_(0) {
+        cds_last_[0] = 0;
         resetDisplay();
     }
     virtual ~BoostDeck() { shutdown(); }
@@ -492,6 +565,10 @@ bool BoostDeck::onCdsValue(const bmw::BasicString<unsigned short>& value) {
 
 void BoostDeck::cdsAppend(const char* line) {
     if (cds_lines_ >= kCdsLogMaxLines) return;   /* the poll runs for the plugin's life */
+    /* The 2 s poll re-reports an unchanged value forever, and in the first capture that
+       crowded the probe's own findings out of the cap. Only a changed line is worth a line. */
+    if (!strcmp(line, cds_last_)) return;
+    snprintf(cds_last_, sizeof cds_last_, "%s", line);
     ++cds_lines_;
     FILE* f = fopen(kCdsLog, "a");
     if (!f) return;
@@ -555,7 +632,8 @@ void BoostDeck::cdsStart() {
                        ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
     cdsAddPropertyChangedEventHandler(key, 1000u, on_value);
     post(new RepeatingTask(&BoostDeck::cdsReadEntry, this, this, kCdsPollMs, 0u), kCdsPollMs);
-    post(new RepeatingTask(&BoostDeck::cdsProbeEntry, this, this, 1000u, 8u), 1000u);
+    post(new RepeatingTask(&BoostDeck::cdsProbeEntry, this, this, 1000u,
+                           (kCdsCandidateCount + 3u) / 4u), 1000u);
 }
 
 /* Four keys per tick, not sixteen in a row.  Available ones are read so their payload
