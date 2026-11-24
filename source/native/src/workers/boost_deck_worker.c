@@ -145,6 +145,7 @@ static const char *scan_spec = 0;
 static const char *dump_spec = 0;
 static const char *strings_spec = 0;
 static const char *didscan_spec = 0;
+static const char *track_spec = 0;
 static int ecu_scan = 0;
 static const char *listen_spec = 0;
 
@@ -418,6 +419,98 @@ static int run_strings(const char *spec)
     return 0;
 }
 
+/* --track FB.INST.FKT[,...][:SECS] -- the same few ring functions and all the DIDs, sampled
+   repeatedly on one clock, so each becomes a series rather than a point.
+
+   A single reading cannot tell a live field from a constant that happens to equal the signal
+   right now: 40.01 fkt C16 matched intake-air temperature to 0.00% across 88,000 candidate
+   fields and turned out never to change at all. Over a warm-up a real field tracks its signal
+   and a constant does not, which is a difference no tolerance threshold can fake. A counter
+   tracks elapsed time instead, and falls out of the same comparison.
+
+   Functions are visited grouped by block so each cycle costs one retarget per block rather
+   than one per function. Read-only: Get, and the DID reads the gauges already make. */
+#define TRACK_MAX 24
+
+struct track_fn { unsigned char fb, inst; unsigned short fkt; };
+
+static int track_parse(const char *spec, struct track_fn *out, unsigned *n_out, unsigned *secs)
+{
+    const char *p = spec;
+    unsigned n = 0;
+    *secs = 900;
+    while (*p && n < TRACK_MAX) {
+        unsigned fb, inst, fkt;
+        if (sscanf(p, "%x.%x.%x", &fb, &inst, &fkt) != 3 || fb > 0xFF || inst > 0xFF || fkt > 0xFFF)
+            return -1;
+        out[n].fb = (unsigned char)fb;
+        out[n].inst = (unsigned char)inst;
+        out[n].fkt = (unsigned short)fkt;
+        ++n;
+        while (*p && *p != ',' && *p != ':') ++p;
+        if (*p == ':') { *secs = number(p + 1, 5, 7200); break; }
+        if (*p == ',') ++p; else break;
+    }
+    if (n == 0) return -1;
+    *n_out = n;
+    return 0;
+}
+
+static int run_track(const char *spec)
+{
+    struct track_fn fns[TRACK_MAX];
+    unsigned n = 0, secs = 900, i, j, cycle = 0;
+    uint64_t deadline;
+    int cur_fb = -1, cur_inst = -1;
+
+    if (track_parse(spec, fns, &n, &secs) != 0) {
+        fprintf(stderr, "Usage: --track FB.INST.FKT[,FB.INST.FKT...][:SECS]\n"
+                        "   e.g. --track 05.00.C09,05.00.C18,40.01.C16:600\n");
+        return 2;
+    }
+    /* Grouped by block, so a cycle pays one retarget per block, not one per function. */
+    for (i = 0; i + 1 < n; ++i)
+        for (j = i + 1; j < n; ++j)
+            if ((fns[j].fb < fns[i].fb) ||
+                (fns[j].fb == fns[i].fb && fns[j].inst < fns[i].inst)) {
+                struct track_fn t = fns[i]; fns[i] = fns[j]; fns[j] = t;
+            }
+
+    most_set_target(0x06, 0xF0);
+    if (most_open(6000) != MOST_UP) { fprintf(stderr, "MOST open failed (tunnel 06.F0)\n"); return 1; }
+    deadline = bd_mono_ms() + (uint64_t)secs * 1000u;
+    fprintf(stderr, "TRACK t=%llu functions=%u secs=%u\n",
+            (unsigned long long)bd_mono_ms(), n, secs);
+    for (i = 0; i < n; ++i)
+        fprintf(stderr, "TRACKFN blk=%02X.%02X fkt=%03X\n",
+                (unsigned)fns[i].fb, (unsigned)fns[i].inst, (unsigned)fns[i].fkt);
+
+    while (diag_running && bd_mono_ms() < deadline) {
+        fprintf(stderr, "CYCLE n=%u t=%llu\n", cycle, (unsigned long long)bd_mono_ms());
+        if (most_retarget(0x06, 0xF0, 2000) == 0) dump_did_pass("track");
+        cur_fb = cur_inst = -1;
+        for (i = 0; i < n && diag_running && bd_mono_ms() < deadline; ++i) {
+            if ((int)fns[i].fb != cur_fb || (int)fns[i].inst != cur_inst) {
+                if (most_retarget(fns[i].fb, fns[i].inst, 2000) != 0) {
+                    fprintf(stderr, "TRACKFAIL blk=%02X.%02X reason=no-target\n",
+                            (unsigned)fns[i].fb, (unsigned)fns[i].inst);
+                    cur_fb = cur_inst = -1;
+                    continue;
+                }
+                cur_fb = fns[i].fb; cur_inst = fns[i].inst;
+            }
+            fprintf(stderr, "TFN t=%llu blk=%02X.%02X fkt=%03X\n",
+                    (unsigned long long)bd_mono_ms(), (unsigned)fns[i].fb,
+                    (unsigned)fns[i].inst, (unsigned)fns[i].fkt);
+            most_probe_fn(fns[i].fb, fns[i].inst, fns[i].fkt, 1, 0, 0, 350, 0, 0, 0);
+        }
+        ++cycle;
+    }
+    fprintf(stderr, "TRACKEND t=%llu cycles=%u\n", (unsigned long long)bd_mono_ms(), cycle);
+    most_close();
+    return 0;
+}
+
 static int run_dump_ring(const char *spec)
 {
     uint16_t dev[DUMP_REG_MAX], key[DUMP_REG_MAX];
@@ -562,6 +655,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--listen") && i+1 < (unsigned)argc) listen_spec = argv[++i];
         else if (!strcmp(argv[i], "--strings") && i+1 < (unsigned)argc) strings_spec = argv[++i];
         else if (!strcmp(argv[i], "--ecu-scan")) ecu_scan = 1;
+        else if (!strcmp(argv[i], "--track") && i+1 < (unsigned)argc) track_spec = argv[++i];
         else if (!strcmp(argv[i], "--did-scan") && i+1 < (unsigned)argc) didscan_spec = argv[++i];
         else if (!strcmp(argv[i], "--dump-ring")) {
             dump_spec = i + 1 < (unsigned)argc && argv[i + 1][0] != '-' ? argv[++i] : "";
@@ -574,7 +668,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--strings PATH[:MINLEN]] [--ecu-scan] [--did-scan ECU:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--ecu-scan] [--did-scan ECU:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]]\n", argv[0]); return 2; }
     }
     /* Reads a file and nothing else: no vehicle link, so it runs before the link is set up
        and without --host or --demo. */
@@ -594,6 +688,7 @@ int main(int argc, char **argv) {
     if (mfn_spec) return run_mfn(mfn_spec);
     if (scan_spec) return run_scan(scan_spec);
     if (dump_spec) return run_dump_ring(dump_spec);
+    if (track_spec) return run_track(track_spec);
     if (listen_spec) return run_listen(listen_spec);
     if (session && (parent <= 1 || demo)) return 2;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
