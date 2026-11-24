@@ -251,14 +251,19 @@ static int run_mfn(const char *spec)
     most_close();
     return seen > 0 ? 0 : 1;
 }
-static int run_ecu_scan(void)
+static int run_ecu_scan(const char *host)
 {
     struct diag_link link;
     struct diag_link_cfg cfg;
     unsigned ecu, found = 0;
     diag_link_signals();
+    if (!host) {
+        fprintf(stderr, "--ecu-scan needs --host (see the plugin's gateway-ip.txt)\n");
+        return 2;
+    }
     memset(&cfg, 0, sizeof cfg);
-    cfg.port = 6801;                  /* host unset: diag_link discovers the DIAGADR10 gateway */
+    cfg.host = host;
+    cfg.port = 6801;
     cfg.transport = DIAG_HSFZ;        /* MOST only ever reaches the DME */
     cfg.kind = DIAG_ONESHOT;
     cfg.dsi_name = "boostdeck";
@@ -287,7 +292,11 @@ static int run_ecu_scan(void)
             ++found;
         }
     }
-    fprintf(stderr, "ECUSCAN done, %u present\n", found);
+    /* ECU 0x12 is the DME, which this car certainly answers -- the gauges read it. Its
+       absence means the transport never reached the bus, so an empty result is void
+       rather than negative, which is how a broken HSFZ link first read as "no ECUs". */
+    fprintf(stderr, "ECUSCAN done, %u present%s\n", found,
+            found == 0 ? "  -- VOID: the DME did not answer, so the bus was never reached" : "");
     diag_link_close(&link);
     return 0;
 }
@@ -295,7 +304,7 @@ static int run_ecu_scan(void)
 /* --did-scan ECU:LO-HI -- every DID in a range off one ECU, raw, timestamped. Nothing is
    decoded here: the DME's scaling does not apply to another module, so the payloads go back
    whole and the correlation happens offline against values read off the car's own screen. */
-static int run_did_scan(const char *spec)
+static int run_did_scan(const char *spec, const char *host)
 {
     struct diag_link link;
     struct diag_link_cfg cfg;
@@ -306,7 +315,9 @@ static int run_did_scan(const char *spec)
         return 2;
     }
     diag_link_signals();
+    if (!host) { fprintf(stderr, "--did-scan needs --host\n"); return 2; }
     memset(&cfg, 0, sizeof cfg);
+    cfg.host = host;
     cfg.port = 6801;
     cfg.transport = DIAG_HSFZ;
     cfg.kind = DIAG_ONESHOT;
@@ -683,8 +694,8 @@ int main(int argc, char **argv) {
     diag_link_signals();
     if (trace_reads) most_log_level(MOST_LOG_I);
     if (ring_dump) most_log_level(MOST_LOG_D);
-    if (ecu_scan) return run_ecu_scan();
-    if (didscan_spec) return run_did_scan(didscan_spec);
+    if (ecu_scan) return run_ecu_scan(host);
+    if (didscan_spec) return run_did_scan(didscan_spec, host);
     if (mfn_spec) return run_mfn(mfn_spec);
     if (scan_spec) return run_scan(scan_spec);
     if (dump_spec) return run_dump_ring(dump_spec);
