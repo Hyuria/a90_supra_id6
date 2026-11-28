@@ -221,6 +221,18 @@ def update_images(source, dest):
         write(ALERT_BACKGROUND, warning)
         write(TRANSPARENT, Image.new("RGBA", (1, 1)))
 
+        # The tile captions. make_captions.py renders one PNG per signal per shape into
+        # plugin/captions/, but nothing used to put them in this archive -- so the manifest
+        # referenced imageIds 564xx/565xx that the archive did not contain, and the only
+        # reason captions ever appeared on the car is that an older hand-built archive
+        # happened to carry them. Packaging them here is what makes the generated archive
+        # complete; without it a fresh build silently blanks every caption.
+        captions = ROOT / "plugin" / "captions"
+        if captions.is_dir():
+            for png in sorted(captions.glob("*.png")):
+                if png.stem.isdigit():
+                    updated.writestr(ZipInfo(f"{png.stem}.png"), png.read_bytes(), ZIP_DEFLATED)
+
         face = Image.new("RGBA", (DIAL_SIZE, DIAL_SIZE))
         draw = ImageDraw.Draw(face)
         draw.ellipse((3,3,92,92), fill="#18212b", outline="#354656", width=2)
@@ -258,6 +270,8 @@ if __name__ == "__main__":
     update_xml()
     if args.images:
         update_images(args.images, args.images_out)
-        if args.images_out.stat().st_size>850_000:
+        # Raised from 850 kB when the captions moved into this archive: 62 rendered PNGs add
+        # roughly 100 kB, and the head unit reads the archive from flash at plugin load.
+        if args.images_out.stat().st_size>950_000:
             args.images_out.unlink()
-            raise ValueError("Keep the BoostDeck image archive below 850 kB")
+            raise ValueError("Keep the BoostDeck image archive below 950 kB")
