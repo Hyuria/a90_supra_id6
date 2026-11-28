@@ -36,6 +36,25 @@ DID_NAME = {
 }
 
 
+# Pressure, in the units a car actually stores it in. Every transform in this file used to be
+# temperature-shaped -- no pressure unit appeared anywhere -- so a kPa or bar field could not be
+# converted to psi and a pressure search could not have succeeded whatever the data held. The
+# same blind spot, in the other table, once hid C09 from the tool written to find C09.
+PSI_PER_KPA = 0.14503773773
+
+
+def pressure_transforms(v):
+    yield "kPa->psi", v * PSI_PER_KPA
+    yield "kPa/2->psi", v * PSI_PER_KPA * 2.0
+    yield "2.5kPa->psi", v * PSI_PER_KPA * 2.5
+    yield "0.1bar->psi", v * PSI_PER_KPA * 10.0
+    yield "0.01bar->psi", v * PSI_PER_KPA
+    yield "mbar->psi", v * PSI_PER_KPA / 10.0
+    yield "raw/4", v / 4.0
+    yield "raw/8", v / 8.0
+    yield "raw/20", v / 20.0
+
+
 def transforms_u8(v):
     yield "raw", float(v)
     yield "raw-40", v - 40.0
@@ -43,6 +62,8 @@ def transforms_u8(v):
     yield "raw/2", v / 2.0
     yield "raw*0.75-48", v * 0.75 - 48.0
     yield "raw-50", v - 50.0
+    for t in pressure_transforms(v):
+        yield t
 
 
 def transforms_u16(v):
@@ -62,7 +83,8 @@ def transforms_u16(v):
     yield "raw/2", v / 2.0
     yield "(raw-40)F->C", ((v - 40.0) - 32.0) * 5.0 / 9.0
     yield "raw/10-40", v / 10.0 - 40.0
-    yield "raw/4", v / 4.0
+    for t in pressure_transforms(v):
+        yield t
 
 
 def fields(payload):

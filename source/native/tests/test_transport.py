@@ -11,16 +11,20 @@ import unittest
 from pathlib import Path
 
 BIN = str(Path(__file__).resolve().parents[1] / "build/boost-deck")
-# 0x4402 oil temp and 0x4650 transmission are the A90's DME-side temps; both are
-# 0.75 C/bit with a -48 C offset, and 0x4650 answers in one byte.
+# 0x4402 oil temp is DME-side, 0.75 C/bit with a -48 C offset, two bytes.
+# Intake air is read from 0x581E (primary) with 0x580F as the alternate on the same ECU;
+# both are one byte on the same 0.75/-48 scale, so the fixture gives them the same raw.
+# Transmission moved to the gearbox's own 0x6000 on ECU 0x18, one byte, raw - 40.
 VALUES = {0x4201: bytes.fromhex("63ca"), 0x4205: bytes.fromhex("31e5"),
           0x5889: bytes.fromhex("104e"), 0x4402: bytes.fromhex("00c8"),
-          0x580F: bytes.fromhex("82"), 0x4650: bytes.fromhex("9c")}
+          0x580F: bytes.fromhex("82"), 0x581E: bytes.fromhex("82"),
+          0x6000: bytes.fromhex("6d")}
 VALUES.update({0x56D7: bytes.fromhex("1169"), 0x586F: bytes.fromhex("09c1"), 0x4300: bytes.fromhex("0bf8")})
 # What the car actually answered: oil temp 111.0 C, transmission 75.0 C.
 CAR_VALUES = {0x4201: bytes.fromhex("6589"), 0x4205: bytes.fromhex("32dd"),
               0x5889: bytes.fromhex("1015"), 0x4402: bytes.fromhex("00d4"),
-              0x580F: bytes.fromhex("8c"), 0x4650: bytes.fromhex("a4")}
+              0x580F: bytes.fromhex("8c"), 0x581E: bytes.fromhex("8c"),
+              0x6000: bytes.fromhex("73")}
 CAR_VALUES.update({did: VALUES[did] for did in (0x56D7, 0x586F, 0x4300)})
 
 
@@ -88,7 +92,12 @@ class TransportTest(unittest.TestCase):
                         self.assertEqual(length, 5)
                         self.assertEqual(req[2], 0x22)  # read only
                         ecu, did = req[1], int.from_bytes(req[3:], "big")
-                        self.assertEqual(ecu, 0x12)   # no read is EGS-side on this car
+                        # Exact, both directions: 0x6000 must go to the gearbox and every
+                        # other DID must go to the DME. An assertIn(ecu, (0x12, 0x18)) here
+                        # would let a DME DID be misrouted to 0x18 pass silently, which is
+                        # the half this used to miss. The alternate read inherits the
+                        # primary's ECU, so this covers 0x580F too.
+                        self.assertEqual(ecu, 0x18 if did == 0x6000 else 0x12)
                         if mode == "timeout":
                             time.sleep(.8)
                             return
@@ -108,7 +117,7 @@ class TransportTest(unittest.TestCase):
                         conn.sendall(frame(1, bytes([0x99, 0xF4, 0x62]) + req[3:] + b"\0\0"))
                         conn.sendall(frame(1, bytes([ecu, 0xF4, 0x7F, 0x22, 0x78])))
                         if ((mode == "rail_fallback" and did == 0x56D7) or
-                                (mode == "no_trans" and did == 0x4650) or
+                                (mode == "no_trans" and did == 0x6000) or
                                 (mode == "no_afr" and did == 0x5889)):
                             result = bytes([ecu, 0xF4, 0x7F, 0x22, 0x31])
                         else:
@@ -116,7 +125,9 @@ class TransportTest(unittest.TestCase):
                             payload = values[did]
                             if mode == "extra_pressure" and did == 0x4205:
                                 payload += b"\xaa"
-                            if mode == "extra_iat" and did == 0x580F:
+                            # Both intake DIDs must be malformed: corrupting only the
+                            # primary would let the 0x580F alternate supply a good reading.
+                            if mode == "extra_iat" and did in (0x581E, 0x580F):
                                 payload += b"\xaa"
                             if mode == "s55_coolant" and did == 0x4300:
                                 payload = b"\xae"
@@ -163,7 +174,7 @@ class TransportTest(unittest.TestCase):
         self.assertAlmostEqual(values[1], 4174*16/65535*14.7, places=5)
         self.assertAlmostEqual(values[2], 102.0)   # oil temp, 0x4402 = 00C8
         self.assertAlmostEqual(values[3], 49.5)
-        self.assertAlmostEqual(values[4], 69.0)    # transmission, 0x4650 = 9C
+        self.assertAlmostEqual(values[4], 69.0)    # transmission, 0x18/0x6000 = 6D
         self.assertAlmostEqual(float(p[15]), 89.14)
         self.assertAlmostEqual(float(p[17]), 2.497)
         self.assertAlmostEqual(float(p[19]), 33.25)
@@ -181,7 +192,7 @@ class TransportTest(unittest.TestCase):
             samples = re.findall(rf"RAW mono_ms=(\d+) ecu=12 did={did}", trace)
             self.assertEqual(len(samples), 32)
             self.assertLess((int(samples[-1])-int(samples[1]))/30, scheduling_budget)
-        for did in ("4402", "580F", "4650", "4300"):
+        for did in ("4402", "581E", "6000", "4300"):
             samples = re.findall(rf"RAW mono_ms=(\d+) ecu=\w+ did={did}", trace)
             gaps = [int(b)-int(a) for a,b in zip(samples[1:], samples[2:])]
             self.assertTrue(gaps)
@@ -226,10 +237,12 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(int(p[3]), 255)
 
     def test_extra_did_bytes_do_not_become_valid_readings(self):
-        for mode, expected_mask in [("extra_pressure", 254), ("extra_iat", 247)]:
+        # extra_iat corrupts both intake DIDs, so the scan spends one extra request on the
+        # 0x580F alternate after the 0x581E primary decodes to nothing.
+        for mode, expected_mask, reads in [("extra_pressure", 254, 9), ("extra_iat", 247, 10)]:
             with self.subTest(mode=mode):
                 p, requests, _ = self.run_collector(mode)
-                self.assertEqual(len(requests), 9)
+                self.assertEqual(len(requests), reads)
                 self.assertEqual(int(p[3]), expected_mask)
 
     def test_boostdeck_collects_when_hud_sharing_port_is_occupied(self):
@@ -259,7 +272,7 @@ class TransportTest(unittest.TestCase):
         self.assertAlmostEqual(float(p[7]), 14.775593, places=5)
         self.assertEqual(float(p[9]), 111)   # oil temp, 0x4402 = 00D4
         self.assertEqual(float(p[11]), 57)
-        self.assertEqual(float(p[13]), 75)   # transmission, 0x4650 = A4
+        self.assertEqual(float(p[13]), 75)   # transmission, 0x18/0x6000 = 73
         self.assertNotIn("4A49", trace)
         self.assertEqual(trace.count("RAW mono_ms="), 9)
 
@@ -299,7 +312,7 @@ class TransportTest(unittest.TestCase):
         self.assertAlmostEqual(float(p[7]), 4174*16/65535*14.7, places=5)
         self.assertAlmostEqual(float(p[9]), 102.0)   # oil temp, 0x4402
         self.assertAlmostEqual(float(p[11]), 49.5)
-        self.assertAlmostEqual(float(p[13]), 69.0)   # transmission, 0x4650
+        self.assertAlmostEqual(float(p[13]), 69.0)   # transmission, 0x18/0x6000
         self.assertAlmostEqual(float(p[15]), 89.14)
         self.assertAlmostEqual(float(p[19]), 33.25)
 
@@ -330,13 +343,19 @@ class TransportTest(unittest.TestCase):
         self.assertIn("ecu=12 did=4205 payload=31E5", err)
 
     def test_boostdeck_keeps_transmission_on_most(self):
-        """The A90 answers transmission temperature from the DME (0x4650), not the EGS, so
-        unlike the F/G series it survives the tunnel and no read needs ECU 0x18."""
+        """Transmission temperature comes from the gearbox's own 0x6000 on ECU 0x18, which
+        this car answers through the MOST tunnel. The earlier version of this test asserted
+        the opposite -- that no read needs ECU 0x18 and the DME's 0x4650 carries it -- which
+        the car refuted on 2026-11-27: 0x18 returned the VIN for 0xF190 on 9 of 10 reads and
+        the oil temperature for 0x6000, while 0x4650's 0.75/-48 scale was never confirmed
+        against a known gearbox temperature. 0xDA12, the F/G-series EGS DID, is still unused."""
         packets, rc, err = self.run_most(["--transport", "most", "--trace"], cycles=4)
         self.assertEqual(rc, 0, err)
         self.assertNotIn("did=DA12", err)
-        self.assertNotIn("ecu=18", err)
-        self.assertIn("did=4650", err.replace("DID=", "did="))
+        # A whitelist, not just an existence check: 0x18 is reachable, but 0x6000 must be the
+        # only thing we ask it for. The assertNotIn("ecu=18") this replaces was necessarily
+        # false once TRANS moved, but dropping it left nothing saying ONLY 0x6000 uses 0x18.
+        self.assertEqual(set(re.findall(r"ecu=18 did=(\w+)", err)), {"6000"}, err[-2000:])
         self.assertTrue(any(int(p[3]) & (1 << 4) for p in packets))
         self.assertEqual(int(packets[-1][3]), 255)
 
@@ -408,17 +427,44 @@ class TransportTest(unittest.TestCase):
         at all. Once scans keep ending early the order leads with the temperatures, rotating
         which one goes first so a single temperature cannot hold the slot."""
         # Heavy contention costs about a second a cycle: refusals, their retries and the
-        # backoff between them.
+        # backoff between them, so this needs a budget in minutes, not the 90 s it used to get.
+        #
+        # This was annotated KNOWN FAILING on 2026-11-27 with the diag_link_reopen path named
+        # as the prime suspect. That was wrong, and wrong in a way that was checkable without
+        # running anything: this test drives the GAUGE loop, and the gauge loop never calls
+        # diag_link_reopen -- its only caller is scan_recover, reached solely from --survey,
+        # --ecu-scan and --did-scan. The suspect was unreachable from the failing path.
+        #
+        # The actual cause was in the fake, not the transport: DSIClientSendRequest returned
+        # -1 once fake_nreq hit FAKE_MAX_REQS (1024), the DSI client reported that as
+        # MOST_CLOSED, diag_link latched `lost`, and the worker exited 1. fake_nreq is
+        # monotonic and only fake_dsi_reset clears it, which runs once per process, so any
+        # test busy enough to log 1024 requests failed for a reason unrelated to the code
+        # under test. At ~90% refusal each read costs up to 1 + MOST_BUSY_RETRIES sends, so
+        # this scenario needs several thousand. The fake now keeps sending past the cap and
+        # only stops recording; see the comment in tests/fake_dsi.c.
         packets, rc, err = self.run_most(["--transport", "most", "--trace"],
-                                         fake="contended", cycles=40, timeout=90)
+                                         fake="contended", cycles=40, timeout=300)
         self.assertEqual(rc, 0, err)
         reads = {did: err.count("did=%s payload" % did) for did in
-                 ("4402", "580F", "4650", "4300", "4201", "4205")}
-        for did in ("4402", "580F", "4650", "4300"):
+                 ("4402", "581E", "6000", "4300", "4201", "4205")}
+        for did in ("4402", "581E", "6000", "4300"):
             self.assertGreater(reads[did], 0, reads)       # every temperature gets through
-        self.assertGreater(sum(reads[d] for d in ("4402", "580F", "4650", "4300")), 12, reads)
+        self.assertGreater(sum(reads[d] for d in ("4402", "581E", "6000", "4300")), 12, reads)
         temps = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 7)  # oil, intake, trans, coolant
-        self.assertEqual(int(packets[-1][3]) & temps, temps, [int(p[3]) for p in packets])
+        # This used to require the LAST packet to carry all four temperatures, which asked for
+        # luck in the final cycle rather than for correct behaviour. BD_TEMP_STALE_MS is 45 s,
+        # so a tile whose last good read is older than that blanks -- and blanking is right:
+        # a minute-old coolant number on a track display is worse than no number. Over a
+        # ~140 s run at ~90% refusal the tail routinely has no successful temperature read, so
+        # the old form could only ever have passed by chance. (It never got the chance: the
+        # fake's request cap aborted the run long before this line.) What the docstring
+        # actually claims is that the temperature-first rotation gets every temperature a
+        # reading, so assert they were all simultaneously valid, and repeatedly rather than
+        # once -- a single lucky frame would not show the rotation working.
+        masks = [int(p[3]) for p in packets]
+        together = sum(1 for m in masks if m & temps == temps)
+        self.assertGreater(together, 5, masks)
 
     def test_hsfz_needs_host(self):
         r = subprocess.run([BIN, "--transport", "hsfz"], capture_output=True)

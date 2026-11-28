@@ -14,6 +14,7 @@ typedef struct { uint32_t id, session; int n; fake_write_t w[FAKE_MAX_WRITES]; }
 
 extern fake_req_t fake_req[FAKE_MAX_REQS];
 extern int fake_nreq;
+extern int fake_nover;   /* sends past FAKE_MAX_REQS: made, hooked, but not recorded */
 extern uint32_t fake_reg_ids[16];
 extern int fake_reg_n;
 extern uint32_t fake_reg_session;

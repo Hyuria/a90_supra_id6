@@ -1,0 +1,3419 @@
+{
+  "meta": {
+    "title": "BMW/Toyota UDS diagnostic address map (BN2020 / F+G+J series)",
+    "purpose": "Single-byte diagnostic addresses for addressing ECUs over UDS, for the A90 Supra (BMW internal series J29) custom NBT Evo app",
+    "generated": "2026-11-24",
+    "machine": "offline files on the user's Windows machine; the car was not touched",
+    "sources": [
+      {
+        "id": "GRTB",
+        "name": "EDIABAS table ZuordnungsTabelleUDS in t_grtb.prg",
+        "path": "C:\\EC-APPS\\ISTA\\Ecu\\t_grtb.prg",
+        "what": "BMW's own assignment table. Columns ADR_INDEX | SGBD | GRUPPE | BAUREIHE | STEUERGERAET | VERANTWORTUNG. ADR_INDEX is 'AA IIIIII' = diagnostic address byte (hex) + the SGBD index returned by UDS $22 F150.",
+        "rows_parsed": 1177,
+        "uds_car_rows": 621,
+        "authority": "highest for address<->ECU identity; it is the table ISTA itself uses to pick an SGBD after probing an address"
+      },
+      {
+        "id": "GROBNAME",
+        "name": "EDIABAS ADR | GROBNAME tables inside vehicle-level and DME SGBDs",
+        "paths": [
+          "C:\\EC-APPS\\ISTA\\Ecu\\security.prg",
+          "C:\\EC-APPS\\ISTA\\Ecu\\rr1_2020.prg",
+          "C:\\EC-APPS\\ISTA\\Ecu\\messemod.prg",
+          "C:\\EC-APPS\\ISTA\\Ecu\\dme8ff_r.prg",
+          "C:\\EC-APPS\\ISTA\\Ecu\\f01.prg",
+          "C:\\EC-APPS\\ISTA\\Ecu\\zgw_01.prg"
+        ],
+        "what": "address -> short ECU name lookup tables (14 BN2020-era copies, 21 further legacy copies). security.prg and rr1_2020.prg carry 144 rows each; dme8ff_r.prg (the DME SGBD family that serves the Supra's B58) carries 117 rows.",
+        "authority": "independent confirmation of GRTB, and the only source found that documents 0xDF"
+      },
+      {
+        "id": "PSDZ",
+        "name": "PSdZ coding/flash sequence XML (CSEQ/FSEQ/SWESEQ)",
+        "path": "C:\\EC-APPS\\ISTA\\PSdZ\\data\\psdzdata\\mainseries\\*\\*\\mapping\\*seq*.xml",
+        "what": "<ECU><baseVariantName name=\"X\"/><diagnosticAddress physicalOffset=\"N\"/></ECU>, N in DECIMAL. 58 files carried hits, 428 distinct base variants.",
+        "authority": "fully independent of EDIABAS (different product, different file format, decimal encoding) - used as the third cross-check"
+      },
+      {
+        "id": "ECUFUNCTIONS",
+        "name": "ISTA ECUFunctions XML",
+        "path": "C:\\EC-APPS\\ISTA\\ECUFunctions\\*.xml",
+        "what": "26 files of ECU job/result function metadata",
+        "authority": "NONE for this task - checked and contains no address field of any kind (no DiagAddress / Adresse / EcuAddress / physicalOffset tag exists in any of the 26 files)"
+      },
+      {
+        "id": "SQLITEDBS",
+        "name": "ISTA SQLiteDBs",
+        "path": "C:\\EC-APPS\\ISTA\\SQLiteDBs\\",
+        "what": "DiagDocDb.sqlite (6.4 GB) is NOT a SQLite file - header bytes are 8E 9D 09 41 4F 37 D0 04, high-entropy, sqlite3 reports 'file is not a database'. It is encrypted/packed by ISTA. The remaining six (streamdataprimitive_*, xmlvalueprimitive_*) open fine but hold only id/blob + FTS5 document stores for repair documentation, no ECU or address table in their schema.",
+        "authority": "NONE obtained - the one DB that might have held an authoritative ECU table could not be opened"
+      }
+    ],
+    "decoder": {
+      "method": "single-byte XOR, key 0xF7, applied with a 256-byte bytes.translate table",
+      "reference": "/home/claude/fork/source/tools/decode_sgbd.py"
+    },
+    "address_space_note": "A diagnostic address can be shared by two or more ECU roles that never coexist in one car (e.g. 0x20 is RDC on cars that have a tyre-pressure module and SRR_VR on cars that have a front-right short-range radar). Conversely no EDIABAS group (GRUPPE) ever has more than one address: across all 621 BN2020 car rows, 178 distinct groups map to exactly 1 address each, 0 exceptions. That is the structural reason an address can be trusted as the address of a function."
+  },
+  "controls": {
+    "a_xor_decode": {
+      "test": "readable-string count before vs after XOR 0xF7 across all 394 .grp files",
+      "before": 1472,
+      "after": 27987,
+      "ratio": "19.0x",
+      "t_grtb_prg_alone": "2 -> 7639 strings (3820x)",
+      "result": "PASS"
+    },
+    "b_engine_at_0x12": {
+      "test": "the map must place the engine ECU at 0x12, which was measured directly on the car",
+      "GRTB": "0x12 = G_MOTOR, 62 rows, 'Motorelektronik' / 'Dieselelektronik'; includes DME8FF_R 'Motorelektronik DME-86T0 B58TUE1 SP2018' which is the B58 DME family in the Supra's generation",
+      "GROBNAME": "0x12 = 'DME/DDE' in all 14 BN2020-era tables, including the DME's own SGBD dme8ff_r.prg",
+      "PSDZ": "DME, DME2, DME7..DME14, DME_BAC*, EDME, EDME2, FCCU all carry physicalOffset=18 = 0x12",
+      "result": "PASS - all three independent sources put the engine ECU at 0x12, and nothing else is at 0x12 in the car tables"
+    },
+    "c_read_vs_inferred": {
+      "rule": "every address below is tagged read_from_bmw_data unless marked otherwise",
+      "nothing_filled_from_memory": true,
+      "not_found_in_data": [
+        "Which of these modules the Supra physically has. The offline data gives the address of each function, not the Supra's build list. Only one J29-specific row exists in the whole EDIABAS corpus (the instrument cluster). Everything else is the address of the function, which is series-independent."
+      ]
+    }
+  },
+  "answers": {
+    "rdc_tpm_tyre_pressure": {
+      "address": "0x20",
+      "confidence": "high",
+      "basis": "read_from_bmw_data, 3 independent sources",
+      "evidence": [
+        "GRTB: 20 0F13A0 RDC_01 G_RDC F01 'Reifen Druck Control'; 20 0F1670 RDC_03 G_RDC F03; 20 0F1760 RDCUDS G_RDC F25 'Reifen Druck Control Low Cost BN2020'",
+        "GROBNAME: 0x20 = 'RDC/SRR_VR' (security.prg, rr1_2020.prg, messemod.prg) and 'RDC' (dme8ff_r.prg and the other DME tables)",
+        "PSDZ: base variants RDC and X_RDC both physicalOffset=32 = 0x20, present in series groups F001 F010 F020 F025 RR21 S15A S18A",
+        "legacy cross-check: the pre-UDS table also has 0x20 = D_RDC (RDC_E65, RDC_60, RDC_CAN, RDCKWP) - the address did not move between generations"
+      ],
+      "warning": "0x20 is shared with G_SRR_VR (front-right short-range radar, G05/I20). A car has one or the other, not both. Also: 'TPM' in BMW's data does NOT mean tyre pressure - X_TPM / X_TPM2 at 0x61 is the motorcycle Telematik Plattform Modul. Do not chase 0x61 for tyre pressure."
+    },
+    "gearbox_egs_gs": {
+      "address": "0x18",
+      "confidence": "high",
+      "basis": "read_from_bmw_data, 3 independent sources",
+      "evidence": [
+        "GRTB: 24 rows at 0x18, all G_EGS, 'Getriebesteuergeraet' - including GSZFBCE 'Getriebesteuergeraet 8HP T 2018' (G05) and GSZFB1 '8HPxx' (G11). The Supra's ZF 8HP is this family.",
+        "GROBNAME: 0x18 = 'EGS' in every BN2020-era table, including dme8ff_r.prg",
+        "PSDZ: EGS, EGS2..EGS10 all physicalOffset=24 = 0x18; EGS8 and EGS9 are present in the S18A (SP2018) series group",
+        "legacy cross-check: the DS2 table has 0x32 for the old GS8xx/AGS gearboxes and the hybrid table has 0x18 TCM_72 - the modern UDS answer is 0x18"
+      ]
+    },
+    "dsc_chassis_stability": {
+      "address": "0x29",
+      "confidence": "high",
+      "secondary_address": "0x39",
+      "basis": "read_from_bmw_data, 3 independent sources",
+      "evidence": [
+        "GRTB: 16 rows at 0x29, all G_DSC, 'Dynamische Stabilitaetskontrolle' / 'Integriertes Bremssystem (Bremsregelsystem)'. Includes DSC_G20 (G20) and DSC_G11, DSC_G30N, IB_G05.",
+        "GROBNAME: 0x29 = 'DSC' in every table, modern and legacy alike",
+        "PSDZ: DSC, DSC2, DSC3, DSC4, DSC_BRS, DSC_BRS2, DSC_BRS_IB, DSC_BRS_IB3, IB_BRS, IB_BRS2 all physicalOffset=41 = 0x29"
+      ],
+      "warning": "On SP2015/SP2018 platforms the brake/stability function can be split in two: the brake-regulation ECU (DSC_BRS) at 0x29 and a 'virtual integration platform' partner (DSC_VIP / G_VIP, e.g. VIP_G05 listed under G20) at 0x39 = 57 decimal. Both appear in the S15A and S18A series groups. The offline data cannot tell whether the Supra has the VIP partner, so if 0x29 answers but a signal you expect is missing, 0x39 is the next address to read - that is a read address from BMW data, not a guess."
+    },
+    "kombi_instrument_cluster": {
+      "address": "0x60",
+      "confidence": "highest - this is the only J29-specific row in the entire corpus",
+      "basis": "read_from_bmw_data, 3 independent sources plus a Supra-specific row",
+      "evidence": [
+        "GRTB, J29 rows verbatim: '60 0F27B0 | KOMB_J29 | G_KOMBI | J29 | Instrumentenkombi (APIX) | BMW EE-263 Cogiel' and '60 0F2820 | KOMB_J29 | G_KOMBI | J29 | Instrumentenkombi (OABR) | BMW EE-263 Cogiel'. J29 is the Toyota Supra in BMW's series list.",
+        "GRTB: 31 rows at 0x60, all G_KOMBI, across F01..U26",
+        "GROBNAME: 0x60 = 'KOMBI' in every table, modern and legacy",
+        "PSDZ: KOMBI, KOMBI2, BKOMBI, BKOMBI2, DKOMBI..DKOMBI8, X_KOMBI..X_KOMBI6 all physicalOffset=96 = 0x60"
+      ],
+      "sgbd_for_this_car": "KOMB_J29 (two SGBD indices: 0F27B0 for the APIX-linked cluster, 0F2820 for the OABR one). Read $22 F150 at 0x60 to learn which index your car reports."
+    },
+    "observed_0x01": {
+      "address": "0x01",
+      "identity": "Airbag / safety electronics (ACSM - Airbag Crash Safety Module)",
+      "confidence": "high",
+      "basis": "read_from_bmw_data, 3 independent sources",
+      "evidence": [
+        "GRTB: 6 rows at 0x01, all G_AIRBAG - ACSM3 (F01), ACSM4 Bosch (F20), ACSM4 Conti (F25), ACSM4I (I01), ACSM5 (G11), ACSM6 (I20), all 'Airbag-Elektronik'",
+        "GROBNAME: 0x01 = 'AIRBAG' in all 14 BN2020-era tables",
+        "PSDZ: ACSM, ACSM2, ACSM5, ACSM6 all physicalOffset=1 = 0x01",
+        "legacy: the DS2 table has 0x01 = D_SIM (SIM 'Sicherheits-Informationsmodul', MRS5/MRS7, ACSM60/ACSM2) - same function, older names"
+      ],
+      "note": "The ACSM stores the VIN, so a correct VIN from 0x01 is consistent with this being the airbag module rather than an echo."
+    },
+    "observed_0x06": {
+      "address": "0x06",
+      "identity": "TRSVC / ICAM - the reversing / top-rear-sideview camera module",
+      "confidence": "high for the identity of the address; the data cannot confirm the Supra has this module",
+      "basis": "read_from_bmw_data, 3 independent sources",
+      "evidence": [
+        "GRTB: 6 rows at 0x06, all G_TRSVC - TRSVC01 (F01) 'Top-, Rear, Sideview Kamera', ICAM_F15, ICAM2 (G11, G30) 'ICAM2 Surround View System/Rueckfahrkamera Standalone', UCAP_10 and RVC_30 (I20) 'Rear View Camera'",
+        "GROBNAME: 0x06 = 'TRSVC' in the BN2020-era tables ('TSVC' in two of them)",
+        "PSDZ: ICAM, ICAM2, ICAM3, ICAM4, RVC, TRSVC, UCAP all physicalOffset=6 = 0x06, present in F020 F025 F056 I001 RR21 S15A S15C S18A",
+        "legacy: the DS2 table has 0x06 = D_STVR (STVR, TEBF60 - passenger-side door satellite), a different, older assignment"
+      ],
+      "note": "A camera module that answers a VIN read is plausible; on BN2020 cars most ECUs mirror the VIN. If you want certainty, read $22 F150 at 0x06 and look the returned 6-hex index up in the GRTB table."
+    },
+    "observed_0xDF": {
+      "address": "0xDF",
+      "identity": "NOT an ECU. It is BMW's functional/broadcast address meaning 'all ECUs'.",
+      "confidence": "high",
+      "basis": "read_from_bmw_data",
+      "evidence": [
+        "The F_ADR / F_ADR_TEXT table, which exists in 7 SGBDs, has exactly one row: '0xDF | ALL | alle Steuergeraete' (German for 'all control units'). Found in security.prg, obd.prg, f01.prg, messemod.prg, rr1_2020.prg, x_k001.prg, x_ks01.prg.",
+        "0xDF does not appear as a diagnostic address in any of the 7 assignment tables in t_grtb.prg (1177 rows), nor in any ADR|GROBNAME table, nor in any PSdZ diagnosticAddress attribute (428 base variants). It is not an ECU address."
+      ],
+      "consequence": "Addressing 0xDF is a functional broadcast: whichever reachable ECU answers first gives you its data, so the VIN you saw from 0xDF tells you nothing about which module replied, and any live value read there is from an arbitrary ECU. For deterministic reads, never use 0xDF. It is also a plausible cause of the wedged diagnostic link reported on the car, since a broadcast can draw several concurrent responses into a tunnel built for one.",
+      "unrelated_lookalike": "Several KOMBI SGBDs mention 'Gueltiger Adressbereich: 0x10 - 0xDF' - that is the byte-offset range inside the Fahrzeugauftrag (vehicle order) memory, not an ECU address range. Do not conflate the two."
+    },
+    "engine_at_0x12": {
+      "address": "0x12",
+      "identity": "DME / DDE - engine control unit. Second engine ECU (V8/V12 slave, or DME8 second channel) is 0x13.",
+      "agrees_with_bmw_data": true,
+      "basis": "read_from_bmw_data, 3 independent sources (see controls.b_engine_at_0x12)"
+    }
+  },
+  "addresses": {
+    "0x00": {
+      "short": "JBBF",
+      "english": "Junction box electronics, passenger side (body gateway on F01-era cars)",
+      "group": "G_JBBF",
+      "sgbds": [
+        "JBBF3"
+      ],
+      "psdz": [
+        "JBBF"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x01": {
+      "short": "AIRBAG",
+      "english": "Airbag / crash safety electronics (ACSM; SIM/MRS on older cars)",
+      "group": "G_AIRBAG",
+      "sgbds": [
+        "ACSM3",
+        "ACSM4",
+        "ACSM4I",
+        "ACSM5",
+        "ACSM6"
+      ],
+      "psdz": [
+        "ACSM",
+        "ACSM2",
+        "ACSM5",
+        "ACSM6"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x02": {
+      "short": "SZL / BATT48",
+      "english": "Steering column switch cluster with steering angle sensor; on 48V cars the 48V battery ECU instead",
+      "group": "G_SZL, G_BATT48",
+      "sgbds": [
+        "SZL_01",
+        "BATT48",
+        "BAT48FAR",
+        "BAT48_15",
+        "BAT48_22",
+        "SC48_01"
+      ],
+      "psdz": [
+        "SZL_LWS",
+        "BAT",
+        "BAT2",
+        "BAT_INFRACAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x03": {
+      "short": "ETC",
+      "english": "Electronic toll collection (China)",
+      "group": "G_ETC",
+      "sgbds": [
+        "ETC_CN01"
+      ],
+      "psdz": [
+        "ETC_CN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x04": {
+      "short": "ARS_H",
+      "english": "Electromechanical active roll stabilisation, rear",
+      "group": "G_ARS_H",
+      "sgbds": [
+        "EMARS_H1",
+        "EMARS_H2"
+      ],
+      "psdz": [
+        "EMARS",
+        "EMARS2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x05": {
+      "short": "CDM",
+      "english": "Coach door module (Rolls-Royce)",
+      "group": "G_CDM",
+      "sgbds": [
+        "CDM02",
+        "CDM_RR4",
+        "CDM_RR21",
+        "CDM_RR25"
+      ],
+      "psdz": [
+        "CDM",
+        "CDM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x06": {
+      "short": "TRSVC / ICAM",
+      "english": "Reversing camera / top-rear-sideview (surround view) camera module",
+      "group": "G_TRSVC",
+      "sgbds": [
+        "TRSVC01",
+        "ICAM_F15",
+        "ICAM2",
+        "RVC_30",
+        "UCAP_10"
+      ],
+      "psdz": [
+        "TRSVC",
+        "ICAM",
+        "ICAM2",
+        "ICAM3",
+        "ICAM4",
+        "RVC",
+        "UCAP"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x07": {
+      "short": "SME",
+      "english": "High-voltage battery management (storage management electronics)",
+      "group": "G_SME",
+      "sgbds": [
+        "SME_04",
+        "SME_10",
+        "SME_82",
+        "SME_F15",
+        "SME_F18",
+        "SME_I1",
+        "HVS_01",
+        "HVS_02",
+        "GWM_BMS1"
+      ],
+      "psdz": [
+        "SME",
+        "SME2",
+        "SME3",
+        "SME_MASTER",
+        "HVS",
+        "HVS2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x08": {
+      "short": "HC / SRR_HR",
+      "english": "Heading control (lane change warning); or rear-right short range radar",
+      "group": "G_HC, G_SRR_HR",
+      "sgbds": [
+        "HC2_01",
+        "HC2_G11",
+        "SRR01_HR",
+        "SRR40_HR"
+      ],
+      "psdz": [
+        "HC2",
+        "SRR",
+        "SRR2_SENSOR",
+        "SRR_FASCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x09": {
+      "short": "RE_DME",
+      "english": "Range extender engine electronics (i3)",
+      "group": "G_RE_DME",
+      "sgbds": [
+        "RDME_I1"
+      ],
+      "psdz": [
+        "RDME"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x0A": {
+      "short": "RE_EME",
+      "english": "Range extender e-machine electronics",
+      "group": "G_RE_EME",
+      "sgbds": [
+        "REME_I1",
+        "REME_I12",
+        "EME_Z",
+        "EME_ZPSA",
+        "HVSGR_01"
+      ],
+      "psdz": [
+        "REME",
+        "HVSGR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x0B": {
+      "short": "SCR",
+      "english": "Selective catalytic reduction (diesel AdBlue)",
+      "group": "G_SCR",
+      "sgbds": [
+        "SCR01",
+        "SCR03",
+        "SCR04",
+        "SCR05",
+        "WSG_01"
+      ],
+      "psdz": [
+        "SCR",
+        "SCR2",
+        "SCR3",
+        "SCR4",
+        "AGN",
+        "WSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x0D": {
+      "short": "HKFM",
+      "english": "Tailgate function module",
+      "group": "G_HKFM",
+      "sgbds": [
+        "HKFM11",
+        "HKFM_G11",
+        "HKFM_I20"
+      ],
+      "psdz": [
+        "HKFM",
+        "HKFM2",
+        "HKFM3",
+        "HKFM_LS"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x0E": {
+      "short": "SVT",
+      "english": "Servotronic (speed-dependent steering assist) control unit",
+      "group": "G_SVT",
+      "sgbds": [
+        "SVT_01"
+      ],
+      "psdz": [
+        "SVT"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x0F": {
+      "short": "QSG / GHAS",
+      "english": "Controlled rear axle differential lock / torque-vectoring diff",
+      "group": "G_GHAS",
+      "sgbds": [
+        "GHAS10",
+        "GSD_F90",
+        "QSG_F15"
+      ],
+      "psdz": [
+        "GHAS",
+        "GSD",
+        "QSG",
+        "QSG2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x10": {
+      "short": "ZGW",
+      "english": "Central gateway (ZGW / BDC-GW / FEM-GW / BCP). The module a diagnostic tunnel normally talks through.",
+      "group": "G_ZGW",
+      "sgbds": [
+        "ZGW_01",
+        "ZGW_SP18",
+        "BCP_SP21",
+        "PIU_01"
+      ],
+      "psdz": [
+        "ZGW",
+        "ZGW2",
+        "BDC_GW",
+        "BDC_GW2",
+        "BDC_GW3",
+        "FEM_GW",
+        "BCP",
+        "BCP_BASIS",
+        "INGA18_GW",
+        "INGA21_GW",
+        "EDI"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x11": {
+      "short": "ENS",
+      "english": "Ethernet switch",
+      "group": "G_ENS",
+      "sgbds": [
+        "ENS",
+        "ENS_SP21"
+      ],
+      "psdz": [
+        "ENS",
+        "ENS2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x12": {
+      "short": "DME / DDE",
+      "english": "Engine control unit (petrol DME or diesel DDE). CONFIRMED ON THIS CAR.",
+      "group": "G_MOTOR",
+      "sgbds": [
+        "DME8FF_R",
+        "DME9FF_R",
+        "DME98_R",
+        "DME_BX8",
+        "MEVD172",
+        "MEVD1724",
+        "MEVD1725",
+        "MEVD172Y",
+        "MSD85L6",
+        "MSD87",
+        "MSV90",
+        "N55_ALP",
+        "N63TU_R0",
+        "S55",
+        "S63TU_R0",
+        "D70BX7A0",
+        "D72N47A0",
+        "D73N57A0",
+        "D73N57E0",
+        "D75BX7A0",
+        "D83BX7C0",
+        "D94BX7A0",
+        "EDMEI1",
+        "FCCU"
+      ],
+      "psdz": [
+        "DME",
+        "DME2",
+        "DME7",
+        "DME8",
+        "DME9",
+        "DME10",
+        "DME11",
+        "DME12",
+        "DME13",
+        "DME14",
+        "DME_BAC",
+        "DME_BAC2",
+        "DME_BAC3",
+        "DME_BAC4",
+        "DME_BAC5",
+        "DME_BAC6",
+        "DME_IK",
+        "EDME",
+        "EDME2",
+        "FCCU"
+      ],
+      "likely_sgbd_for_a90_b58": "DME8FF_R (GRTB row: 'Motorelektronik DME-86T0 B58TUE1 SP2018', G05)",
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x13": {
+      "short": "DME2 / DDE2",
+      "english": "Second engine ECU: V8/V12 slave bank, or the DME8 second diagnostic channel",
+      "group": "G_MOTOR2",
+      "sgbds": [
+        "DME8FF_L",
+        "DME98_L",
+        "MSD87_L0",
+        "N63TU_L0",
+        "S63TU_L0"
+      ],
+      "psdz": [
+        "DME",
+        "DME2",
+        "DME8",
+        "DME_BAC2",
+        "DME_BAC3",
+        "CINV",
+        "EME"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x14": {
+      "short": "LIM / TEE1",
+      "english": "Charging interface module; or traction e-machine electronics 1",
+      "group": "G_LIM, G_TEE1",
+      "sgbds": [
+        "LIM_I1",
+        "TEE1_01",
+        "LEZFVH",
+        "OBC_G11",
+        "SLE_F15",
+        "GWM_MCU1"
+      ],
+      "psdz": [
+        "LIM",
+        "TEE",
+        "TEE2",
+        "OBC",
+        "OBC2",
+        "SLE",
+        "LEG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x15": {
+      "short": "KLE",
+      "english": "Universal charging extension / convenience charging electronics",
+      "group": "G_KLE",
+      "sgbds": [
+        "KLE_82E",
+        "UCX_I01",
+        "UCX2_I01",
+        "GWM_ODP1"
+      ],
+      "psdz": [
+        "KLE",
+        "UCX",
+        "UCX2",
+        "SLE"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x16": {
+      "short": "ASA / SRR_L",
+      "english": "Active steering actuator; or left short range radar",
+      "group": "G_ASA, G_SRR_L",
+      "sgbds": [
+        "ASA_01",
+        "ASA_25",
+        "ASA_F15",
+        "ASA_G11",
+        "SRR40_L"
+      ],
+      "psdz": [
+        "ASA",
+        "ASA2",
+        "FBA",
+        "SRR2_SENSOR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x17": {
+      "short": "EKP / RLM1L",
+      "english": "Electric fuel pump control; or rear light module 1 left",
+      "group": "G_EKP, G_RLM_1L",
+      "sgbds": [
+        "EKP301",
+        "RLM_1L",
+        "RLM2_1L"
+      ],
+      "psdz": [
+        "EKPM",
+        "EKPM2",
+        "RLM",
+        "RLM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x18": {
+      "short": "EGS",
+      "english": "Automatic gearbox control unit (ZF 8HP, DCT, Steptronic)",
+      "group": "G_EGS",
+      "sgbds": [
+        "GSZFB1",
+        "GSZFBCE",
+        "GSZFBHY1",
+        "GSZF04GA",
+        "GSZF04GD",
+        "GSZF04GF",
+        "GS100A",
+        "GSB231",
+        "DKG_10",
+        "GKEHY23",
+        "GKEB23TU",
+        "GKEG3HY",
+        "GSAW01",
+        "GSAW02FH",
+        "GSAW02FP",
+        "GSGE01QT",
+        "GSGE01QW",
+        "GSGE02HY",
+        "GSGE02PH",
+        "GSGE02QZ",
+        "GSMA02PL",
+        "GSMA02PU",
+        "GSMA02QZ"
+      ],
+      "psdz": [
+        "EGS",
+        "EGS2",
+        "EGS3",
+        "EGS4",
+        "EGS5",
+        "EGS6",
+        "EGS7",
+        "EGS8",
+        "EGS9",
+        "EGS10"
+      ],
+      "likely_sgbd_for_a90_8hp": "GSZFBCE ('Getriebesteuergeraet 8HP T 2018', G05) or GSZFB1 ('8HPxx', G11) - read $22 F150 at 0x18 to resolve",
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x19": {
+      "short": "LMV",
+      "english": "Longitudinal torque distribution (transfer case / xDrive)",
+      "group": "G_LMV",
+      "sgbds": [
+        "LMV_01",
+        "LMV_F45",
+        "LMV_G11",
+        "LMV_G70",
+        "LMV_U06"
+      ],
+      "psdz": [
+        "LMV",
+        "LMV2",
+        "LMV3",
+        "LMV_FQ",
+        "LMV_FR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x1A": {
+      "short": "EME / RLM1R",
+      "english": "Electric motor electronics (hybrid); or rear light module 1 right",
+      "group": "G_EME, G_RLM_1R",
+      "sgbds": [
+        "EME_04",
+        "EME_I01",
+        "EME_I1",
+        "RLM_1R",
+        "RLM2_1R"
+      ],
+      "psdz": [
+        "EME",
+        "AE",
+        "RLM",
+        "RLM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x1B": {
+      "short": "SMES1 / CPM",
+      "english": "Battery storage management slave 1; or chassis power module",
+      "group": "G_SMES1, G_CPM",
+      "sgbds": [
+        "SMES1_82",
+        "CPM_G30"
+      ],
+      "psdz": [
+        "SME_SLAVE1",
+        "CPM",
+        "X_BSK"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x1C": {
+      "short": "ICMQL / RLM2L",
+      "english": "Integrated chassis management, longitudinal+lateral dynamics; or rear light module 2 left",
+      "group": "G_ICMQL, G_RLM_2L",
+      "sgbds": [
+        "ICMQL",
+        "ICM_25",
+        "RLM_2L",
+        "RLM2_2L"
+      ],
+      "psdz": [
+        "ICM",
+        "ICM_QL",
+        "RLM",
+        "RLM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x1D": {
+      "short": "TFM",
+      "english": "Fuel tank function module (also IFM / HSSCU)",
+      "group": "G_TFM",
+      "sgbds": [
+        "TFM_I1",
+        "IFM_01",
+        "HSSCU"
+      ],
+      "psdz": [
+        "TFM",
+        "TFM2",
+        "IFM",
+        "IFM_APCANFD",
+        "HSSCU"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x1E": {
+      "short": "SMES2 / RLM2R",
+      "english": "Battery storage management slave 2; or rear light module 2 right",
+      "group": "G_SMES2, G_RLM_2R",
+      "sgbds": [
+        "SMES2_82",
+        "RLM_2R",
+        "RLM2_2R"
+      ],
+      "psdz": [
+        "SME_SLAVE2",
+        "RLM",
+        "RLM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x20": {
+      "short": "RDC / SRR_VR",
+      "english": "Tyre pressure monitoring (Reifen Druck Control); or front-right short range radar on cars without RDC",
+      "group": "G_RDC, G_SRR_VR",
+      "sgbds": [
+        "RDC_01",
+        "RDC_03",
+        "RDCUDS",
+        "SRR01_VR",
+        "SRR40_VR"
+      ],
+      "psdz": [
+        "RDC",
+        "X_RDC",
+        "SRR",
+        "SRR2_SENSOR",
+        "SRR_FASCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x21": {
+      "short": "FRR / MRR / ACC",
+      "english": "Front radar (full-range or mid-range) for active cruise",
+      "group": "G_ACC",
+      "sgbds": [
+        "FRR_10",
+        "FRR_30V",
+        "FRR_G11",
+        "MRR02",
+        "MRR_30"
+      ],
+      "psdz": [
+        "FRR",
+        "FRR2",
+        "FRR3",
+        "LRR",
+        "MRR",
+        "MRR2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x22": {
+      "short": "SAS / AD_PP",
+      "english": "Optional-equipment integration ECU gen 1; or automated-driving performance processor",
+      "group": "G_SAS, G_AD_PP",
+      "sgbds": [
+        "SAS_G11",
+        "SAS_I1",
+        "MPAD_PP"
+      ],
+      "psdz": [
+        "SAS",
+        "SAS2",
+        "SAS3",
+        "MPAD_PP"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x23": {
+      "short": "SAS2 / CVMS / AD_SSC",
+      "english": "Optional-equipment ECU for driver assistance; convertible module satellite; AD safety controller",
+      "group": "G_SAS2, G_CVMS, G_AD_SSC",
+      "sgbds": [
+        "SAS_G05",
+        "CVMS_I15",
+        "MPAD_SSC"
+      ],
+      "psdz": [
+        "SAS2",
+        "SAS3",
+        "CVM",
+        "MPAD_SSC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x24": {
+      "short": "CVM",
+      "english": "Convertible top module",
+      "group": "G_CVM",
+      "sgbds": [
+        "CVM_12",
+        "CVM_F23",
+        "CVM_F57",
+        "CVM_G14",
+        "CVM_G23",
+        "CVM_G29",
+        "CVM_I15",
+        "CVM_RR6",
+        "CTM_F33"
+      ],
+      "psdz": [
+        "CVM",
+        "CVM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ],
+      "note": "CVM_G29 is the Z4 roadster's top module; the Supra coupe has no CVM"
+    },
+    "0x25": {
+      "short": "ARS_V",
+      "english": "Electromechanical active roll stabilisation, front",
+      "group": "G_ARS_V",
+      "sgbds": [
+        "EMARS_V1",
+        "EMARS_V2"
+      ],
+      "psdz": [
+        "EMARS",
+        "EMARS2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x26": {
+      "short": "RSE",
+      "english": "Rear seat entertainment",
+      "group": "G_RSE",
+      "sgbds": [
+        "RSE_01",
+        "RSEH01",
+        "RSEH10",
+        "RSEEVO",
+        "RSE_MGU"
+      ],
+      "psdz": [
+        "RSE_MID",
+        "RSE_HIGH",
+        "RSE_HIGH_NBT",
+        "RSE_HIGH_NBT2",
+        "RSE_MGU"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x27": {
+      "short": "CGW_RR / SRR_R",
+      "english": "CAN gateway (Rolls-Royce series II); or right short range radar",
+      "group": "G_CGW, G_SRR_R",
+      "sgbds": [
+        "CGW_RRS2",
+        "SRR40_R"
+      ],
+      "psdz": [
+        "SRR2_SENSOR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x28": {
+      "short": "SRR_VL",
+      "english": "Front-left short range radar",
+      "group": "G_SRR_VL",
+      "sgbds": [
+        "SRR01_VL",
+        "SRR40_VL"
+      ],
+      "psdz": [
+        "SRR",
+        "SRR2_SENSOR",
+        "SRR_FASCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x29": {
+      "short": "DSC",
+      "english": "Dynamic stability control / integrated brake system (brake regulation ECU)",
+      "group": "G_DSC",
+      "sgbds": [
+        "DSC_01",
+        "DSC_10",
+        "DSC_25",
+        "DSC_G11",
+        "DSC_G20",
+        "DSC_G30N",
+        "DSC_I1",
+        "IB_G05",
+        "IB_G2X",
+        "IB_G70",
+        "IB_I20"
+      ],
+      "psdz": [
+        "DSC",
+        "DSC2",
+        "DSC3",
+        "DSC4",
+        "DSC_BRS",
+        "DSC_BRS2",
+        "DSC_BRS_IB",
+        "DSC_BRS_IB3",
+        "IB_BRS",
+        "IB_BRS2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x2A": {
+      "short": "EMF / SRR_HL",
+      "english": "Electromechanical parking brake; or rear-left short range radar",
+      "group": "G_EMF, G_SRR_HL",
+      "sgbds": [
+        "EMF_01",
+        "EMF_10",
+        "SRR01_HL",
+        "SRR40_HL"
+      ],
+      "psdz": [
+        "EMF",
+        "SRR",
+        "SRR2_SENSOR",
+        "SRR_FASCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x2B": {
+      "short": "HSR",
+      "english": "Rear axle slip angle control (rear-wheel steering)",
+      "group": "G_HSR",
+      "sgbds": [
+        "HSR_01",
+        "HSR_G11",
+        "HSR_I20"
+      ],
+      "psdz": [
+        "HSR",
+        "HSR2",
+        "HSR3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x2C": {
+      "short": "PMA / USS",
+      "english": "Parking manoeuvre assistant; or ultrasonic sensor ECU",
+      "group": "G_PMA",
+      "sgbds": [
+        "PMA_10",
+        "PMA_15",
+        "PMA_20",
+        "USS_50",
+        "USS_G05",
+        "USS_G11"
+      ],
+      "psdz": [
+        "PMA",
+        "PMA2",
+        "USS",
+        "USS2",
+        "USS_FASCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x2D": {
+      "short": "ASDA",
+      "english": "Active sound design, exterior",
+      "group": "G_ASDA",
+      "sgbds": [
+        "ASDA_I01",
+        "VSG_I01"
+      ],
+      "psdz": [
+        "ASD",
+        "VSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x2E": {
+      "short": "PCU",
+      "english": "Power control unit (hybrid/electric)",
+      "group": "G_PCU",
+      "sgbds": [
+        "PCU_10",
+        "PCU_F15",
+        "PCU_G11"
+      ],
+      "psdz": [
+        "PCU",
+        "PCU2",
+        "PCU_INFRACAN",
+        "FCDCDC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x2F": {
+      "short": "(EMF variant)",
+      "english": "Second electromechanical parking brake channel - only seen in PSdZ, no EDIABAS row",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "EMF"
+      ],
+      "evidence": [
+        "PSDZ"
+      ]
+    },
+    "0x30": {
+      "short": "EPS",
+      "english": "Electric power steering",
+      "group": "G_EPS",
+      "sgbds": [
+        "EPS_10",
+        "EPS_20",
+        "EPS_25",
+        "EPS_G01",
+        "EPS_G05",
+        "EPS_G11",
+        "EPS_G45",
+        "EPS_I1",
+        "EPS_I20",
+        "EPS_TK02",
+        "EPS_U06"
+      ],
+      "psdz": [
+        "EPS",
+        "EPS2",
+        "EPS3",
+        "EPS4",
+        "EPS5",
+        "AFSC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x31": {
+      "short": "MMC / BATT_HAF",
+      "english": "Multimedia changer; or auxiliary 12V battery ECU",
+      "group": "G_MMC, G_BATT_H",
+      "sgbds": [
+        "MMC2",
+        "BAT12HAF"
+      ],
+      "psdz": [
+        "MMC",
+        "MMC_UDS",
+        "BAT3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x32": {
+      "short": "CSM",
+      "english": "Car sharing module / aftermarket telematics",
+      "group": "G_CSM",
+      "sgbds": [
+        "CSM3",
+        "CSM4",
+        "CSM4R",
+        "BCP01_AP"
+      ],
+      "psdz": [
+        "CSM",
+        "CSM2",
+        "BCP_AP"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x34": {
+      "short": "ZINS",
+      "english": "Supplementary instruments (chronometer pack)",
+      "group": "G_ZINS",
+      "sgbds": [
+        "CHRO_F56"
+      ],
+      "psdz": [
+        "CHRONO"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x35": {
+      "short": "TBX",
+      "english": "Touch recognition box for the touch controller",
+      "group": "G_TBX",
+      "sgbds": [
+        "TBX5_01"
+      ],
+      "psdz": [
+        "TBX"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x36": {
+      "short": "TELEFON",
+      "english": "Telephone / COMBOX",
+      "group": "G_TEL",
+      "sgbds": [
+        "CMEDIA"
+      ],
+      "psdz": [
+        "TEL",
+        "MULF",
+        "CMB_MEDIA"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x37": {
+      "short": "AMP",
+      "english": "Audio amplifier (HiFi / Top HiFi / Harman / Bowers)",
+      "group": "G_AMP",
+      "sgbds": [
+        "AMPH07",
+        "AMPH10",
+        "AMPHHB20",
+        "AMPHHI12",
+        "AMPT07",
+        "AMPT10",
+        "AMPTHB10",
+        "AMPTHB32",
+        "AMPTLR13",
+        "MARS01",
+        "RAM01"
+      ],
+      "psdz": [
+        "AMP",
+        "AMPH",
+        "AMPT",
+        "AMP_TOP",
+        "BAM",
+        "RAM"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x38": {
+      "short": "EHC",
+      "english": "Air suspension / electronic height control",
+      "group": "G_EHC",
+      "sgbds": [
+        "EHC_01",
+        "EHC2RR4",
+        "CHC01"
+      ],
+      "psdz": [
+        "EHC1",
+        "EHC2",
+        "EHC3",
+        "CHC",
+        "CHC2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x39": {
+      "short": "ICMV / VIP",
+      "english": "Vertical dynamics management; on SP2015/SP2018 platforms the DSC 'virtual integration platform' partner ECU",
+      "group": "G_ICMV, G_VIP",
+      "sgbds": [
+        "ICMV",
+        "VIP_G05",
+        "VIP_G30N",
+        "VIP_I20"
+      ],
+      "psdz": [
+        "DSC_VIP",
+        "DSC_VIP2",
+        "DSC_VIP_IB",
+        "DSC_VIP_IB2",
+        "DSC_VIP_IB3",
+        "DSC_VIP_IB4",
+        "IB_VIP",
+        "IB_VIP2",
+        "ICM_V",
+        "VDC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x3A": {
+      "short": "EME / CCU",
+      "english": "Electric motor electronics; or charging control unit",
+      "group": "G_EME2, G_CCU",
+      "sgbds": [
+        "EME_10",
+        "EME_F18",
+        "EME_F30",
+        "EME_F45",
+        "EME_G12",
+        "EME_I12",
+        "EME_PSA",
+        "CCU_01",
+        "CCU_22",
+        "CCU_P1",
+        "GWM_VCU1"
+      ],
+      "psdz": [
+        "EME2",
+        "EME3",
+        "EME4",
+        "AE2",
+        "CCU",
+        "CCU2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x3C": {
+      "short": "CDMSL",
+      "english": "Coach door module satellite, left",
+      "group": "G_CDMSL",
+      "sgbds": [
+        "CDM02SL"
+      ],
+      "psdz": [
+        "CDM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x3D": {
+      "short": "HUD / CDMSR",
+      "english": "Head-up display; or coach door module satellite right",
+      "group": "G_HUD, G_CDMSR",
+      "sgbds": [
+        "HUD_01",
+        "CDM02SR"
+      ],
+      "psdz": [
+        "HUD",
+        "CDM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x3E": {
+      "short": "ACP_RR",
+      "english": "Audio control panel / climate panel (Rolls-Royce series II)",
+      "group": "G_ACP",
+      "sgbds": [
+        "ACP_RRS2"
+      ],
+      "psdz": [],
+      "evidence": [
+        "GRTB",
+        "GROBNAME"
+      ]
+    },
+    "0x3F": {
+      "short": "ASD",
+      "english": "Active sound design, interior",
+      "group": "G_ASD",
+      "sgbds": [
+        "ASD_10",
+        "ASD_I12"
+      ],
+      "psdz": [
+        "ASD",
+        "ASD2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x40": {
+      "short": "CAS",
+      "english": "Car access system / body domain controller body half (immobiliser, locking, terminal control)",
+      "group": "G_CAS",
+      "sgbds": [
+        "CAS4",
+        "CAS4_2",
+        "BDC",
+        "BDC_G05",
+        "BDC_G11",
+        "FEM_20"
+      ],
+      "psdz": [
+        "CAS",
+        "BDC_BODY",
+        "BDC_BODY2",
+        "BDC_BODY3",
+        "FEM_BODY",
+        "INGA18_BODY"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x41": {
+      "short": "TMS_L",
+      "english": "Headlight driver module, left",
+      "group": "G_TMS_L",
+      "sgbds": [
+        "TMS3_L"
+      ],
+      "psdz": [
+        "TMS"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x42": {
+      "short": "TMS_R / SRRECU",
+      "english": "Headlight driver module, right; or short range radar ECU",
+      "group": "G_TMS_R, G_SRRECU",
+      "sgbds": [
+        "TMS3_R",
+        "SRR40ECU"
+      ],
+      "psdz": [
+        "TMS",
+        "SRR2_ECU"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x43": {
+      "short": "LHM_L",
+      "english": "Front light module, left",
+      "group": "G_LHM_L",
+      "sgbds": [
+        "FLE_L",
+        "FLE02_L",
+        "FLM01_L",
+        "FLM02_L",
+        "FLM02X_L",
+        "FLM03_L",
+        "FLM2_1_L",
+        "LHM2_L"
+      ],
+      "psdz": [
+        "FLE",
+        "FLM",
+        "FLM2",
+        "FLM3",
+        "FLM4",
+        "LHM"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x44": {
+      "short": "LHM_R",
+      "english": "Front light module, right",
+      "group": "G_LHM_R",
+      "sgbds": [
+        "FLE_R",
+        "FLE02_R",
+        "FLM01_R",
+        "FLM02_R",
+        "FLM02X_R",
+        "FLM03_R",
+        "FLM2_1_R",
+        "LHM2_R"
+      ],
+      "psdz": [
+        "FLE",
+        "FLM",
+        "FLM2",
+        "FLM3",
+        "FLM4",
+        "LHM"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x45": {
+      "short": "DCS",
+      "english": "Driver camera system (attention monitoring)",
+      "group": "G_DCS",
+      "sgbds": [
+        "DCS01"
+      ],
+      "psdz": [
+        "DCS"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x46": {
+      "short": "GZAL / WCA_V",
+      "english": "Targeted illumination left; or front wireless charging/NFC antenna",
+      "group": "G_GZAL, G_WCA_V",
+      "sgbds": [
+        "GZAL01",
+        "WCA_V"
+      ],
+      "psdz": [
+        "GZA",
+        "NFC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x47": {
+      "short": "GZAR / WCA_H",
+      "english": "Targeted illumination right; or rear wireless charging/NFC antenna",
+      "group": "G_GZAR, G_WCA_H",
+      "sgbds": [
+        "GZAR01",
+        "WCA_H"
+      ],
+      "psdz": [
+        "GZA",
+        "NFC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x48": {
+      "short": "VSW",
+      "english": "Video switch",
+      "group": "G_VSW",
+      "sgbds": [
+        "VSW_01"
+      ],
+      "psdz": [
+        "VSW",
+        "VSW2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x49": {
+      "short": "SECU1",
+      "english": "Security/authority vehicle module 1",
+      "group": "G_SECUR1",
+      "sgbds": [
+        "SEC1",
+        "SEC1_F46",
+        "SEC1_G20"
+      ],
+      "psdz": [
+        "SEC1",
+        "SEC3",
+        "SEC4"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x4A": {
+      "short": "SECU2",
+      "english": "Security/authority vehicle module 2",
+      "group": "G_SECUR2",
+      "sgbds": [
+        "SEC2"
+      ],
+      "psdz": [
+        "SEC2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x4B": {
+      "short": "TVM",
+      "english": "TV tuner module",
+      "group": "G_TVM",
+      "sgbds": [
+        "TVM_01",
+        "TVM2",
+        "TVM2_T2"
+      ],
+      "psdz": [
+        "TV_MODUL"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x4C": {
+      "short": "USS_S",
+      "english": "Ultrasonic side sensor ECU",
+      "group": "G_USS_S",
+      "sgbds": [
+        "USS_50S"
+      ],
+      "psdz": [
+        "USS2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x4D": {
+      "short": "EMA_LI",
+      "english": "Electromotive seatbelt retractor, left",
+      "group": "G_EMA_LI",
+      "sgbds": [
+        "EMA_LI",
+        "REMA_LI"
+      ],
+      "psdz": [
+        "EMA",
+        "EMA_BODYCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x4E": {
+      "short": "EMA_RE",
+      "english": "Electromotive seatbelt retractor, right",
+      "group": "G_EMA_RE",
+      "sgbds": [
+        "EMA_RE",
+        "REMA_RE"
+      ],
+      "psdz": [
+        "EMA",
+        "EMA_BODYCAN"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x4F": {
+      "short": "LEM",
+      "english": "Light effect manager",
+      "group": "G_LEM",
+      "sgbds": [
+        "LEM_G11"
+      ],
+      "psdz": [
+        "LEM"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x50": {
+      "short": "SINE / CANSIN",
+      "english": "Alarm siren with tilt sensor",
+      "group": "G_CANSIN",
+      "sgbds": [
+        "DWA_12",
+        "DWA_G14"
+      ],
+      "psdz": [
+        "DWA",
+        "DWA2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x51": {
+      "short": "VSG_H",
+      "english": "Vehicle sound generator, rear",
+      "group": "G_VSG_H",
+      "sgbds": [
+        "VSG_H"
+      ],
+      "psdz": [
+        "VSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x53": {
+      "short": "SPNMVL",
+      "english": "Seat pneumatics module, front left",
+      "group": "G_SPNMVL",
+      "sgbds": [
+        "SPNM_VL",
+        "SPNM02VL",
+        "SPNM03VL"
+      ],
+      "psdz": [
+        "SPM",
+        "SPM2",
+        "SPM3",
+        "SPM_S"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x54": {
+      "short": "PCU48 / RADIO",
+      "english": "48V power control unit; on older cars the radio/SDARS",
+      "group": "G_PCU48",
+      "sgbds": [
+        "PCU48",
+        "PCU48_2"
+      ],
+      "psdz": [
+        "PCU2",
+        "PCU3",
+        "PCU5",
+        "SDARS"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x55": {
+      "short": "SGE48 / MULF",
+      "english": "48V eDCT power electronics; on older cars the hands-free module",
+      "group": "G_SGE48",
+      "sgbds": [
+        "SGE48V",
+        "LEGE02",
+        "LEMA02HG",
+        "LEMA02HL",
+        "LEZF04VB",
+        "LEZF04VC"
+      ],
+      "psdz": [
+        "SGE",
+        "LEG",
+        "LEG2",
+        "LEG3",
+        "MULF"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x56": {
+      "short": "FZD",
+      "english": "Roof function centre (interior lights, sunroof, SOS panel)",
+      "group": "G_FZD",
+      "sgbds": [
+        "FZD_20",
+        "FZD3",
+        "FZD_F15",
+        "FZD_F40",
+        "FZD_G11",
+        "FZD_I20"
+      ],
+      "psdz": [
+        "FZD",
+        "FZD2",
+        "FZD3",
+        "FZD_CAN",
+        "FZD_ETH"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x57": {
+      "short": "NIVI",
+      "english": "Night vision camera",
+      "group": "G_NIVI",
+      "sgbds": [
+        "NIVI2",
+        "NIVI2N",
+        "NIVI3"
+      ],
+      "psdz": [
+        "NIVI"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x58": {
+      "short": "SNG",
+      "english": "Starlight headliner control unit",
+      "group": "G_SNG",
+      "sgbds": [
+        "SNG_RR11"
+      ],
+      "psdz": [],
+      "evidence": [
+        "GRTB",
+        "GROBNAME"
+      ]
+    },
+    "0x59": {
+      "short": "SPNMVR",
+      "english": "Seat pneumatics module, front right",
+      "group": "G_SPNMVR",
+      "sgbds": [
+        "SPNM_VR",
+        "SPNM02VR",
+        "SPNM03VR"
+      ],
+      "psdz": [
+        "SPM",
+        "SPM2",
+        "SPM3",
+        "SPM_S"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x5A": {
+      "short": "SPNMHL",
+      "english": "Seat pneumatics module, rear left",
+      "group": "G_SPNMHL",
+      "sgbds": [
+        "SPNM_HL",
+        "SPNM03HL"
+      ],
+      "psdz": [
+        "SPM",
+        "SPM2",
+        "SPM3",
+        "SPM_S"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x5B": {
+      "short": "SPNMHR",
+      "english": "Seat pneumatics module, rear right (with gateway)",
+      "group": "G_SPNMHR",
+      "sgbds": [
+        "SPNM_HR",
+        "SPNM03HR"
+      ],
+      "psdz": [
+        "SPM",
+        "SPM2",
+        "SPM3",
+        "SPM_S"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x5D": {
+      "short": "KAFAS",
+      "english": "Camera-based driver assistance (forward camera: lane, signs, pedestrians)",
+      "group": "G_KAFAS",
+      "sgbds": [
+        "KAFAS01",
+        "KAFAS04",
+        "KAFAS20",
+        "KAFASG11",
+        "ADCAM_L",
+        "ADCAM_M"
+      ],
+      "psdz": [
+        "KAFAS",
+        "KAFAS2",
+        "KAFAS3",
+        "KAFAS4",
+        "KAFAS5",
+        "ADCAM",
+        "ADCAM2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x5E": {
+      "short": "GWS",
+      "english": "Gear selector switch (shifter electronics)",
+      "group": "G_GWS",
+      "sgbds": [
+        "GWS_01",
+        "GWS2",
+        "GWS_F15",
+        "GWS_G05",
+        "GWS_G11",
+        "GWS_I01",
+        "BZM_U06",
+        "BZF_I20",
+        "GW_RR4",
+        "TGL_U25"
+      ],
+      "psdz": [
+        "GWS",
+        "GWS2",
+        "GWS3",
+        "GWS4",
+        "BZM",
+        "BZM2",
+        "TGL"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x5F": {
+      "short": "FLA",
+      "english": "High-beam assistant",
+      "group": "G_FLA",
+      "sgbds": [
+        "FLA_01",
+        "FLA_20"
+      ],
+      "psdz": [
+        "FLA",
+        "FLA3",
+        "FLA4"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x60": {
+      "short": "KOMBI",
+      "english": "Instrument cluster",
+      "group": "G_KOMBI",
+      "sgbds": [
+        "KOMB_J29",
+        "KOMB_G11",
+        "KOMB01",
+        "KOMB25",
+        "KOMBRDCT",
+        "KOMBSP18",
+        "KOMBSP21"
+      ],
+      "psdz": [
+        "KOMBI",
+        "KOMBI2",
+        "BKOMBI",
+        "BKOMBI2",
+        "DKOMBI",
+        "DKOMBI2",
+        "DKOMBI3",
+        "DKOMBI4",
+        "DKOMBI5",
+        "DKOMBI6",
+        "DKOMBI7",
+        "DKOMBI8"
+      ],
+      "sgbd_for_this_car": "KOMB_J29",
+      "evidence": [
+        "GRTB (J29-specific row)",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x61": {
+      "short": "ECALL",
+      "english": "Telematics / emergency call module (TCB, ATM, WAVE). NOT tyre pressure - the motorcycle 'TPM' here is Telematik Plattform Modul.",
+      "group": "G_ECALL",
+      "sgbds": [
+        "ATM",
+        "ATM02",
+        "CECALL",
+        "TCB1",
+        "TCB4G",
+        "TPL",
+        "WAVE_01",
+        "WAVE_11"
+      ],
+      "psdz": [
+        "ATM",
+        "ATM2",
+        "TCB",
+        "TCB2",
+        "TPL",
+        "WAVE",
+        "WAVE2",
+        "CMB_ECALL"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x63": {
+      "short": "HEADUNIT",
+      "english": "Head unit (CIC / NBT / NBT Evo / MGU). This is the module the custom app runs on.",
+      "group": "G_MMI",
+      "sgbds": [
+        "NBTEVO",
+        "NBT",
+        "CIC",
+        "CICM",
+        "CHAMP2",
+        "ENAVEVO",
+        "ENTRY",
+        "ENTRYNAV",
+        "HU_MGU",
+        "MGU_02_A",
+        "MGU_02_L",
+        "RAD12",
+        "RAD_UKL",
+        "BIS01"
+      ],
+      "psdz": [
+        "HU_NBT",
+        "HU_NBT2",
+        "HU_MGU",
+        "HU_MGU2",
+        "HU_CIC",
+        "HU_CICMID",
+        "HU_CHAMP",
+        "HU_CHAMP2",
+        "HU_ENTRY",
+        "HU_ENTRYNAV",
+        "HU_ENTRYNAV2",
+        "HU_MEDIA",
+        "RAD",
+        "RAD2",
+        "BIS"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x64": {
+      "short": "PDC",
+      "english": "Park distance control",
+      "group": "G_PDC",
+      "sgbds": [
+        "PDC_01",
+        "PDC_F10"
+      ],
+      "psdz": [
+        "PDC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x65": {
+      "short": "ELV",
+      "english": "Electric steering column lock",
+      "group": "G_ELV",
+      "sgbds": [
+        "ELV_G30"
+      ],
+      "psdz": [
+        "ELV"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x67": {
+      "short": "ZBE",
+      "english": "Central operating unit (iDrive controller)",
+      "group": "G_ZBE",
+      "sgbds": [
+        "ZBE_01",
+        "ZBE5_01",
+        "ZBE6",
+        "ZBE6M",
+        "ZBE7",
+        "ZBEL20",
+        "ZBE_RMT"
+      ],
+      "psdz": [
+        "ZBE",
+        "ZBE2",
+        "ZBE3",
+        "ZBE4",
+        "ZBE5"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x68": {
+      "short": "ZBEF",
+      "english": "Central operating unit, rear",
+      "group": "G_ZBEF",
+      "sgbds": [
+        "ZBEF01",
+        "ZBEF6",
+        "ZBE5F01",
+        "ACF_01"
+      ],
+      "psdz": [
+        "ZBE",
+        "ZBE2",
+        "ZBE3",
+        "ZBE4"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x69": {
+      "short": "FAH",
+      "english": "Seat module, driver side rear",
+      "group": "G_FAH",
+      "sgbds": [
+        "FAH_01",
+        "FAH_12",
+        "FAH_G11",
+        "FAH_I20"
+      ],
+      "psdz": [
+        "SM",
+        "SM2",
+        "SM3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x6A": {
+      "short": "BFH",
+      "english": "Seat module, passenger side rear",
+      "group": "G_BFH",
+      "sgbds": [
+        "BFH_01",
+        "BFH_12",
+        "BFH_G11",
+        "BFH_I20"
+      ],
+      "psdz": [
+        "SM",
+        "SM2",
+        "SM3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x6B": {
+      "short": "HKL",
+      "english": "Tailgate lift",
+      "group": "G_HKL",
+      "sgbds": [
+        "HKL_01"
+      ],
+      "psdz": [
+        "HKL",
+        "HKFM_LS"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x6D": {
+      "short": "FAS",
+      "english": "Seat module, driver",
+      "group": "G_FAS",
+      "sgbds": [
+        "FAS_01",
+        "FAS_12",
+        "FAS_G11",
+        "FAS_I20"
+      ],
+      "psdz": [
+        "SM",
+        "SM2",
+        "SM3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x6E": {
+      "short": "BFS",
+      "english": "Seat module, passenger",
+      "group": "G_BFS",
+      "sgbds": [
+        "BFS_01",
+        "BFS_12",
+        "BFS_G11",
+        "BFS_I20"
+      ],
+      "psdz": [
+        "SM",
+        "SM2",
+        "SM3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x6F": {
+      "short": "TEE2",
+      "english": "Traction e-machine electronics 2",
+      "group": "G_TEE2",
+      "sgbds": [
+        "TEE2_01"
+      ],
+      "psdz": [
+        "TEE2",
+        "LEG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x71": {
+      "short": "AHM",
+      "english": "Trailer module / tow hitch electronics",
+      "group": "G_AHM",
+      "sgbds": [
+        "AHM_01",
+        "AAG_02",
+        "AAG_F15"
+      ],
+      "psdz": [
+        "AHM",
+        "AAG",
+        "AAG2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x72": {
+      "short": "FRM / TSGFA",
+      "english": "Footwell module (exterior lights, window lifts); or driver door module",
+      "group": "G_FRM, G_TSGFA",
+      "sgbds": [
+        "FRM3",
+        "REM_20",
+        "TSG_FA"
+      ],
+      "psdz": [
+        "FRM",
+        "REM",
+        "TSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x73": {
+      "short": "CID",
+      "english": "Central information display",
+      "group": "G_CID",
+      "sgbds": [
+        "CID_01",
+        "CID_01T",
+        "CID_25"
+      ],
+      "psdz": [
+        "CID"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x74": {
+      "short": "CIDF / TSGBF",
+      "english": "Rear-left info display; or passenger door module",
+      "group": "G_CIDF, G_TSGBF",
+      "sgbds": [
+        "CID_01R1",
+        "TSG_BF"
+      ],
+      "psdz": [
+        "CID",
+        "TSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x75": {
+      "short": "CIDF2 / TSGFAH",
+      "english": "Rear-right info display; or rear driver-side door module",
+      "group": "G_CIDF2, G_TSGFAH",
+      "sgbds": [
+        "CID_01R2",
+        "TSG_FAH"
+      ],
+      "psdz": [
+        "CID",
+        "TSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x76": {
+      "short": "VDC",
+      "english": "Vertical dynamics management / adaptive damper control",
+      "group": "G_VDC",
+      "sgbds": [
+        "VDC_25",
+        "VDP_G11",
+        "CVC_I20"
+      ],
+      "psdz": [
+        "VDC1",
+        "VDP",
+        "VDP2",
+        "CVC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x77": {
+      "short": "TRSVC_RR / TSGBFH",
+      "english": "Camera module (Rolls-Royce series II); or rear passenger-side door module",
+      "group": "G_TRSVC2, G_TSGBFH",
+      "sgbds": [
+        "TRSVC_RR",
+        "TSG_BFH"
+      ],
+      "psdz": [
+        "TSG"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x78": {
+      "short": "IHKA",
+      "english": "Automatic climate control",
+      "group": "G_KLIMA",
+      "sgbds": [
+        "IHKA01",
+        "IHKA20",
+        "IHKA25",
+        "IHKA25_2",
+        "IHKA_F15",
+        "IHKA_G05",
+        "IHKA_G11",
+        "IHKA1RR",
+        "IHKARR4",
+        "IHX_I1"
+      ],
+      "psdz": [
+        "IHKA",
+        "IHKA2",
+        "IHKA3",
+        "IHKA4",
+        "IHKA5"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x79": {
+      "short": "FKA",
+      "english": "Rear climate control",
+      "group": "G_KLIMA2",
+      "sgbds": [
+        "FKA_01",
+        "FKA_F15"
+      ],
+      "psdz": [
+        "FKA",
+        "FKA2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x7A": {
+      "short": "AFP",
+      "english": "Active accelerator pedal",
+      "group": "G_AFP",
+      "sgbds": [
+        "AFP_G11"
+      ],
+      "psdz": [],
+      "evidence": [
+        "GRTB",
+        "GROBNAME"
+      ]
+    },
+    "0x7B": {
+      "short": "HKA",
+      "english": "Rear-compartment climate control",
+      "group": "G_KLIMA3",
+      "sgbds": [
+        "HKA_02",
+        "HKA_G07",
+        "HKA_G12",
+        "IHKA2RR"
+      ],
+      "psdz": [
+        "HKA",
+        "HKA2",
+        "IHKA4"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x7C": {
+      "short": "PM",
+      "english": "Air quality / PM2.5 sensor",
+      "group": "G_PM",
+      "sgbds": [
+        "PM25"
+      ],
+      "psdz": [],
+      "evidence": [
+        "GRTB",
+        "GROBNAME"
+      ]
+    },
+    "0x7D": {
+      "short": "BAC4ET",
+      "english": "Autosar evaluation board, Ethernet (engineering only)",
+      "group": "G_BAC4ET",
+      "sgbds": [
+        "BAC4_ETH"
+      ],
+      "psdz": [
+        "EVALBOARD",
+        "EVALBOARD2",
+        "EVALBOARD3"
+      ],
+      "evidence": [
+        "GRTB",
+        "PSDZ"
+      ]
+    },
+    "0x7E": {
+      "short": "BAC4CA",
+      "english": "Autosar evaluation board, CAN (engineering only)",
+      "group": "G_BAC4CA",
+      "sgbds": [
+        "BAC4_CAN"
+      ],
+      "psdz": [
+        "EVALBOARD",
+        "EVALBOARD2",
+        "EVALBOARD3"
+      ],
+      "evidence": [
+        "GRTB",
+        "PSDZ"
+      ]
+    },
+    "0x7F": {
+      "short": "BAC4FR",
+      "english": "Autosar evaluation board, FlexRay (engineering only)",
+      "group": "G_BAC4FR",
+      "sgbds": [
+        "BAC4_FR"
+      ],
+      "psdz": [
+        "EVALBOARD",
+        "EVALBOARD2",
+        "EVALBOARD3"
+      ],
+      "evidence": [
+        "GRTB",
+        "PSDZ"
+      ]
+    },
+    "0x80": {
+      "short": "FRR_HL",
+      "english": "Full range radar, rear left",
+      "group": "G_FRR_HL",
+      "sgbds": [
+        "FRR_30HL"
+      ],
+      "psdz": [
+        "FRR3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x81": {
+      "short": "FRR_HR",
+      "english": "Full range radar, rear right",
+      "group": "G_FRR_HR",
+      "sgbds": [
+        "FRR_30HR"
+      ],
+      "psdz": [
+        "FRR3"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x83": {
+      "short": "ABACET",
+      "english": "Autosar evaluation board SP2021, Ethernet (engineering only)",
+      "group": "G_ABACET",
+      "sgbds": [
+        "ABAC_ETH"
+      ],
+      "psdz": [
+        "EVALBOARD4"
+      ],
+      "evidence": [
+        "GRTB",
+        "PSDZ"
+      ]
+    },
+    "0x84": {
+      "short": "IRK",
+      "english": "Interior camera",
+      "group": "G_IRK",
+      "sgbds": [
+        "FZD40IRK"
+      ],
+      "psdz": [
+        "IRK",
+        "MPAD_FSC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x85": {
+      "short": "FCVM",
+      "english": "Fuel cell vehicle module - PSdZ only, no EDIABAS row",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "FCVM"
+      ],
+      "evidence": [
+        "PSDZ"
+      ]
+    },
+    "0x90": {
+      "short": "AD_SC",
+      "english": "Automated driving safety controller",
+      "group": "G_AD_SC2",
+      "sgbds": [
+        "MPADH_SC"
+      ],
+      "psdz": [
+        "HPAD_SC",
+        "UPAD_SC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x91": {
+      "short": "AD_FPP",
+      "english": "Automated driving performance processor 1",
+      "group": "G_AD_PP2",
+      "sgbds": [
+        "MPADH_PP"
+      ],
+      "psdz": [
+        "HPAD_FPP",
+        "UPAD_PP"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x92": {
+      "short": "AD_SPP",
+      "english": "Automated driving performance processor 2",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "HPAD_SPP"
+      ],
+      "evidence": [
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x93": {
+      "short": "AD_I1A",
+      "english": "Automated driving interface processor 1A",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "HPAD_FIP",
+        "UPAD_FIP"
+      ],
+      "evidence": [
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x94": {
+      "short": "AD_I2A",
+      "english": "Automated driving interface processor 2A",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "HPAD_SIP",
+        "UPAD_SIP"
+      ],
+      "evidence": [
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x95": {
+      "short": "(UPAD_TIP / H_DSM)",
+      "english": "Automated driving third interface processor; on the E72 hybrid table, Direct Shifter Module",
+      "group": "H_DSM",
+      "sgbds": [
+        "DSM_72"
+      ],
+      "psdz": [
+        "UPAD_TIP"
+      ],
+      "evidence": [
+        "GRTB (hybrid table)",
+        "PSDZ"
+      ]
+    },
+    "0x96": {
+      "short": "AD_I1B / H_MCPA",
+      "english": "Automated driving interface processor 1B; on the E72 hybrid table, Motor Control Processor A",
+      "group": "H_MCPA",
+      "sgbds": [
+        "MCPA72"
+      ],
+      "psdz": [
+        "HPAD_FIP"
+      ],
+      "evidence": [
+        "GRTB (hybrid table)",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x97": {
+      "short": "AD_I2B / H_MCPB",
+      "english": "Automated driving interface processor 2B; on the E72 hybrid table, Motor Control Processor B",
+      "group": "H_MCPB",
+      "sgbds": [
+        "MCPB72"
+      ],
+      "psdz": [
+        "HPAD_SIP"
+      ],
+      "evidence": [
+        "GRTB (hybrid table)",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x98": {
+      "short": "RSE_HM",
+      "english": "Rear seat entertainment panorama display, centre rear",
+      "group": "G_RSE_HM",
+      "sgbds": [
+        "RSE022CR"
+      ],
+      "psdz": [
+        "RSE_MGU2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x99": {
+      "short": "LIDARVM",
+      "english": "Lidar, front centre (E72 hybrid table: Electrical Motor Pump Inverter)",
+      "group": "G_LDARVM",
+      "sgbds": [
+        "LIDAR1VM",
+        "EMPI72"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x9A": {
+      "short": "RSE_HL",
+      "english": "Rear seat entertainment monitor, rear left (E72 hybrid table: Battery Pack Control Module)",
+      "group": "G_RSE_HL",
+      "sgbds": [
+        "RSE022LS",
+        "BPCM72"
+      ],
+      "psdz": [
+        "RSE_MGU2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x9B": {
+      "short": "RSE_HR",
+      "english": "Rear seat entertainment monitor, rear right",
+      "group": "G_RSE_HR",
+      "sgbds": [
+        "RSE022RS"
+      ],
+      "psdz": [
+        "RSE_MGU2"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0x9C": {
+      "short": "(ICOM / RSE_MGU2)",
+      "english": "PSdZ only - ICOM interface / further RSE monitor",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "ICOM",
+        "RSE_MGU2"
+      ],
+      "evidence": [
+        "PSDZ"
+      ]
+    },
+    "0xA0": {
+      "short": "LIDARVL",
+      "english": "Lidar, front left. (On pre-2020 BN2020 tables 0xA0 was CIC_HD, the hard-disk head unit - the address was reassigned.)",
+      "group": "G_LDARVL",
+      "sgbds": [
+        "LIDAR1VL"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA1": {
+      "short": "LIDARVR",
+      "english": "Lidar, front right",
+      "group": "G_LDARVR",
+      "sgbds": [
+        "LIDAR1VR"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA2": {
+      "short": "LIDARHL",
+      "english": "Lidar, rear left",
+      "group": "G_LDARHL",
+      "sgbds": [
+        "LIDAR1HL"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA3": {
+      "short": "LIDARHR",
+      "english": "Lidar, rear right",
+      "group": "G_LDARHR",
+      "sgbds": [
+        "LIDAR1HR"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA5": {
+      "short": "RK_VL / BMT_HL",
+      "english": "Wheel node front left (brake-by-wire); or brake module rear left",
+      "group": "G_RK_VL, G_BMT_HL",
+      "sgbds": [
+        "RK_VL",
+        "BMT01HL"
+      ],
+      "psdz": [
+        "RK"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA6": {
+      "short": "RK_VR / BMT_HR",
+      "english": "Wheel node front right; or brake module rear right",
+      "group": "G_RK_VR, G_BMT_HR",
+      "sgbds": [
+        "RK_VR",
+        "BMT01HR"
+      ],
+      "psdz": [
+        "RK"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA7": {
+      "short": "RK_HL",
+      "english": "Wheel node rear left",
+      "group": "G_RK_HL",
+      "sgbds": [
+        "RK_HL"
+      ],
+      "psdz": [
+        "RK"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA8": {
+      "short": "RK_HR",
+      "english": "Wheel node rear right",
+      "group": "G_RK_HR",
+      "sgbds": [
+        "RK_HR"
+      ],
+      "psdz": [
+        "RK"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xA9": {
+      "short": "CDCDSP",
+      "english": "CD changer DSP - GROBNAME tables only",
+      "group": null,
+      "sgbds": [],
+      "psdz": [],
+      "evidence": [
+        "GROBNAME"
+      ]
+    },
+    "0xAB": {
+      "short": "MMCDSP",
+      "english": "Multimedia changer DSP - GROBNAME tables only",
+      "group": null,
+      "sgbds": [],
+      "psdz": [
+        "MMC"
+      ],
+      "evidence": [
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB0": {
+      "short": "UP_SC",
+      "english": "Urban Pilot computing platform safety controller",
+      "group": "G_UP_SC",
+      "sgbds": [
+        "UPCP_SC"
+      ],
+      "psdz": [
+        "UPCP_SC"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB1": {
+      "short": "UP_FPP",
+      "english": "Urban Pilot performance processor 1",
+      "group": "G_UP_FPP",
+      "sgbds": [
+        "UPCP_FPP"
+      ],
+      "psdz": [
+        "UPCP_FPP"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB2": {
+      "short": "UP_SPP",
+      "english": "Urban Pilot performance processor 2",
+      "group": "G_UP_SPP",
+      "sgbds": [
+        "UPCP_SPP"
+      ],
+      "psdz": [
+        "UPCP_SPP"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB3": {
+      "short": "LIDARDH",
+      "english": "Lidar, roof rear",
+      "group": "G_LDARDH",
+      "sgbds": [
+        "LIDAR1DH"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB4": {
+      "short": "LIDARDV",
+      "english": "Lidar, roof front",
+      "group": "G_LDARDV",
+      "sgbds": [
+        "LIDAR1DV"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB5": {
+      "short": "LIDARDL",
+      "english": "Lidar, roof left",
+      "group": "G_LDARDL",
+      "sgbds": [
+        "LIDAR1DL"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xB6": {
+      "short": "LIDARDR",
+      "english": "Lidar, roof right",
+      "group": "G_LDARDR",
+      "sgbds": [
+        "LIDAR1DR"
+      ],
+      "psdz": [
+        "LIDAR"
+      ],
+      "evidence": [
+        "GRTB",
+        "GROBNAME",
+        "PSDZ"
+      ]
+    },
+    "0xDF": {
+      "short": "ALL",
+      "english": "NOT AN ECU - functional broadcast address meaning 'alle Steuergeraete' (all control units). Never use it for a deterministic read.",
+      "group": null,
+      "sgbds": [],
+      "psdz": [],
+      "evidence": [
+        "GROBNAME F_ADR table in security.prg, obd.prg, f01.prg, messemod.prg, rr1_2020.prg, x_k001.prg, x_ks01.prg"
+      ]
+    }
+  },
+  "virtual_subnet_slave_addresses": {
+    "note": "rr1_2020.prg alone defines two further blocks that are not ECUs but bus-segment proxies used by the vehicle test module. Listed for completeness so a scan hitting them is not mistaken for a real module.",
+    "FZM_slaves": {
+      "0xB1": "FZM-Slave Body-CAN",
+      "0xB2": "FZM-Slave FA-CAN",
+      "0xB3": "FZM-Slave FlexRay",
+      "0xB5": "FZM-Slave A-CAN",
+      "0xB7": "FZM-Slave Safety-CAN",
+      "0xB9": "FZM-Slave I&K-CAN",
+      "0xBA": "FZM-Slave LE-CAN",
+      "0xBB": "FZM-Slave LP-CAN",
+      "0xBC": "FZM-Slave B2-CAN",
+      "0xBD": "FZM-Slave Ethernet"
+    },
+    "Teilnetz_slaves": {
+      "0xC1": "Teilnetz-Slave Body-CAN",
+      "0xC2": "Teilnetz-Slave FA-CAN",
+      "0xC3": "Teilnetz-Slave FlexRay",
+      "0xC5": "Teilnetz-Slave A-CAN",
+      "0xC7": "Teilnetz-Slave Safety-CAN",
+      "0xC9": "Teilnetz-Slave I&K-CAN",
+      "0xCA": "Teilnetz-Slave LE-CAN",
+      "0xCB": "Teilnetz-Slave LP-CAN",
+      "0xCC": "Teilnetz-Slave B2-CAN",
+      "0xCD": "Teilnetz-Slave Ethernet"
+    },
+    "conflict_warning": "These overlap the lidar and Urban-Pilot addresses 0xB1-0xB6. Both readings come from BMW data; which applies depends on the car."
+  },
+  "legacy_ds2_addresses_do_not_use_on_this_car": {
+    "note": "t_grtb.prg also holds the pre-UDS DS2/K-bus table (448 rows, ADR_VAR_DIAG) and three motorcycle tables. Those use a different assignment for several addresses and must not be mixed with the table above. Examples that differ: 0x06 = STVR door satellite (vs TRSVC), 0x32 = DS2 gearbox GS8xx (vs CSM), 0x56 = DSC5/ABS (vs FZD), 0x70 = RDC (vs nothing in the UDS table), 0x80 = KOMBI (vs rear radar), 0xC0 = ZIS. Addresses that are the SAME in both eras: 0x12 engine, 0x18/0x29 (0x29 DSC in both), 0x20 RDC, 0x60 KOMBI, 0x01 airbag family.",
+    "examples": {
+      "0x00": "ZKE body electronics",
+      "0x0D": "KOMBI36 cluster",
+      "0x10": "DME (K-bus, MS40/DDE2x)",
+      "0x32": "DS2 gearbox (AGS/GS8xx/SMG)",
+      "0x44": "EWS immobiliser",
+      "0x56": "ABS/ASC/DSC5",
+      "0x70": "RDC/DWS tyre pressure",
+      "0x80": "IKE/KOMBI cluster",
+      "0xC0": "ZIS",
+      "0xF0": "On-board monitor"
+    }
+  },
+  "how_to_use": {
+    "identify_what_answered": "At any address that answers, send UDS $22 F150 (ReadDataByIdentifier, SGBD index). The 3-byte (6 hex digit) value it returns is the second field of the GRTB ADR_INDEX column, so 'address + returned index' identifies the exact SGBD and ECU variant. That is how ISTA itself resolves an ECU, and it is a single bounded request rather than a scan.",
+    "suggested_next_reads_for_this_project": [
+      "0x20 for tyre pressures (RDC)",
+      "0x18 for gearbox (EGS, ZF 8HP)",
+      "0x29 for DSC, and 0x39 only if a signal is missing from 0x29",
+      "0x60 for cluster (KOMB_J29)"
+    ],
+    "do_not": [
+      "Do not address 0xDF - it is a broadcast and a likely cause of the wedged link.",
+      "Do not blind-scan the whole 0x00-0xFF space; the occupied addresses are the 145 listed here and most are absent on a two-seat coupe."
+    ]
+  },
+  "where_the_address_lives": {
+    "finding": "A variant SGBD does NOT carry its own diagnostic address.",
+    "evidence": [
+      "Every variant SGBD has a column named SG_ADR in its job table header (verified present exactly once in rdcuds.prg, dsc_g20.prg, gszfbce.prg, komb_j29.prg, kombsp18.prg, dme8ff_r.prg). The RDC investigation reports that in rdcuds.prg the SG_ADR value is '-' for every entry.",
+      "Independent confirmation from this side: none of the variant SGBDs for the four target modules contains an ADR|GROBNAME table at all. Of 1243 .prg files only 35 carry such a table, and they are vehicle-level SGBDs (security.prg, f01.prg, rr1_2020.prg, messemod.prg, e60/e65/e70/e81/e87/e89x/e90/r56/rr1, obd.prg, zgw_01.prg, x_k001.prg, x_ks01.prg) plus the engine SGBDs. rdcuds.prg, dsc_g20.prg, gszfbce.prg and komb_j29.prg are not among them."
+    ],
+    "consequence": "The address therefore has to come from the group file / assignment table, which is exactly what this map is built from. g_rdc.grp proves the mechanism: its ECUCOMMENT is 'table ZuordnungsTabelleUDS in T_GRTB.PRG', and its IDENTIFIKATION job comment spells out the dispatch - 'Steuergeraeteadresse ADR XX (Hex)', 'SGBD-Index 22 F150 INDEX XXXXXX (Hex)', 'UDS: $22 ReadDataByIdentifier', '$F150 Sub-Parameter SGBD-Index' - mapping that pair to SGBD / GRUPPE / STEUERGERAET.",
+    "d_grp_vs_g_grp": "The d_XXXX.grp files ARE keyed by diagnostic address in their filename and their ECUCOMMENT lists the variants reachable there (d_0012.grp -> 'DM338DS0,...,MS410DS0,...' i.e. the DS2-era engine ECUs; d_0070.grp -> 'RDC, DWS, RDC_53, RDC_KBUS'; d_0080.grp -> KOMBI family). But they are the PRE-UDS (DS2/K-bus) generation and their assignment differs from the modern one at several addresses, so they are useful only as a historical cross-check. The g_XXXX.grp files are the modern (UDS) equivalents: they do not encode the address in the filename, they delegate to ZuordnungsTabelleUDS in t_grtb.prg, which is where the modern addresses actually live."
+  },
+  "sgbd_index_f150": {
+    "what": "At any address that answers, UDS $22 F150 returns a 3-byte SGBD-Index. The pair (address, index) is the ADR_INDEX key of ZuordnungsTabelleUDS, so it names the exact SGBD. Read it FIRST and confirm it resolves to the SGBD you expect, because DataIdentifier numbering is variant-specific and a mismatch reads the wrong bytes silently with no error.",
+    "0x20_RDC": {
+      "0F13A0": "RDC_01 (F01)",
+      "0F1670": "RDC_03 (F03 security vehicle)",
+      "0F1760": "RDCUDS - 'Reifen Druck Control Low Cost BN2020' (F25). This is the one to expect if the collector is written against rdcuds.",
+      "0F2600": "SRR01_VR (G05) - NOT tyre pressure, front-right short range radar",
+      "0F2608": "SRR40_VR (I20) - NOT tyre pressure"
+    },
+    "0x18_EGS": {
+      "0F25D0": "GSZFBCE - 'Getriebesteuergeraet 8HP T 2018' (G05); most likely for an A90 with the ZF 8HP",
+      "0F21D0": "GSZFB1 - '8HPxx' (G11)",
+      "0F2D60": "GSZF04GA (G14, ZF Gen 04 SP18)",
+      "0F1270": "GS100A (F01)",
+      "0F14B0": "GSB231 (F07)",
+      "0F1870": "DKG_10",
+      "0F1C80": "GSAW01",
+      "other": "GKEB23TU 0F14B8, GKEHY23 0F1890, GKEG3HY 0F1F20, GSZFBHY1 0F21E0, GSGE01QT 0F2380, GSGE01QW 0F2388, GSAW02FH 0F23A0, GSAW02FP 0F23A8, GSGE02QZ 0F28F0, GSMA02QZ 0F28F8/0F2E98, GSGE02HY 0F2900, GSMA02PU 0F2908, GSMA02PL 0F290C, GSGE02PH 0F2E90, GSZF04GD 0F2D70, GSZF04GF 0F2D80"
+    },
+    "0x29_DSC": {
+      "0F2510": "DSC_G20 (G20) - the closest sibling platform to the A90",
+      "0F2500": "IB_G05 (G05, integrated brake system)",
+      "0F2100": "DSC_G11 (G11)",
+      "0F2850": "DSC_G30N (G30 EBC460 SP2018)",
+      "0F1060": "DSC_01 (F01)",
+      "0F1620/0F1860/0F18F0/0F1F30": "DSC_25 (F25 / F20 / F10 M5 / F80 M3)",
+      "0F1BD0": "DSC_10 (F10)",
+      "0F1970/0F1C50/0F1CE0": "DSC_I1 (I01 / F56 / I12)",
+      "0F29F0": "IB_I20",
+      "0F2CE0": "IB_G2X",
+      "0F2E70": "IB_G70"
+    },
+    "0x39_DSC_VIP": {
+      "0F2530": "VIP_G05 listed under G20 - 'Dynamische Stabilitaetskontrolle (Virtuelle Integrationsplattform)'",
+      "0F2520": "VIP_G05 (G05 integrated brake system VIP)",
+      "0F2860": "VIP_G30N (G30)",
+      "0F2A00": "VIP_I20",
+      "0F1120": "ICMV (F01, vertical dynamics management)"
+    },
+    "0x60_KOMBI": {
+      "0F27B0": "KOMB_J29 (J29 = Toyota Supra) - Instrumentenkombi (APIX)",
+      "0F2820": "KOMB_J29 (J29) - Instrumentenkombi (OABR)",
+      "0F2800": "KOMBSP18 (G20 Basis ServicePack 2018)",
+      "0F2710": "KOMBSP18 (G15 High Gen 4.1)",
+      "0F2270/0F2280/0F2360": "KOMB_G11 (G11 Bosch High / JCI Mid APIX / Basis)",
+      "0F24C0": "KOMB_G11 (G30 JCI Mid OABR)",
+      "0F2540": "KOMB_G11 (F90 Bosch M)",
+      "note": "If 0x60 returns 0F27B0 or 0F2820 the cluster SGBD is komb_j29.prg, which exists in the Ecu folder. If it returns 0F2800 it is kombsp18.prg. Those two SGBDs have different DID sets, so this read matters."
+    },
+    "0x12_DME_B58_family": {
+      "0F26B4": "DME8FF_R - 'Motorelektronik DME-86T0 B58TUE1 SP2018' (G05). The A90's B58 DME is this family; expect a value in the DME8FF_R block.",
+      "0F242A": "DME8FF_R - DME-860 B58TUE0 SP2015 (G11)",
+      "0F2428/0F2429": "DME8FF_R - DME-861 / DME-86R B58TUE0 SP2011 (F36)",
+      "0F2930": "DME8FF_R - DME-86T0H B58TUE1-Hybrid SP2018 (G11)",
+      "0F26E8": "DME8FF_R - DME-86T0 S58TUE0 SP2015 (F97) - the S58, i.e. the G8x M-car engine",
+      "0F2422": "DME8FF_R - DME-840R B48TUE0 SP2015 (G20)",
+      "0F26E0": "DME8FF_R - DME-84T0 B48TUE1 SP2015 (G30)",
+      "0F28E0": "DME9FF_R - DME9 B38T2/B48T2/B58T2 SP2021 (U06)"
+    },
+    "0x01_ACSM": {
+      "0F1020": "ACSM3 (F01)",
+      "0F16E0": "ACSM4 Bosch (F20)",
+      "0F16E5": "ACSM4 Conti (F25)",
+      "0F16EA": "ACSM4I (I01)",
+      "0F2040": "ACSM5 (G11, 35up)",
+      "0F28C0": "ACSM6 (I20)"
+    },
+    "0x06_TRSVC": {
+      "0F11E0": "TRSVC01 (F01)",
+      "0F1D00": "ICAM_F15 (F15)",
+      "0F2120": "ICAM2 (G11)",
+      "0F2128": "ICAM2 (G30)",
+      "0F2AD0": "UCAP_10 (I20)",
+      "0F2AE0": "RVC_30 (I20 rear view camera)"
+    },
+    "caveat": "These indices are read verbatim from ZuordnungsTabelleUDS. No J29 row exists at any address except 0x60, so for every other module the index your car returns may be one of the listed siblings or a value not in this ISTA build - in which case report the raw value rather than assuming the nearest match."
+  }
+}

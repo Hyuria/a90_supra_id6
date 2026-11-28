@@ -54,6 +54,11 @@ enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
    Truly passive: no request is made, so nothing can be refused. Returns reports seen. */
 int most_listen(unsigned wait_ms);
 
+/* Our own client and device address on the ring, as the DSI reported them at connect.
+   The device address is what MOST Notification's Set must be given as the destination for
+   pushes. 1 when known, 0 before the client is up. */
+int most_own_ids(uint32_t *client, uint16_t *device);
+
 /* The ring's (device, key) enumeration captured at connect; key = fblock<<8 | inst.
    Returns pairs written, which is 0 until the DSI server has sent it. */
 int most_registry(uint16_t *dev, uint16_t *key, int max);

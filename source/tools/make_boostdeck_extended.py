@@ -14,6 +14,28 @@ XML = ROOT / "manifests/BoostDeck.xml"
 SIGNALS = re.findall(r'^SIGNAL\(\w+, "([^"]+)"',
                      (ROOT / "src/common/boost_signals.def").read_text(), re.M)
 SLOTS = 9
+
+
+def _plugin_const(name):
+    """Read a constant from the plugin source rather than restating it here.
+
+    The caption models and the plugin have to agree on three numbers, and when they did not
+    the failure was invisible on the bench: this generator emitted model 370+i as a Richtext
+    model bound to a `label`, while BoostDeck::updateAssignments wrote a bmw::ImageID to it.
+    An ImageID into a Richtext model renders nothing, so every tile caption was blank with
+    no error anywhere. tests/test_captions.py catches it, but only because it reads these
+    same constants out of the C++ -- so take them from the same place it does.
+    """
+    src = (ROOT / "src/plugins/boost_deck.cpp").read_text()
+    m = re.search(r"const unsigned %s = (\d+);" % name, src)
+    if not m:
+        raise SystemExit("make_boostdeck_extended: %s not found in boost_deck.cpp" % name)
+    return int(m.group(1))
+
+
+CAPTION_FIRST = _plugin_const("kCaptionFirst")
+CAPTION_VERTICAL_FIRST = _plugin_const("kCaptionVerticalFirst")
+VERTICAL_SLOT = _plugin_const("kVerticalSlot")
 BACKGROUND = 56300
 BAR_EMPTY = 55000
 VERTICAL_EMPTY = 56100
@@ -142,17 +164,21 @@ def update_xml():
         choose(actions, 3500 + signal, 600 + signal, 4500 + signal, 500)
     for i in range(SLOTS):
         x, y = tile(i)
-        for model in (300 + i, 340 + i, 370 + i):
+        for model in (300 + i, 340 + i):
             richtext(models, model)
         image_model(models, 320 + i, BAR_EMPTY if i < 8 else VERTICAL_EMPTY)
         image_model(models, 330 + i, TRANSPARENT)
+        # caption: an image model defaulted to slot i showing signal i, and an `image`
+        # widget to match what updateAssignments writes.
+        image_model(models, 370 + i,
+                    (CAPTION_VERTICAL_FIRST if i == VERTICAL_SLOT else CAPTION_FIRST) + i)
         if i < 8:
-            placed(components, "label", 260+i, 370+i, x+15, y+16, 216, 40)
+            placed(components, "image", 260+i, 370+i, x+15, y+16, 216, 40)
             placed(components, "label", 310+i, 300+i, x+15, y+55, 216, 48)
             placed(components, "image", 280+i, 320+i, x+15, y+140, 210, 15)
             placed(components, "image", 290+i, 330+i, x+67, y+94, DIAL_SIZE, DIAL_SIZE)
         else:
-            placed(components, "label", 260+i, 370+i, x+10, y+10, 120, 46)
+            placed(components, "image", 260+i, 370+i, x+10, y+10, 120, 46)
             placed(components, "image", 280+i, 320+i, x+50, y+58, 40, 250)
             placed(components, "image", 290+i, 330+i, x+22, y+128, DIAL_SIZE, DIAL_SIZE)
             placed(components, "label", 310+i, 300+i, x+24, y+322, 112, 63)

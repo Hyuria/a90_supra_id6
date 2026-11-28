@@ -262,6 +262,52 @@ static int open_most(struct diag_link *l) {
     return 0;
 }
 
+/* Re-establish the tunnel after it has been taken down.
+ *
+ * Once l->lost is latched every request returns -1 without touching the car, and nothing
+ * used to clear it. That is how a 17-module "bus map" and a four-module one came out of the
+ * same car twenty minutes apart: the remainder of a sweep reported silence it never measured.
+ *
+ * CORRECTED 2026-11-28. This comment used to claim two things as measured mechanism that the
+ * code does not do, and they should not be repeated:
+ *   - "a request to a target that does not answer takes the whole tunnel down: most_request_wait
+ *     reports MOST_CLOSED". It does not. A plain non-answer is MOST_TIMEOUT, which becomes -3
+ *     and keeps the link. MOST_CLOSED requires closing, disconnected or thread_exited, i.e. a
+ *     DSI-level disconnect or an h_target_down -- gateway behaviour, not a consequence of
+ *     silence. That may well happen on the car, but nothing in this tree demonstrates it and
+ *     the fake only reaches it via fake_dme_drop_link_after().
+ *   - "a gauge loop needs only one refused read to go dark for the rest of its life". A refused
+ *     read is -3 and keeps the link (pinned by test_most_timeout_is_minus3_and_kept). A lost link
+ *     makes the gauge worker exit 1 and the plugin restarts it, so there is no dark-forever
+ *     process. The dongle symptom had a different cause entirely.
+ *
+ * Returns 1 when the tunnel is up again. Note l->most_usable: diag_link_up clears it for a
+ * ONESHOT link whose open_most fails, so after that no reopen will try MOST again, which makes
+ * SCAN_REOPEN_RUN and SCAN_REOPEN_MAX smaller than they look. Left as is for now -- changing it
+ * changes scan behaviour -- but it is why a long sweep stops recovering. */
+int diag_link_reopen(struct diag_link *l) {
+    int closed;
+    if (!l->on_most) { diag_link_drop(l); return diag_link_up(l); }
+    alarm(STOP_WATCHDOG_S);
+    closed = most_close();
+    /* Every path below runs whatever most_close returned. The old code returned early on a
+       close failure, before any of it: that left a 15 s STOP_WATCHDOG_S alarm armed with
+       SIGALRM at its default action, so a process that survived a failed reopen was killed by
+       it; it leaked gauge_most_lock, keeping the arbitration port bound for the rest of the
+       process; and it left on_most set with lost set, so every later reopen took this same
+       branch and failed the same way instead of falling through to diag_link_up. */
+    if (l->gauge_most_lock >= 0) { close(l->gauge_most_lock); l->gauge_most_lock = -1; }
+    if (diag_running) alarm(0);
+    l->on_most = 0;
+    if (closed != 0) { l->most_usable = 0; return 0; }   /* most_close sets g_stuck */
+    l->lost = 0;
+    l->most_retry_at = 0;
+    l->busy_streak = 0;
+    l->busy_quiet_until = 0;
+    if (open_most(l) == 1) { l->on_most = 1; return 1; }
+    return 0;
+}
+
 int diag_link_up(struct diag_link *l) {
     int oneshot = l->cfg.kind == DIAG_ONESHOT, session = l->cfg.session && !oneshot;
     uint64_t now = bd_mono_ms();
@@ -297,8 +343,9 @@ int diag_link_up(struct diag_link *l) {
     return 0;
 }
 
-/* Only DME 0x12 has been seen through the tunnel. Loop workers hold the lease for each request and step
- * aside when a waiter showed up; a one-shot worker already holds it for the run. */
+/* Any ECU may be addressed through the tunnel; 0x12 is simply the one the gauges use. Loop workers hold
+ * the lease for each request and step aside when a waiter showed up; a one-shot worker already holds it
+ * for the run. A target that does not answer costs the tunnel: see diag_link_reopen. */
 static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                              const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                              unsigned timeout_ms, unsigned *negative) {
@@ -306,7 +353,12 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     enum most_rc rc;
     int lock = -1;
     if (l->lost) return -1;
-    if (!diag_running || ecu != MOST_ECU_DME || n == 0 || n > 16) return -3;
+    /* The tunnel frame carries the target ECU as a parameter (most_tunnel_build, out[6]), so
+       it was never restricted to the DME by the protocol -- only by this guard, which was
+       written because 0x12 was the only target that had been seen through it. That is an
+       observation, and it prevented the test that would have checked it. Any ECU may be
+       addressed; whether one answers is for the car to say. */
+    if (!diag_running || n == 0 || n > 16) return -3;
     if (l->cfg.kind == DIAG_LOOP) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
         if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;
@@ -315,13 +367,31 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
         const int retries = bd_mono_ms() >= l->busy_quiet_until ? (int)MOST_BUSY_RETRIES : 0;
         int tries = 0;
         for (;;) {
-            rc = most_request_wait(MOST_ECU_DME, uds, n, reply, cap, &len,
+            rc = most_request_wait(ecu, uds, n, reply, cap, &len,
                                    timeout_ms > MOST_WAIT_MIN_MS ? timeout_ms : MOST_WAIT_MIN_MS);
             if (rc != MOST_BUSY || tries++ >= retries || !diag_running) break;
             pause_until(bd_mono_ms() + MOST_BUSY_PAUSE_MS);
         }
         if (rc == MOST_BUSY) {
-            if (++l->busy_streak >= (unsigned)MOST_BUSY_STREAK) {
+            /* Only a request that actually got its retry budget says anything about how busy
+               the bus is. A request made DURING the quiet window gets zero retries and fails
+               in about 40 ms without really trying, so counting it re-armed the window from
+               the very requests the window had suppressed -- three of them inside 120 ms,
+               renewing a 5 s window indefinitely. Under sustained contention the link could
+               then never leave the quiet state.
+               UNVERIFIED, and worth saying so: the car data that prompted this does not
+               actually demonstrate re-arming. Of 50 reads of one DID with the steering-wheel
+               hub fitted (it polls the DME continuously and cannot be unplugged), 3 answered,
+               all 3 inside the first 16 while retries were live -- 19% -- and reads 17 to 50
+               failed flat at ~40 ms, 0%. But those 34 reads spanned only ~1.3 s, which fits
+               inside a single 5 s window, so one un-extended window explains the tail just as
+               well. The guard below is defensible on its own terms -- a request that never
+               retried has learned nothing about the bus -- but it is not a fix for a measured
+               fault. The fault that IS measured is that the channel is usable at roughly one
+               in five and the quiet window zeroes it for 5 s at a time; whether it then
+               recovers needs a run long enough to span several windows. The fake cannot
+               settle it either: its refusals are keyed to request count, not elapsed time. */
+            if (retries > 0 && ++l->busy_streak >= (unsigned)MOST_BUSY_STREAK) {
                 l->busy_quiet_until = bd_mono_ms() + MOST_BUSY_QUIET_MS;
                 l->busy_streak = 0;
             }

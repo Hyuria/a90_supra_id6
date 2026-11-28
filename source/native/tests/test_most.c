@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include "most/dsi_abi.h"
 #include "most/most_link.h"
+#include "most/most_proto.h"
 #include "fake_dme.h"
 #include "fake_dsi.h"
 
@@ -554,6 +555,56 @@ static void echo_case(const uint8_t *rq, size_t rqn, const uint8_t *late, size_t
     alarm(0);
 }
 
+/* The reply frame's ECU byte (p[4], where most_tunnel_build puts the target) is REPORTED by
+   most_tunnel_parse, not enforced. That is a deliberate choice, not an oversight: a mismatch
+   is the only way one module's reply can be read as another's -- the routine id is identical
+   on every tunnelled request and the inner UDS echo cannot separate two modules whose request
+   bytes match -- but every reply frame captured from this car so far carries 0x12 and every
+   request captured was addressed to 0x12, so an echo of the target and a constant look exactly
+   the same in that evidence. Enforcing it on that would risk blanking the TRANS tile, which
+   reads 0x18. If a capture of a reply to a 0x18 request shows this byte tracking the target,
+   change most_tunnel_parse to reject and change the two mismatch cases below to expect -1. */
+static void test_tunnel_frame_ecu_is_reported_not_enforced(void)
+{
+    /* 71 01 | 0F0B | ecu | len:2 | inner -- the shape captured off the car. */
+    static const uint8_t dme[]  = { 0x71,0x01,0x0F,0x0B,0x12,0x00,0x04,0x62,0x42,0x05,0x31 };
+    static const uint8_t egs[]  = { 0x71,0x01,0x0F,0x0B,0x18,0x00,0x04,0x62,0x60,0x00,0x6D };
+    static const uint8_t wrong[]= { 0x71,0x01,0x0F,0x0B,0x29,0x00,0x04,0x62,0x60,0x00,0x6D };
+    static const uint8_t badrt[]= { 0x71,0x01,0x0F,0x0C,0x12,0x00,0x04,0x62,0x42,0x05,0x31 };
+    uint8_t inner[32], fecu = 0xAA;
+    size_t ilen = 0;
+
+    CHECK(most_tunnel_parse(dme, sizeof dme, 0x0F0B, &fecu, inner, sizeof inner, &ilen) == 0);
+    CHECK(fecu == 0x12 && ilen == 4 && inner[0] == 0x62 && inner[1] == 0x42);
+
+    fecu = 0xAA;
+    CHECK(most_tunnel_parse(egs, sizeof egs, 0x0F0B, &fecu, inner, sizeof inner, &ilen) == 0);
+    CHECK(fecu == 0x18 && ilen == 4 && inner[1] == 0x60 && inner[3] == 0x6D);
+
+    /* A frame naming a module we never asked: still parsed, ECU handed back so the caller
+       can see and log it. Flip to == -1 when the car settles the question. */
+    fecu = 0xAA;
+    CHECK(most_tunnel_parse(wrong, sizeof wrong, 0x0F0B, &fecu, inner, sizeof inner, &ilen) == 0);
+    CHECK(fecu == 0x29);
+
+    /* The routine id IS enforced, and ecu_out is cleared on rejection. */
+    fecu = 0xAA;
+    CHECK(most_tunnel_parse(badrt, sizeof badrt, 0x0F0B, &fecu, inner, sizeof inner, &ilen) == -1);
+    CHECK(fecu == 0 && ilen == 0);
+
+    /* A NULL ecu_out is allowed, for callers that do not care. */
+    CHECK(most_tunnel_parse(dme, sizeof dme, 0x0F0B, NULL, inner, sizeof inner, &ilen) == 0);
+    CHECK(ilen == 4);
+
+    /* Round-trip: what build writes at out[6] is what parse reports. */
+    {
+        static const uint8_t uds[] = { 0x22, 0x60, 0x00 };
+        uint8_t frame[32];
+        size_t flen = most_tunnel_build(frame, sizeof frame, 0x63, 0xF0, 0x0F0B, 0x18, uds, sizeof uds);
+        CHECK(flen == 12 && frame[6] == 0x18);
+    }
+}
+
 static void test_pid_and_subfunction_echo(void)
 {
     static const uint8_t kph[] = { 0x01, 0x0D }, rpm_reply[] = { 0x41, 0x0C, 0x1A, 0xF8 },
@@ -727,6 +778,7 @@ int main(void)
     test_raw_negative();
     test_most_request_unchanged();
     test_pid_and_subfunction_echo();
+    test_tunnel_frame_ecu_is_reported_not_enforced();
     test_registry_capture();
     test_retarget();
     printf("test-most: %d checks, %d failures\n", checks, failures);

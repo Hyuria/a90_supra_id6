@@ -1,0 +1,1806 @@
+{
+ "meta": {
+  "subject": "BoostDeck - custom iDrive 6 telemetry app on a 2020 Toyota GR Supra (A90)",
+  "compiled": "2026-11-25",
+  "purpose": "Durable state of a reverse-engineering project: what is proven, what was falsified, what is still open.",
+  "reading_rule": "Entities carry status. 'verified_on_car' outranks 'read_from_bmw_data' outranks 'inferred'. Anything in constraints.rejected was once believed and is now disproven - do not resurrect it.",
+  "revision": "rev2 - updated after the catalogue and CDS agents reported. Four items the first pass recorded as open are now resolved, three claims it carried are now rejected or corrected, and CDS turned out to be ~199 properties rather than 3, which changes the project's architecture."
+ },
+ "entities": {
+  "vehicle": {
+   "type": "vehicle",
+   "model": "Toyota GR Supra A90 (2020)",
+   "platform": "BMW G29-derived",
+   "engine": "B58 (TU1)",
+   "gearbox": "ZF 8HP",
+   "vin": "WZ1DB4C00LW031279",
+   "bmw_series_code": "J29",
+   "status": "verified_on_car",
+   "note": "J29 appears in exactly 2 of 615 rows of BMW's UDS assignment table, both the instrument cluster. Not an ISTA-supported vehicle."
+  },
+  "head_unit": {
+   "type": "component",
+   "name": "NBT Evo ID6",
+   "os": "QNX 6.5",
+   "soc": "OMAP5 (ARM)",
+   "nodes": [
+    "hu-jacinto (SSH/ENET)",
+    "hu-omap (HMI)"
+   ],
+   "bridge": "QNX Qnet",
+   "cross_node_exec": "on -f hu-omap <cmd>",
+   "diag_address": "0x63",
+   "sgbd": "nbtevo.prg",
+   "sgbd_index": "0x0F2230",
+   "ip": "169.254.199.99",
+   "status": "verified_on_car",
+   "gotchas": [
+    "/dev/shmem is per-node",
+    "/etc read-only so no SSH key auth",
+    "no tar, sort, uniq, strings, awk, tr, head, printf",
+    "has wc, sed, cut, grep, tail, find",
+    "grep cannot read binary files",
+    "monotonic clock is shared across processes (uptime)"
+   ]
+  },
+  "boostdeck": {
+   "type": "software",
+   "role": "the deliverable: bmw::PluginApp showing live telemetry",
+   "deploy_path": "/var/opt/hmi/data/ID5/Plugins/BoostDeck",
+   "artifacts": {
+    "libBoostDeck.so": 74649,
+    "BoostDeck.xml": 35025,
+    "BoostDeck_ALL_Images.zip": 305317,
+    "boostdeck-collector-qnx": "v9 build, 72532 bytes"
+   },
+   "signal_def": "source/native/src/common/boost_signals.def (~31 signals)",
+   "status": "deployed",
+   "known_bug": "FIXED, verified 2026-11-27. This described a real bug that has since been corrected and should not be acted on again. Current state: boost_signals.def routes the oil-temp tile (OIL_TEMP_DME) to DID 0x4402, the validated DME oil temperature, and 0x586F feeds the separate OIL pressure signal with a 0-8 bar range. gauge_core.c:44 decodes 0x586F as r/1000 bar, so a raw of ~2600 hPa reads 2.6 bar -- correct for idle and inside range. The 40-150 figure in the original note was the oil-TEMP slot's range, from when 0x586F was wired into that slot. 0x586F is still oil pressure, not temperature.",
+   "design_flaw": "keys scaling by signal NAME; must be keyed by (ECU, DID) - see constraints"
+  },
+  "collector": {
+   "type": "software",
+   "file": "source/native/src/workers/boost_deck_worker.c",
+   "modes": [
+    "--dump-ring",
+    "--strings",
+    "--ecu-scan",
+    "--did-scan ECU[,ECU]:LO-HI",
+    "--track",
+    "--version",
+    "--probe ECU:DID[:N]",
+    "--notify FB.INST:FKT[,...][:SECS]",
+    "--survey",
+    "--mfn",
+    "--listen",
+    "--scan"
+   ],
+   "controls": {
+    "SCAN_CTRL_ECU": "0x12",
+    "SCAN_CTRL_DID": "0xF190",
+    "SCAN_CTRL_TRIES": 8,
+    "SCAN_REOPEN_MAX": 512,
+    "SCAN_REOPEN_RUN": 3
+   },
+   "status": "v9 deployed; v10 (--notify) staged not deployed; --survey built not deployed"
+  },
+  "survey_mode": {
+   "type": "software",
+   "role": "one-pass validation of the whole map against the real car",
+   "items": 56,
+   "status": "built, compiles clean, NOT deployed. The three 0x41 probes were removed once the BDC was resolved to 0x40 from BMW's own table, so 59 items became 56.",
+   "design": [
+    "one link, one process - tunnel bring-up ~400ms and an absent address costs 2s + a reopen",
+    "service 0x22 assembled in code, never taken from the table",
+    "F150 asked first per ECU; an ECU that does not answer F150 has its remaining reads skipped",
+    "prints raw bytes AND response length for everything, decoded value only where BMW wrote a scaling"
+   ]
+  },
+  "most_tunnel": {
+   "type": "transport",
+   "name": "UDS over MOST",
+   "fblock": "0x06",
+   "instance": "0xF0",
+   "routine": "RoutineControl 0x0F0B",
+   "fktid": "0x050",
+   "target_ecu_byte": "most_tunnel_build() out[6]",
+   "status": "verified_on_car",
+   "note": "Fully parameterised - any ECU may be addressed. 06.F0 advertises functions 001, 050, 051; 051 never explored."
+  },
+  "most_ring": {
+   "type": "transport",
+   "name": "MOST ring (FBlock + instance addressing)",
+   "network_master": "FBlock 0x02, fkt 0xC01 = registry",
+   "function_list_fkt": "0x000 (12-bit packed)",
+   "optypes": {
+    "0": "Set",
+    "1": "Get",
+    "0xC": "Status",
+    "0xF": "Error"
+   },
+   "error_payloads": {
+    "03": "~65% of functions",
+    "0401": "on 06.F0 050/051",
+    "040c": "notification-only"
+   },
+   "registry_entries": 111,
+   "status": "verified_on_car"
+  },
+  "block_05_00": {
+   "type": "most_fblock",
+   "id": "05.00",
+   "role": "Vehicle data (proxied by CPxyVehicle)",
+   "functions_advertised": 113,
+   "all_probed": true,
+   "status": "exhaustively_probed",
+   "facts": [
+    "does NOT advertise fkt 001 or 002 - list starts at 003, hand-decoded from 00 32 00 20 12 1f -> 003,200,201,21F",
+    "six functions return 040c: 200, C00, C1E, C80, C85, CF7",
+    "no Get-able payload holds tyre pressure",
+    "C75 returns 'W031279' = VIN tail"
+   ]
+  },
+  "c09_tyre_temps": {
+   "type": "signal",
+   "source": "MOST ring 05.00 fkt C09, OpType Get",
+   "payload": "8 bytes = 4 x u16 big-endian",
+   "scaling": "raw - 40 = degrees F",
+   "order": "FL/FR/RL/RR",
+   "status": "verified_on_car (4 operating points, incl. against the car's own TPMS screen)",
+   "dongle_immune": true,
+   "observations": [
+    "005c 005c 005c 005c = 52F x4",
+    "0058 005c 005c 005c = 48/52/52/52F"
+   ],
+   "pending": "not yet wired into the collector"
+  },
+  "most_notification": {
+   "type": "protocol",
+   "fktid": "0x001",
+   "optype": "Set",
+   "params": "Control, DeviceID, FktIDList",
+   "control_setfunction": "0x01",
+   "source": "MOST spec via Microchip doc + odisLogger FBlock_Notification_Set signature",
+   "status": "format read from public documentation; never armed on the car",
+   "blocker": "05.00 does not advertise 001, though 000/001/002 are mandatory in the spec and some blocks omit them from the list",
+   "enabler": "most_own_ids() now exposes our own ring device_id, which the DSI reports at connect and h_most_client previously discarded"
+  },
+  "cds": {
+   "type": "transport",
+   "name": "Car Data Service",
+   "api": "bmw::PluginApp",
+   "methods": [
+    "cdsIsPropertyAvailable",
+    "cdsGetPropertyAsync",
+    "cdsSetPropertyAsync",
+    "cdsAddPropertyChangedEventHandler",
+    "invokeCDSUpdate (vtable slot 30)"
+   ],
+   "naming": "<domain>.<camelCase>; JSON wrapper = last segment. 38 of the entertainment names are THREE-level.",
+   "status": "MAJOR REVISION - approximately 199 properties are available on this car, not 3",
+   "log": "cds.txt, kCdsLogMaxLines=400, kCdsPollMs=2000; cdsAppend dedupes on the whole TIMESTAMPED line so the dedupe never fires and the cap is hit in under 7 minutes",
+   "evidence": "_install_work/cds-probe.txt, dated 2026-11-21, is an ON-CAR cdsIsPropertyAvailable sweep. 199 distinct names reported available, independently verified.",
+   "domains": {
+    "entertainment": 45,
+    "driving": 34,
+    "climate": 22,
+    "communication": 20,
+    "sensors": 19,
+    "controls": 17,
+    "navigation": 12,
+    "comfort": 10,
+    "engine": 8,
+    "vehicle": 8,
+    "hmi": 3,
+    "cds": 1
+   },
+   "confirmed_readable": [
+    "engine.temperature (returns {engine, oil} in C; oil reads 0 until warm)",
+    "cds.apiRegistry",
+    "sensors.tirePressureWarning (status only - and see the false-negative rule)"
+   ],
+   "availability_is_not_a_payload": "of the 199 available names, exactly ONE has ever actually been read. Availability proves a name is known to the car, not that it delivers data or in what shape.",
+   "engine_rpmspeed": {
+    "status": "AVAILABLE, ident 50; scaling unresolved",
+    "resolution": "one warm-idle sample decides it: ~750 raw means rpm as-is, ~3000 means divide by four, ~187 means multiply by four"
+   },
+   "dongle_immune_candidates": [
+    "driving.speedActual",
+    "driving.acceleration",
+    "driving.steeringWheel",
+    "driving.gear",
+    "driving.brakeContact",
+    "driving.DSCActive",
+    "driving.shiftIndicator",
+    "driving.acceleratorPedal",
+    "sensors.fuel",
+    "sensors.battery",
+    "sensors.temperatureExterior",
+    "engine.consumption",
+    "engine.RPMSpeed"
+   ],
+   "no_cds_path_exists_for": [
+    "boost",
+    "MAP",
+    "MAF",
+    "lambda",
+    "oil pressure",
+    "rail pressure",
+    "intake air temp",
+    "gearbox temp",
+    "ethanol",
+    "spark advance",
+    "fuel trims",
+    "catalyst temp",
+    "barometric pressure",
+    "tyre temperatures"
+   ],
+   "architectural_consequence": "the core TUNING gauges stay on UDS and therefore stay dongle-exposed. What CDS can cover is the chassis/driver-input/comfort layer - speed, acceleration, steering, gear, brake contact, pedal, fuel, battery, exterior temp - which is a graded fallback, not a replacement."
+  },
+  "hsfz": {
+   "type": "transport",
+   "name": "HSFZ over ENET",
+   "port": "TCP 6801",
+   "discovery": "UDP broadcast to 169.254.255.255:6811, tagged DIAGADR10",
+   "gateway_ip": "169.254.34.18",
+   "status": "rejected - does not work from the head unit; a forced-HSFZ scan got no answer even from the DME"
+  },
+  "tunnel_wedge": {
+   "type": "failure_mode",
+   "status": "diagnosed_and_mitigated",
+   "mechanism": [
+    "a request to an address that does not answer takes the tunnel down",
+    "the trigger request returns -3 after ~2s (MOST_WAIT_MIN_MS=2000 floors every request, so a caller's 200ms timeout is ignored)",
+    "the latch lands on the NEXT request: most_request_wait reports MOST_CLOSED, diag_link.c sets l->lost = 1",
+    "every later request then returns -1 untried, without touching the car",
+    "nothing ever cleared l->lost"
+   ],
+   "consequence": "every multi-target sweep performed before the fix is VOID after its first non-answer",
+   "fix": "diag_link_reopen()",
+   "likely_original_trigger": "0xDF, which is not an ECU - a broadcast drawing concurrent responses"
+  },
+  "diag_link_reopen": {
+   "type": "function",
+   "file": "source/native/src/common/diag_link.c",
+   "action": "most_close() then open_most(); clears l->lost, most_retry_at, busy_streak, busy_quiet_until",
+   "measured": "4/4 successful on the car, 405-422 ms each",
+   "status": "verified_on_car",
+   "limit": "does NOT recover the dongle-contention failure - that returns rc=-3 forever and three reopens changed nothing"
+  },
+  "timing_signatures": {
+   "type": "diagnostic_calibration",
+   "status": "verified_on_car",
+   "healthy_read": "67-82 ms",
+   "active_refusal": "~40 ms",
+   "no_reply_at_all": "2000+ ms",
+   "key_insight": "a refusal is FASTER than a success, which is why rc=-3 alone was uninformative for hours",
+   "busy_arithmetic": "680ms = 5 attempts x (~40ms + MOST_BUSY_PAUSE_MS 120); ~40ms = 1 attempt inside the MOST_BUSY_QUIET_MS window",
+   "constants": {
+    "MOST_BUSY_RETRIES": 4,
+    "MOST_BUSY_PAUSE_MS": 120,
+    "MOST_BUSY_STREAK": 3,
+    "MOST_BUSY_QUIET_MS": 5000,
+    "MOST_WAIT_MIN_MS": 2000
+   }
+  },
+  "first_read_artifact": {
+   "type": "failure_mode",
+   "status": "verified_on_car",
+   "fact": "the first tunnel read after link bring-up can return a valid 62 F1 90 response with a zero-filled payload",
+   "explains": "'ECU E0 present, VIN=00000000000000000' in the 17-ECU scan was never a module",
+   "rule": "discard the first read after bring-up"
+  },
+  "zestek_dongle": {
+   "type": "hardware",
+   "name": "Zestek OBD-II dongle (permanently plugged in by preference)",
+   "status": "unsolved_blocker",
+   "measurements": [
+    "dongle out: 20/20 successful reads of 12:F190 over 2.8s",
+    "dongle in: 33 consecutive failures, all rc=-3, across 3 tunnel reopens, zero successes",
+    "refusal rate for DME DIDs with the dongle in is at or near 100%, not the earlier-measured 94%"
+   ],
+   "symptom": "BoostDeck loses data 5-10s after insertion; oil and coolant never do",
+   "why_those_two_survive": "both come from CDS engine.temperature, which is request-free",
+   "not_the_cause_of": "the tunnel wedge - that reproduces with no dongle and the engine running"
+  },
+  "bimmerlink_control": {
+   "type": "planned_experiment",
+   "status": "proposed_by_user",
+   "purpose": "independent cross-check of 0x586F as oil pressure using a second tool that reads BMW-named values",
+   "method": "ours first with nothing plugged in, then BimmerLink at the same warm idle",
+   "constraint": "must be SEQUENTIAL - with any dongle plugged in our tunnel reads die, so simultaneous comparison is impossible",
+   "pass_criterion": "BimmerLink showing ~2.6 bar oil pressure at warm idle confirms both identity and the 1 hPa/bit scaling"
+  },
+  "sgbd_corpus": {
+   "type": "data_source",
+   "path": "C:\\EC-APPS\\ISTA\\Ecu",
+   "contents": "1243 .prg + 394 .grp EDIABAS SGBDs, 1.1 GB",
+   "status": "decoded",
+   "significance": "BMW's own per-ECU diagnostic vocabulary: job names, result names, DataIdentifiers, units, ranges, scaling. Replaced guessing DIDs from observed values.",
+   "sweep_status": "COMPLETE",
+   "files_attempted": 1243,
+   "files_decoded": 1241,
+   "with_did_table": "457 files, 63868 DID rows, 16573 distinct DIDs",
+   "with_directory_but_no_did_table": "778 files - the KWP generation. A REAL PROPERTY of those files, not a decode failure: their string counts and table directories read normally, they simply predate DID-based diagnostics."
+  },
+  "sgbd_decode_method": {
+   "type": "method",
+   "status": "verified, implemented in tools/decode_sgbd.py",
+   "xor_key": "0xF7",
+   "key_evidence": "scored all 255 candidates; 0xF7 = 1540 vs 48 for runner-up 0xD7 on rdcuds.prg (32x margin). Readable strings 2 -> 13667.",
+   "table_directory": "80-byte entries: char[64] NUL-padded name + LE u32 data_offset, u32 zero, u32 cols, u32 rows",
+   "table_body": "NUL-separated cells: one header row of `cols` names, then `rows` data rows; empty cell = '-'",
+   "conversion": "physical = raw * MUL / DIV + ADD",
+   "sg_funktionen_16col": [
+    "ARG",
+    "ID",
+    "RESULTNAME",
+    "INFO",
+    "EINHEIT",
+    "LABEL",
+    "L/H",
+    "DATENTYP",
+    "NAME",
+    "MUL",
+    "DIV",
+    "ADD",
+    "SG_ADR",
+    "SERVICE",
+    "ARG_TABELLE",
+    "RES_TABELLE"
+   ],
+   "res_table_10col": [
+    "RESULTNAME",
+    "EINHEIT",
+    "L/H",
+    "DATENTYP",
+    "MASKE",
+    "NAME",
+    "MUL",
+    "DIV",
+    "ADD",
+    "INFO"
+   ],
+   "verifications": [
+    "71 of 72 tables in rdcuds.prg have contiguous offsets with no gaps",
+    "gszfbce SG_FUNKTIONEN rows read back exactly 16 fields against a 16-column header",
+    "0x4205 states 0..5120 hPa and 65536 * 20/256 = 5120 exactly",
+    "0x580F raw 77 -> 9.75 C, the value the app displayed"
+   ],
+   "table_counts": {
+    "rdcuds": 122,
+    "dsc_g20": 192,
+    "gszfbce": 306,
+    "nbtevo": 439,
+    "dme8ff_l": 765
+   }
+  },
+  "sgbd_traps": {
+   "type": "method_caveat",
+   "status": "established, each one cost an agent time",
+   "items": [
+    "ROW SHAPE DIFFERS BY ECU FAMILY. DME8 puts DID and scaling in one nine-field row; RDC/gearbox/DSC put the DID in 16-column SG_FUNKTIONEN pointing at a separate 10-column RES_* table. A DME-shaped matcher finds nothing in the other families and reports a healthy file as empty.",
+    "In nbtevo and kombi the nine-field shape is the DTC FREEZE-FRAME descriptor set (FUMWELTTEXTE, IUMWELTTEXTE, DTCSNAPSHOTIDENTIFIER), first column UWNR - a snapshot field number, NOT a readable DID. 205 such rows in nbtevo.",
+    "A file contains SEVERAL tables with different row shapes. The first 0x4300 match in dme8ff_l is in a 3-field seat-switch table at offset 3,328,492; the measurement table is at 3,770,153. Taking the first match silently returns a row from the wrong table.",
+    "RES_* sub-tables give each field's name, type and scaling IN ORDER but NO BYTE OFFSETS. Every multi-value DID needs a live length check before field boundaries can be trusted. Three agents hit this independently.",
+    "Do NOT attach RES_* tables by position: eps_g11 has 20 RES_TABELLE references against 16 matching tables, so ordering mis-attributes ~1/5 of sub-signals. Resolve by name; the name embeds the DID (RES_0xDB99_D -> 0xDB99).",
+    "tools/decode_sgbd.py's 4-character minimum printable run HIDES short cells like '1.0', '0.0', '32.0', 'high'. Scalings must be parsed from raw decoded bytes, never from the string list.",
+    "A missing scaling means BMW did not write it down - never that the signal does not exist. 822 of 1477 dme8ff_l rows are fully scaled; 655 are named but unscaled."
+   ]
+  },
+  "t_grtb": {
+   "type": "data_source",
+   "file": "C:\\EC-APPS\\ISTA\\Ecu\\t_grtb.prg",
+   "role": "BMW's authoritative ECU address assignment table",
+   "status": "verified_by_parent",
+   "table": "ZUORDNUNGSTABELLEUDS at offset 38315, 6 columns, 615 rows",
+   "columns": [
+    "ADR_INDEX",
+    "SGBD",
+    "GRUPPE",
+    "BAUREIHE",
+    "STEUERGERAET",
+    "VERANTWORTUNG"
+   ],
+   "adr_index_format": "address byte + the $22 F150 SGBD index",
+   "structural_check": "178 distinct groups resolve to exactly one address each, zero exceptions",
+   "corroboration": "ADR|GROBNAME tables in 35 SGBDs, and independently PSdZ CSEQ/FSEQ XML with decimal physicalOffset across 428 base variants",
+   "all_seven_tables": {
+    "ZUORDNUNGSTABELLE": 617,
+    "ZUORDNUNGSTABELLEUDS": 615,
+    "others": [
+     9,
+     6,
+     8,
+     36,
+     59
+    ],
+    "total_rows": 1350,
+    "integrity": "declared and readable row counts agree exactly for all seven tables"
+   },
+   "row_count_resolution": "RESOLVED. 615 (UDS, verified twice) and 617 (pre-UDS) are two real tables. 672 reproduces no table and no sum of them, so it is an unexplained figure from one source rather than a third claim."
+  },
+  "f150_sgbd_index": {
+   "type": "protocol",
+   "did": "0xF150",
+   "service": "0x22",
+   "access": "read-only",
+   "returns": [
+    "ID_SG_ADR (Steuergeraeteadresse)",
+    "ID_SGBD_INDEX (Index zur Erkennung der SG-Variante)"
+   ],
+   "status": "documented verbatim on IDENT in every modern SGBD",
+   "rule": "READ FIRST, before trusting any DID. A diagnostic address does not identify a module: 0x20 is the tyre-pressure ECU here but a front-right radar elsewhere, and DID numbering is variant-specific, so a mismatch reads wrong data silently and plausibly."
+  },
+  "ecu_0x12_dme": {
+   "type": "ecu",
+   "diag_address": "0x12",
+   "name": "DME engine ECU",
+   "sgbd": "dme8ff_r.prg (+ dme8ff_l.prg slave twin)",
+   "sgbd_index": "0x0F26B4",
+   "status": "verified_on_car",
+   "group": "G_MOTOR",
+   "steuergeraet": "Motorelektronik DME-86T0 B58TUE1 SP2018",
+   "note": "Named for B58TU1, so NOT a proxy - the right family, confirmed. 0x13 = G_MOTOR2 slave bank.",
+   "did_blocks": {
+    "0x58xx/0x59xx": "portable across all 4 variants",
+    "0x42xx-0x4Bxx": "DME8-only",
+    "0x4Cxx-0xEFxx STAT_": "DME9-only"
+   },
+   "did_count": "1477 rows in dme8ff_l (822 scaled); 3308 unique DIDs across variants in dme.json"
+  },
+  "ecu_0x01_acsm": {
+   "type": "ecu",
+   "diag_address": "0x01",
+   "name": "ACSM airbag / crash safety",
+   "sgbd": "acsm6.prg (also acsm5)",
+   "sgbd_index": null,
+   "status": "verified_on_car",
+   "group": "G_AIRBAG",
+   "note": "Stores the VIN, which is why it answered 22 F1 90 correctly. ALREADY PROVEN REACHABLE through the tunnel - the IMU is not at a speculative address."
+  },
+  "ecu_0x20_rdc": {
+   "type": "ecu",
+   "diag_address": "0x20",
+   "name": "RDC tyre pressure",
+   "sgbd": "rdcuds.prg",
+   "sgbd_index": "0x0F1760",
+   "status": "read_from_bmw_data",
+   "group": "G_RDC",
+   "steuergeraet": "Reifen Druck Control Low Cost BN2020",
+   "author": "Huf_Electronics_Bretten_GmbH, rev 3.001",
+   "shared_address": "20 0F2600 SRR01_VR = front-right Short Range Radar. F150 MUST be checked.",
+   "siblings": "rdc_01 (0F13A0) and rdc_03 (0F1670) are UDS but use a different DID range 0xDCC1-0xDCD3; different suppliers, identical result names and identical bar/int/DIV 1000 scaling - three independent files agree"
+  },
+  "ecu_0x18_egs": {
+   "type": "ecu",
+   "diag_address": "0x18",
+   "name": "EGS gearbox",
+   "sgbd": "gszfbce.prg",
+   "sgbd_index": "0x0F25D0",
+   "status": "read_from_bmw_data",
+   "group": "G_EGS",
+   "steuergeraet": "Getriebesteuergeraet 8HP TUE 2018",
+   "revision": "20.001",
+   "author": "ZF-FRIEDRICHSHAFEN-AG EA-511 Blahnik",
+   "evidence": "richest vocabulary by far (366 SG_FUNKTIONEN / 306 tables / 4732 results vs 147/238/3527 for gszfb1); UWB_TAB_KRAFTSCHLUSS names 8HP hardware outright; newest revision"
+  },
+  "ecu_0x29_dsc": {
+   "type": "ecu",
+   "diag_address": "0x29",
+   "name": "DSC chassis / stability",
+   "sgbd": "dsc_g20.prg",
+   "sgbd_index": "0x0F2510",
+   "status": "read_from_bmw_data",
+   "group": "G_DSC",
+   "partner": "0x39 = G_VIP (VIP_G05, 0x0F2530) if fitted",
+   "gap": "dsc_g20 defines NO DID for yaw rate, lateral or longitudinal acceleration. Those exist only in dsc_g11 (0xDBD9/0xDBDA/0xDBDB) - a proxy of a proxy. In dsc_g20 the quantities appear only in fault text (ACLNY_MASSCNTR, AVL_STEA_FTAX), so they reach the DSC over CAN but are not exposed via 0x22."
+  },
+  "ecu_0x60_kombi": {
+   "type": "ecu",
+   "diag_address": "0x60",
+   "name": "Instrument cluster",
+   "sgbd": "komb_j29.prg",
+   "sgbd_index": "0x0F27B0 (APIX) / 0x0F2820 (OABR)",
+   "status": "read_from_bmw_data",
+   "group": "G_KOMBI",
+   "significance": "THE ONLY J29-specific SGBD in the entire corpus. KOMB_J29 is the only ECU of any kind assigned to series J29 in 615 rows. Built 2020-10-08, rev 3.001.",
+   "note": "HUD is cluster-hosted (HUD_AKTIVIERUNG 0xD090, HUD_BILDHOEHE 0xD08D) with no separate HUD ECU, consistent with this car. Sole G29 row is CVM_G29 at 0x24 (folding roof) - adjacent index 0x0F27A0, so J29 and G29 were indexed side by side.",
+   "decoys": "kombi3x-kombi8x are 1999-2007 E/R-platform clusters; all six x_komb* are BMW Motorrad. Zero SG_FUNKTIONEN rows - a real property of pre-UDS files, not a decode failure."
+  },
+  "ecu_0x63_nbtevo": {
+   "type": "ecu",
+   "diag_address": "0x63",
+   "name": "NBT Evo head unit (the box our code runs on)",
+   "sgbd": "nbtevo.prg",
+   "sgbd_index": "0x0F2230",
+   "status": "read_from_bmw_data",
+   "group": "G_MMI",
+   "descriptor": "ECU:Next Big Thing Evolution, rev 24.002, built 2019-12-18",
+   "size": "128 jobs, 439 tables, 197 SG_FUNKTIONEN rows"
+  },
+  "ecu_0xdf_broadcast": {
+   "type": "not_an_ecu",
+   "address": "0xDF",
+   "status": "FALSIFIED as an ECU",
+   "verified_fact": "0xDF appears in ZERO of the 615 rows of ZUORDNUNGSTABELLEUDS (parent-verified)",
+   "agent_reading": "an F_ADR/F_ADR_TEXT table in 7 SGBDs has one row: 0xDF | ALL | alle Steuergeraete (functional broadcast to all control units)",
+   "parent_caveat": "the 'alle Steuergeraete' string could NOT be reproduced in the 4 files the parent staged. Zero-rows is verified; the broadcast interpretation is the agent's reading.",
+   "consequence": "the VIN read at 0xDF came from whichever ECU answered first, and a broadcast drawing concurrent responses is the most likely original trigger of the tunnel wedge that cost hours",
+   "rule": "never use 0xDF for a deterministic read"
+  },
+  "ecu_others": {
+   "type": "ecu_address_map",
+   "status": "read_from_bmw_data",
+   "source": "t_grtb.prg + PSdZ",
+   "addresses": {
+    "0x01": "ACSM airbag (stores VIN) - and NOT 0x02, despite body_comfort.json saying so; see body_comfort_offbyone",
+    "0x02": "ACSM variant / 48V battery (shared)",
+    "0x06": "reversing / surround-view camera (TRSVC01, ICAM_F15, RVC_30)",
+    "0x10": "gateway (ZGW/BDC_GW/FEM_GW/BCP)",
+    "0x12": "DME",
+    "0x13": "DME2 slave bank",
+    "0x18": "EGS gearbox",
+    "0x20": "RDC tyre pressure OR SRR_VR radar",
+    "0x22": "SAS = Sonderausstattung-Steuergeraet (special equipment) - NOT a steering-angle sensor",
+    "0x24": "CVM_G29 folding roof (N/A - coupe)",
+    "0x29": "DSC",
+    "0x2C": "USS ultrasonic / PDC",
+    "0x30": "EPS steering",
+    "0x39": "VIP (DSC partner) / chc01 air suspension (N/A)",
+    "0x43,0x44": "FLM light modules",
+    "0x17,0x1A,0x1C,0x1E": "RLM light modules",
+    "0x56": "FZD roof function centre",
+    "0x5E": "GWS gear selector",
+    "0x60": "KOMBI cluster",
+    "0x61": "G_ECALL telematics on a car (G_MRTPM on a motorcycle)",
+    "0x63": "head unit",
+    "0x67": "ZBE controller",
+    "0x78": "IHKA climate",
+    "0x40": "BDC body domain controller - RESOLVED. Six rows at ADR_INDEX 40 in ZUORDNUNGSTABELLEUDS carrying all three variants (BDC/F15, BDC_G11/G11, BDC_G05/G05).",
+    "0x41": "TMS3_L, left headlamp driver module - exactly one row. NOT the BDC."
+   },
+   "occupancy": "only 145 of 256 addresses are occupied at all, so the blind 0x00-0xFF sweep that wedged the link repeatedly was never necessary",
+   "false_friend": "X_TPM / X_TPM2 / X_TPM4G at 0x61 are the motorcycle Telematik Plattform Modul, nothing to do with tyre pressure"
+  },
+  "sig_dme": {
+   "type": "signal_map",
+   "ecu": "0x12",
+   "status": "read_from_bmw_data; 3 entries verified against car",
+   "verified_against_car": {
+    "0x4300": {
+     "name": "Motor-Temperatur",
+     "unit": "C",
+     "mul": 0.1,
+     "div": 1.0,
+     "add": -273.14,
+     "ctype": "signed int",
+     "check": "raw 3595 -> 86.36; measured 86.35"
+    },
+    "0x580F": {
+     "name": "Ansaugluft-Temperatur",
+     "unit": "C",
+     "mul": 0.75,
+     "div": 1.0,
+     "add": -48.0,
+     "ctype": "unsigned char",
+     "check": "raw 77 -> 9.75 EXACT"
+    },
+    "0x4402": {
+     "name": "Oeltemperatur nach Filter",
+     "unit": "C",
+     "mul": 0.75,
+     "div": 1.0,
+     "add": -48.0,
+     "check": "raw 189 -> 93.75 EXACT"
+    }
+   },
+   "corroboration": "9.75, 24.75 and 93.75 are all exact multiples of 0.75, which wrong assignments would not generally produce",
+   "corrected_labels": {
+    "0x586F": "Oeldruck - oil PRESSURE in hPa, not oil temperature. Named identically in 4 SGBDs (dme8ff_l, dme8ff_r, dme_bx8, s55). Observed 2.63 = 2630 hPa = 2.63 bar. DME8 leaves MUL/DIV BLANK; the 1 hPa/bit figure comes only from s55.prg.",
+    "0x4205": "Druck vor Drosselklappe - PRE-THROTTLE (charge pipe), not manifold absolute. mul 20/div 256; its own comment states 0..5120 hPa and 65536*20/256 = 5120 exactly. True MAP is 0x57CA / 0x5738."
+   },
+   "confirmed_as_labelled": {
+    "0x5889": "Lambda-Istwert x1/4096",
+    "0x4650": "Getriebetemperatur C x0.75 -48, SERVICE 22;2C",
+    "0x56D7": "ungefilterter Raildruck Istwert (abs) MPa x0.002",
+    "0x4201": "Umgebungsdruck hPa x0.0390625"
+   },
+   "newly_found": {
+    "0x550D": "Prozent Alkohol im Kraftstoff, %, x0.39215686 - ETHANOL (prefer over 0x5938/0x5939 which are dimensionless 1/32768; 0x5776 is octane adaptation, not ethanol)",
+    "0x59FA": "Istzuendwinkel degKW x0.75 (also 0x5624); per-cylinder 0x4A49-0x4A4F at x0.1; knock levels 0x5883-0x5895",
+    "0x5816": "Lambda-Sollwert, same 1/4096 grid as 0x5889",
+    "0x5890": "Temperatur Motorkuehlerausgang - radiator outlet, gives a radiator dT against 0x4300",
+    "0x5516": "maximal aufgetretene Motortemperatur - stored session max",
+    "0x59D4": "Ansauglufttemperatur vor Drosselklappe, 0.0234 C/bit - 32x finer than 0x580F",
+    "0x4AB0": "Ladedruck-Sollwert; 0x4536/0x4537 Regeldifferenz Ladedruck (actual-vs-target error); 0x5927 Ist Position Elektrische Wastegate %",
+    "0x4ABC": "Luftmassenfluss gefiltert kg/h x0.1 (also 0x5511; 0x5628 bank 2)",
+    "0x4600": "Drosselklappenwinkel % x0.0078125 (also 0x5826 from Poti 1); 0x4601 Sollwert x100/65536",
+    "0x480B": "normierter Fahrpedalwinkel % x0.01220703 (also 0x5814; 0x5545 bus-provided at x0.025)",
+    "0x4521": "Kraftstoffmassenstrom kg/h x0.1 - MASS not volume",
+    "0x480C": "Soll-Fuellung % x0.75/32; 0x57E2 relative Luftfuellung % x0.75",
+    "0x58F3, 0x54A6": "low-side fuel pressure kPa",
+    "0x582F, 0x5896": "MODELLED post-cat EGT"
+   },
+   "suspect_rows": [
+    "0x4425 Oeltemperatur im Sumpf has offset 0.0 where every other x0.1 temperature row has -273.14",
+    "0x554A's unit field says C on an ignition-angle row - looks like a BMW data-entry error"
+   ],
+   "portable_twins": {
+    "0x5801": "twin of 0x4201",
+    "0x5822": "portable fallback for oil temp"
+   }
+  },
+  "sig_rdc": {
+   "type": "signal_map",
+   "ecu": "0x20",
+   "status": "read_from_bmw_data, untested on car",
+   "live_blocks": "0xDCD5-0xDCD8 = STATUS_MESSDATENBLOCK_GEN3_1..4 via STATUS_LESEN (UDS 0x22). Byte-identical layouts, ONE WHEEL EACH.",
+   "fields_per_block": {
+    "STAT_LETZTER_REIFENDRUCKWERT_WERT": "bar = int16 / 1000 (EINHEIT bar, DATENTYP int, MUL 1.0, DIV 1000.0, ADD 0.0)",
+    "STAT_SOLLDRUCK_WERT": "TARGET pressure, same block, same scaling - no separate DID needed",
+    "STAT_LETZTER_REIFENTEMPERATURWERT_WERT": "C, signed char, unscaled",
+    "STAT_RAD_POSITION_NR": "the corner this block refers to",
+    "STAT_FOLGEAUSFALL": "intervals since last telegram (staleness)"
+   },
+   "invalid_sentinel": "raw -9999 (0xD8F1) -> -9.999 bar; the sentinel arithmetic independently confirms DIV=1000",
+   "fallback": "0xDCD9 STATUS_RE_LESEN_DRUCKCODIERUNG - all 8 sensor slots in one read, L/H stated as high, but carries NO wheel position",
+   "corner_codes": "0 = vorne links, 1 = vorne rechts, 2 = hinten links, 3 = hinten rechts; >=4 means no valid corner (two position tables disagree above 3)",
+   "byte_order": "L/H column is BLANK for 0xDCD5-0xDCD8, so big-endian is an INFERENCE - byte-swap first if a value looks absurd",
+   "ground_truth_prediction": "screen read 34/36/36/35 psi = 2.344/2.482/2.482/2.413 bar -> raw 2344/2482/2482/2413 = 0x0928/0x09B2/0x09B2/0x096D big-endian. Disconfirming: 0x2809 means little-endian; raw ~937 means 2.5 kPa units.",
+   "decoys": [
+    "0x4000 coding thresholds are kPa, unsigned char, MUL 2.5, L/H LOW, invalid 255 - different width, unit AND byte order; cross-applying would look plausible and be wrong",
+    "STAT_BEFUELLDRUCK_* (0xDCDE, 0xDD53) is a historical FILL pressure from event memory, not live"
+   ]
+  },
+  "sig_rdc_corner_trap": {
+   "type": "critical_caveat",
+   "status": "read_from_bmw_data",
+   "fact": "RE0..RE7 are SENSOR SLOTS, not corners, and the block-to-corner assignment is decided by the ECU and varies",
+   "verbatim_de": "Die Zuordnung der Bloecke zu den Radpositionen variiert und wird vom SG zugewiesen.",
+   "rule": "the display must key each wheel off STAT_RAD_POSITION_NR returned INSIDE that block - never off the block number or the RE index",
+   "why_it_matters": "had the pressures been found by pattern-matching payloads the way C09 was, the order would have been hardcoded and would silently swap corners on another car or after a sensor swap"
+  },
+  "sig_acsm_imu": {
+   "type": "signal_map",
+   "ecu": "0x01",
+   "did": "0x4101",
+   "arg": "_IMU_WERTE",
+   "info_de": "Werte von den IMU Sensoren",
+   "service": "0x22 (read-only)",
+   "res_table": "RES_0X4101_D (10 cols, 12 rows)",
+   "status": "PARENT-VERIFIED from the file; untested on car",
+   "significance": "a complete 6-axis inertial platform in ONE read, at an address already proven to answer. Fills exactly the gap dsc_g20 leaves. The single most valuable find for a time-attack car.",
+   "fields": {
+    "STAT_X_ACC_SCAL_WERT": {
+     "desc": "acceleration longitudinal",
+     "unit": "m/s2",
+     "mul": 0.02,
+     "div": 1.0,
+     "add": -41.0,
+     "ctype": "unsigned long"
+    },
+    "STAT_Y_ACC_SCAL_WERT": {
+     "desc": "acceleration lateral",
+     "unit": "m/s2",
+     "mul": 0.02,
+     "div": 1.0,
+     "add": -41.0
+    },
+    "STAT_Z_ACC_SCAL_WERT": {
+     "desc": "acceleration vertical",
+     "unit": "m/s2",
+     "mul": 0.02,
+     "div": 1.0,
+     "add": -20.92
+    },
+    "STAT_X_RATE_SCAL_WERT": {
+     "desc": "roll angular velocity",
+     "unit": "deg/s",
+     "mul": 0.01,
+     "div": 1.0,
+     "add": -328.0
+    },
+    "STAT_Y_RATE_SCAL_WERT": {
+     "desc": "pitch angular velocity",
+     "unit": "deg/s",
+     "mul": 0.05,
+     "div": 1.0,
+     "add": -102.5
+    },
+    "STAT_Z_RATE_SCAL_WERT": {
+     "desc": "yaw angular velocity",
+     "unit": "deg/s",
+     "mul": 0.005,
+     "div": 1.0,
+     "add": -163.84
+    }
+   },
+   "qualifiers": "each value has a _QUAL companion; 6 = signal invalid, 15 = Invalid"
+  },
+  "sig_nbtevo_speed": {
+   "type": "signal_map",
+   "ecu": "0x63",
+   "did": "0xD030",
+   "job": "STATUS_SPEED",
+   "status": "read_from_bmw_data",
+   "dongle_immune_by_construction": true,
+   "significance": "four-corner wheel speed, a combined speed, GPS SPEED and a speed-difference percentage, all 1 km/h per bit - from the head unit our code already runs on, with NO vehicle-bus request at all",
+   "fields": [
+    "STAT_WHEEL1..4_SENSOR_SPEED_WERT",
+    "STAT_COMBINED_SENSOR_SPEED_WERT",
+    "STAT_GPS_SPEED_WERT",
+    "STAT_SPEED_DIFFERENCE_PERCENT_WERT"
+   ],
+   "siblings": {
+    "0xD031": "STATUS_DIRECTION forward/reverse/neutral only, NOT gear number, 0xFF undefined",
+    "0xD026": "six module temperatures",
+    "0x400A": "CID ambient lux + backlight temp (sentinels 0xFFFF / 0x80)",
+    "0xD5CD/0xD5CE": "CID brightness set/actual",
+    "0xD5CF": "dimmer wheel + cluster brightness",
+    "0xD092": "uptime",
+    "0xD01E": "service-history km stamps (0xFFFFFFFF = invalid)",
+    "other": "GPS position/time/DOP/16-satellite detail, supply voltage mV, CPU load, HDD/RAM free"
+   },
+   "best_primitive": "STATUS_BLOCK_LESEN, UDS 0x2C, 0xF300-0xF3FF - packs several DIDs into one dynamic block, so fewer transactions and fewer chances to lose an arbitration fight with the dongle"
+  },
+  "sig_cluster": {
+   "type": "signal_map",
+   "ecu": "0x60",
+   "status": "read_from_bmw_data",
+   "service": "0x22",
+   "signals": {
+    "0xD107": {
+     "arg": "TACHO_WERT",
+     "result": "STAT_GESCHWINDIGKEIT_WERT",
+     "convert": "raw/10 km/h",
+     "info_de": "Effektiver Geschwindigkeitswert Veff ohne Kombitoleranz",
+     "note": "TRUE road speed, not the dash reading"
+    },
+    "0xD11F": {
+     "arg": "TANKINHALT",
+     "result": "STAT_SUMMENWERT_WERT (undamped) / STAT_GEDAEMPFT_ANZ_WERT (dash)",
+     "convert": "raw/128 litres",
+     "validity": "STAT_TANKPHASE == 0x01"
+    },
+    "0xD112": {
+     "arg": "A_TEMP_WERT",
+     "result": "STAT_A_TEMP_ANZEIGE_WERT",
+     "convert": "raw/2 - 40 C",
+     "warning": "the -40 offset is the one priority signal where dropping ADD gives a plausible wrong answer"
+    },
+    "0xD122": {
+     "arg": "GWSZ_ANZEIGE_WERT",
+     "convert": "raw km",
+     "note": "odometer - read only, never write"
+    },
+    "0xD106": {
+     "convert": "1 rpm/bit"
+    },
+    "0x3006": {
+     "convert": "raw/2 litres - tank capacity"
+    },
+    "0xD126": {
+     "convert": "raw/100 l/100km instant consumption + raw/10 km range"
+    },
+    "0x4010": {
+     "convert": "raw/10 km trip",
+     "danger": "SERVICE 2E;22 - the write side RESETS the trip meter"
+    },
+    "0xD113": {
+     "note": "clock/date, 7 fields + format table"
+    },
+    "0x170C": {
+     "name": "Batteriespannung",
+     "unit": "mV",
+     "convert": "1.0/1.0/0.0",
+     "corroboration": "appears in BOTH the freeze-frame table and SG_FUNKTIONEN - two tables in one file agreeing on one DID"
+    }
+   },
+   "outside_temp_warning": "scaling is NOT uniform across ECUs: mostly 0.5 C/bit -40, but hkfm_g11 0xD241 is raw/256"
+  },
+  "sig_driveline": {
+   "type": "signal_map",
+   "status": "read_from_bmw_data",
+   "gearbox_0x18": {
+    "0x6000": "GETRIEBEOELTEMPERATUR -> STAT_GETRIEBEOELTEMPERATUR_WERT, C, unsigned char, raw*1.0 - 40.0. No sentinel written.",
+    "0xD9D0": "Sensorwerte vom Getriebe - BETTER request: STAT_OEL_TEMP_WERT (-40), STAT_EGS_TEMP_WERT (-40) AND both shaft speeds in one read",
+    "0xDA2E": "Istgang (TAB_ISTGANG) - note gear 8 = 0x10, sentinel 0xFF",
+    "0x602E": "packs actual + target gear in two nibbles - what a shift light wants",
+    "0xDA22": "WANDLERKUPPLUNG - open / slip-controlled / locked / transitions, sentinel 0xFFFF",
+    "0xDA1D / 0xDA1C": "the gearbox ALSO serves all four wheel speeds and road speed, so polling one ECU may be cheaper than two",
+    "0x6210": "STAT_TEMPERATUR_BIT3_7 - BITFIELD, blank MUL/DIV BY DESIGN (mask 0xF8 + TAB_UWB_6210_TEMPERATUR), not a parse artifact"
+   },
+   "dsc_0x29": {
+    "0xDBE4": "GESCHWINDIGKEIT_RAD - four wheel speeds + STAT_GESCHWINDIGKEIT_FZG_WERT road speed, km/h signed int raw/100, PLUS per-wheel direction (TAB_DREHRICHTUNG, sentinel 0x03) and per-sensor signal quality in % (<10% = no signal). Identical in SIX DSC SGBDs - the most generation-stable read found.",
+    "0xDBE5": "brake pressure, six slots, signed int bar raw/10. The SGBD's own text says corner slots are unused on some platforms and reassigned on others - treat as SLOTS not corners; circuit 1 / circuit 2 (front/rear axle) are the dependable pair. 0xE2FE is the uncompensated raw equivalent.",
+    "0xDBF5": "brake pedal travel, mm raw/100 - a usable brake trace if the pressure slots are unpopulated",
+    "0xDBD9/0xDBDA/0xDBDB": "yaw / lateral / longitudinal - DATENTYP motorola float, so the payload is ALREADY an IEEE big-endian float and no integer scaling applies. Qualifier TAB_SBS_GUELTIGKEIT_UINT, treat 3/4/6 as sentinels. dsc_g11 ONLY.",
+    "0xDC2A / 0xDC33": "pitch rate / roll rate (dsc_g11 only)"
+   },
+   "eps_0x30": {
+    "0xDB57": "Ritzelwinkel (pinion angle) deg signed long raw/100 + angular velocity deg/s. Valid ONLY when STAT_SENSOR_ZUSTAND_NR == 0x03.",
+    "0xDB9A": "total multi-turn pinion angle raw/32",
+    "0xDB99": "Lenkmoment Nm raw/128",
+    "0xDB6E": "rack travel mm raw/10 + rack speed m/s raw/10000",
+    "eps_g05 0x6000": "one read gives total pinion angle, pinion angle, steering-wheel torque, assist-motor torque, rack travel AND estimated steering rack force in N",
+    "0xDB5A": "DANGER - writable calibration offset (service 0x2E), NOT a live angle"
+   },
+   "gearbox_decoys": [
+    "gs8600-gs8604 are Getriebesteuerung GS8.60.x for E38/E39/E46/E85 - 1990s/2000s 5-speeds with ZERO DataIdentifiers (pre-UDS)",
+    "gszfbhy1 = 8P75H Gen3 Hybrid",
+    "gsd_f90 = Geregeltes Sperrdifferential (M5 diff, not a gearbox)",
+    "gsaw* = Aisin-Warner",
+    "gsge01qw / gsma02qz = dual-clutch"
+   ]
+  },
+  "sig_body": {
+   "type": "signal_map",
+   "status": "read_from_bmw_data",
+   "coverage": "45 ECUs, 25897 read signals",
+   "highlights": {
+    "bdc 0x482F": "intelligent battery sensor - voltage raw*0.001 V, SIGNED current raw*0.05 A (= alternator balance), battery temp, STAT_VALOK_IBS2015_WERT validity flag",
+    "bdc 0xDAB3": "terminal rails 30B_1..3, 15_N1/N2, 15, 50 - V and A, raw/1000",
+    "bdc 0xE371": "30L1..4 in mV",
+    "bdc 0xE2E6": "Kuehlmitteltemperatur from sensor S3 AHEAD of the radiator - relevant to the cooling work",
+    "bdc 0xE4B0": "rain raw/2 %, ambient light raw*100 Lux, forward light raw*6.7 mW/m2, solar raw*4.0158 W/m2, humidity raw/2 %, fogging temp raw/2 -40",
+    "bdc 0xD601": "ride height front/rear + RAW SENSOR VOLTAGES raw/1000 V, which allow a custom calibration. CAVEAT reported as-is: the output rows read MUL 1000.0 / DIV 1.0 against a mm unit, which only makes sense if the underlying value is metres.",
+    "ihka 0xD8D7": "STAT_TEMP_INNENRAUM_UNGEDAEMPFT_WERT cabin temp",
+    "ihka 0xD8D9": "strong single read - outside temp raw/2 -40, humidity, windscreen temp, refrigerant pressure AND engine coolant temp",
+    "uss 0xD644-0xD64F": "twelve PDC channels in cm; 253 = kein Objekt im Messbereich, 254 = kein Sensor verbaut, 255 = ungueltig"
+   },
+   "unscaled": "battery SOC and capacity (0x4054 / 0x4055) carry % and Ah units but NO MUL/DIV/ADD",
+   "brake_thin": "body-side brake data is binary only - brake-light switch 0xD57E, CAN brake-pedal value 0xDABD, handbrake contact 0xD130. No pressure, no travel. 0xD9B8 is a generic 0-40 bar whose German text does not say what it is plumbed to, so it was NOT labelled a brake sensor.",
+   "not_applicable": {
+    "chc01 0x39": "air suspension - A90 has coil-overs",
+    "emars_v1 0x25": "active roll stabilisation",
+    "batt48 0x02": "48V battery - best-documented energy block in the corpus and useless here, A90 is not a mild hybrid",
+    "cvm_g29 0x24": "folding roof - coupe",
+    "G_SME/G_EME/G_TEE/G_KLE/G_CCU": "HV/electric, assigned only to I01/I12/G08/U06/J01",
+    "fas_g11/bfs_g11": "seats - G11 luxury module with pneumatics/massage, weak proxy"
+   },
+   "address_warning": "body_comfort.json's ecu_address column is UNRELIABLE - 11 of 45 entries read +1. See body_comfort_offbyone. DIDs and scalings are unaffected."
+  },
+  "hmi_binary": {
+   "type": "data_source",
+   "file": "/opt/hmi/ID5/bin/HmiMain3D",
+   "bytes": 58028348,
+   "strings": 112218,
+   "status": "analysed via --strings on the car",
+   "note": "the TPM device plugins are statically linked into it - /opt/hmi/ID5/lib has 33 entries and no tpm/tyre match",
+   "tpm_chain": [
+    "IDevCarTpmStatus",
+    "IDevCarTpmMeasurements",
+    "IDevCarTpmSettingsEx",
+    "IDevCarTpmStatusListener",
+    "IDevCarTpmMeasurementsListener",
+    "THmiDevicePluginI16IDevCarTpmStatus20CDevCarTpmStatusImplE",
+    "hmiplugin::THmiPluginProxy"
+   ],
+   "decisive_string": "[CDevCarTpmStatusImpl::setNotifications] Cannot set notifications because one or more MOST function not initialized %i, %i, %i  --> THREE MOST functions, pushed not polled",
+   "other_strings": [
+    "[CDevCarTpmStatusImpl::init] Unable to obtain valid instance of CPxyVehicle",
+    "[CDevCarTpmMeasurementsImpl::init] Unable to obtain valid pointers to CPxyVehicle and/or IDevCarTpmStatus"
+   ],
+   "proxy_families": {
+    "CPxyVehicle": [
+     "CTyrePressure",
+     "CTargetTyrePressure",
+     "COilTemperature",
+     "CEngineTemperature",
+     "CAngularVelocity",
+     "CAngleAcceleratorPedal2",
+     "CValueSpeedIndicator",
+     "CValueSpeedIndicator2",
+     "CPercentageLongitudinalGradientRoadway",
+     "CInjectionVolume",
+     "CVehicleMass",
+     "CVehicleDynamic",
+     "CVehicleDynamicEngine",
+     "CChassisControl2",
+     "CTractionRequirementRecognition",
+     "CDrivingCondition",
+     "CMSystems",
+     "CM_DriveTwo",
+     "CFESDriveStrategy",
+     "COilDipstick",
+     "CCurrentUnitsConfig",
+     "CCurrentUnitsStatus",
+     "CClampStatus",
+     "CPowerSupplyState",
+     "CParkingBrake2",
+     "CLightStatus",
+     "CBeltContacts2",
+     "CSnowChainStatus"
+    ],
+    "CPxyKombiInterface": [
+     "CBordcomputerTravelData",
+     "CBordcomputerAverage",
+     "CBordcomputerArrival",
+     "CBordcomputerTravelStart",
+     "CBordcomputerStatus2",
+     "CBordcomputerElectricData",
+     "COperationBordcomputer"
+    ],
+    "other_IDevCar": [
+     "IDevCarOnBoardComputer",
+     "IDevCarUnits",
+     "IDevCarTemperature",
+     "IDevCarFES",
+     "IDevCarInstrumentsOfSport",
+     "CDevCarLanguages"
+    ]
+   },
+   "grep_counts": {
+    "rdc": 117,
+    "reifen": 0,
+    "druck": 2,
+    "pressure": 122,
+    "tpms": 49,
+    "tyre": 126,
+    "tire": 11,
+    "wheel": 19,
+    "kpa": 58,
+    "psi": 107,
+    "cds": 986,
+    "commonapi": 1837,
+    "cardataservice": 0
+   },
+   "red_herring": "StatusPressureValueBodyTraining{RearLeft,RearRight} is BMW::BODY::ComfortFunction seat lumbar, not tyres"
+  },
+  "nbtcarhu_binary": {
+   "type": "data_source",
+   "file": "_install_work/NBTCarHU",
+   "bytes": 3829680,
+   "format": "ARM EABI5 QNX ELF, stripped but dynsym intact (1722 mangled names)",
+   "status": "analysed in container",
+   "role": "the Harman base process that OWNS the MOST client - likely the counterpart our most_link.c connects to",
+   "symbols": [
+    "CHBMOSTClient",
+    "CDSYSMOSTServer",
+    "DSYSMOSTTypes",
+    "CHBComponentInfo::getMappedMOSTDevice",
+    "DSYSMOSTTypes::FBlockKeyStringType(unsigned short, const CHBString&)",
+    "DSIReadFBlockKeyStringVector / DSIWriteFBlockKeyStringVector",
+    "CHBDeviceBase::changeFBlockKey(unsigned char)",
+    "sUnionRequestMOSTClientExt",
+    "sUnionRequestRegisterDevices",
+    "sUnionRequestChangeInstID",
+    "eTransmissionType",
+    "eTransmissionTXControl",
+    "RegistryEntry",
+    "CleanUpRequest",
+    "DSYSMOSTServer::SERVICE_NAME"
+   ],
+   "unexploited": "FBlockKeyStringType carries (FBlockKey, NAME) pairs - the DSI may be able to hand out NAMED FBlocks, which would replace guessing that 05.00 is 'the Vehicle block'",
+   "cds_correction": "CORRECTED: the CDSYS* symbols are C + DSYS, Harman's diagnostic-system prefix, and have NOTHING to do with Car Data Service. The binary contains none of the three known CDS names. Its MOST findings stand; any CDS negative drawn from it is VOID."
+  },
+  "watchdog": {
+   "type": "hazard",
+   "name": "WatchdogHandler_omap.DSYSNBTPathologyVictim",
+   "status": "experienced",
+   "incident": "a synchronous 266-property CDS walk killed the plugin AND the recovery EMPTIED EVERY PLUGIN DIRECTORY",
+   "safe_pattern": "at most 4-8 CDS availability calls per 1-second tick",
+   "recovery_assets": "id5-plugins-restore.tar (Nov 21 stock) + current libBoostDeck.so / BoostDeck.xml / images zip / collector in _install_work - all size-matched against the deployed files, so a wipe costs a redeploy and nothing more"
+  },
+  "tooling": {
+   "type": "software",
+   "items": {
+    "tools/decode_sgbd.py": "XOR 0xF7 decode (translate table, C-speed), table_directory, read_table, tables, did_table (DME8-only), convert; CLI --tables --table --did --grep --json --dump --find-key",
+    "tools/decode_ring_dump.py": "ring-dump parser, line un-splicer, permutation matcher, coincidence estimator; transforms_u8/u16 now include pressure units (PSI_PER_KPA = 0.14503773773, kPa->psi, kPa/2, 2.5kPa, 0.1bar, mbar, /4, /8, /20)",
+    "source/native/tests/test_did_scan.py": "23+ tests covering did-scan, probe, notify and link-death discipline"
+   },
+   "test_suite": "118 passed, 1 known failure (test_temperatures_survive_sustained_contention)",
+   "repaired": "three stale test paths that had stopped test_captions.py and test_cds_probe.py being COLLECTED AT ALL since the file reorganisation - meaning the CDS watchdog guard had not been running"
+  },
+  "deliverables": {
+   "type": "status_board",
+   "dir": "source/docs/sgbd/",
+   "items": {
+    "dme.json / dme.md": "DONE - 3308 unique DIDs, 20 variants assessed, 9 BoostDeck verdicts",
+    "rdc_tpm.json / rdc_tpm.md": "DONE - 31 DIDs, 239 results, 23 enums",
+    "driveline.json / driveline.md": "DONE - 25 gearbox + 11 chassis + 5 steering DIDs",
+    "headunit_cluster.json / headunit_cluster.md": "DONE - 18 ECUs",
+    "ecu_addresses.json / ecu_addresses.md": "DONE - 154 address entries",
+    "body_comfort.json / body_comfort.md": "DONE - 45 ECUs, 25897 read signals",
+    "cds_properties.json / cds_properties.md": "superseded in substance by the cds-probe.txt analysis (199 names); file state unconfirmed at rev2",
+    "knowledge_graph.json": "THIS FILE",
+    "catalogue_by_did.json": "DONE - 9457 entries keyed <ECU>|<0xDID>, 84 ECUs, 31969 signal rows, 5279 distinct DIDs, 783 entries flagged write-capable",
+    "whole-range sweep": "DONE - 1243 files attempted, 1241 decoded, 457 with a DID table, 778 KWP-generation with none",
+    "catalogue_by_domain.json / MASTER.md": "state unconfirmed at rev2"
+   }
+  },
+  "external_projects": {
+   "type": "reference",
+   "items": {
+    "herrbimmer/IDEmu": {
+     "what": "runs original head-unit software in QEMU; iDrive 6 (NBT Evo, OMAP5, QNX 6.5, ARM) is its best target at 75%; 'the original HMI binaries run unmodified'; can EXTRACT SWFL/HAR packages into browsable files",
+     "value": "a plugin test bed, and a firmware-acquisition route that needs no car time",
+     "blockers": "requires Apple Silicon Mac + macOS 14+ and custom QEMU 11.1.2; NO MOST emulation; no documented plugin support; no maps/nav",
+     "method_overlap": "its issue #5 independently arrived at 'a Get of FktIDs to each FBlock finds the IDs' - exactly our --scan. It pins HumanMachineInterface.CurrentLanguage to FBlock 0x10 inst 1 FktID 0x200 on CIC."
+    },
+    "robbo73/BMW-NBT-Evo-Project": {
+     "what": "native iDrive dashboard for an M140i, B58, NBT Evo - same goal, same hardware family",
+     "state": "behind us; CDS is 'the candidate telemetry route', live updates unverified, paused after observed head-unit restarts",
+     "contribution": "engine.RPMSpeed as a CDS provider name with a raw-to-RPM conversion found by static analysis - a name our 267 constructed candidates would never have produced"
+    }
+   }
+  },
+  "psdz_and_ista_sources": {
+   "type": "data_source",
+   "status": "surveyed",
+   "psdzdata": {
+    "path": "C:\\EC-APPS\\ISTA\\PSdZ\\data\\psdzdata",
+    "sizes": {
+     "swe": "548K",
+     "mainseries": "293M",
+     "kiswb": "7.0G",
+     "mapping": "792K",
+     "security": "3.7M",
+     "extLibs": "25M"
+    },
+    "verdict": "NO firmware images - swe holds 30 .fap files and no SWFL containers, so IDEmu cannot be fed from it. mainseries ODX-D holds only SHARED layers (ISO_14229_SERVICES_BMW, PROG_SERVICES_UDS); per-ECU files like RDC.odx-d are ~1.6KB variant stubs."
+   },
+   "sqlitedbs": {
+    "path": "C:\\EC-APPS\\ISTA\\SQLiteDBs",
+    "size": "109 GB, 7 files",
+    "verdict": "DiagDocDb.sqlite (6.4 GB) is NOT a SQLite file - header 8E 9D 09 41 4F 37 D0 04, high entropy, 'file is not a database'. ISTA encrypts it. The other six open but are (id, modified, deleted, blob) document stores plus an FTS5 index over repair documentation - no ECU or address table. Do not budget time for this."
+   },
+   "ecufunctions": {
+    "path": "C:\\EC-APPS\\ISTA\\ECUFunctions",
+    "size": "26 XML, 580K",
+    "verdict": "no address field of any kind - tag set is job/result metadata only"
+   },
+   "grp_files": {
+    "verdict": "d_*.grp ARE keyed by address in the filename (d_0012 -> engine, d_0070 -> RDC, d_0080 -> cluster, d_0056 -> DSC, d_0032 -> gearbox) but they are PRE-UDS DS2/K-bus, so RDC at 0x70 and cluster at 0x80 there are NOT the modern assignment. Historical cross-check only. Modern g_*.grp carry no address and delegate to t_grtb.prg."
+   }
+  },
+  "environment_gotchas": {
+   "type": "operational",
+   "status": "learned_the_hard_way",
+   "items": [
+    "PowerShell re-parses arguments to a native exe and DROPS quotes around a nested double-quoted string containing SPACES. grep then gets no file operand, reads stdin, and hangs silently with a blinking cursor. Fix: space-free patterns plus '< /dev/null' so a mis-parse fails instantly instead of hanging. 'wsl --shutdown' was NOT the fix; quoting was.",
+    "WSL login shell (bash -lc) is healthy - rc=0. deploy.ps1 step 1/4 uses it and has no nested double quotes, so it is unaffected.",
+    "QNX has no 'head' - use sed -n '1,Np'. This mistake was made at least twice.",
+    "The head unit's monotonic clock is shared across processes, so t= values from separate invocations are comparable - which is how the CDS log cap and the reboot were both detected.",
+    "The container's shell cannot reach the car; the car is reached only from the user's PowerShell over SSH. The container's network is allowlisted to package registries and GitHub.",
+    "deploy.ps1 builds in WSL at ~/id6-a90/native via build.sh, copies the binary to _install_work, then pushes to root@169.254.199.99 via /dev/shmem and 'on -f hu-omap'."
+   ]
+  },
+  "body_comfort_offbyone": {
+   "type": "data_defect",
+   "status": "RESOLVED, source identified",
+   "defect": "body_comfort.json's ecu_address column reads exactly +1 for 11 of its 45 ECUs",
+   "verification": "each of the 11 was checked individually against ZUORDNUNGSTABELLEUDS and the corrected value agreed with ecu_addresses.json 11 times out of 11 - a systematic off-by-one, not independent disagreements",
+   "corrections": {
+    "acsm6": "02 -> 01",
+    "bcp_sp21": "11 -> 10",
+    "bdc_g05": "41 -> 40",
+    "chc01": "39 -> 38",
+    "cpm_g30": "1C -> 1B",
+    "dwa_g14": "51 -> 50",
+    "lem_g11": "50 -> 4F",
+    "rlm2_1l": "18 -> 17",
+    "rlm2_2l": "1D -> 1C",
+    "sec1_g20": "4A -> 49",
+    "srr40_vl": "29 -> 28"
+   },
+   "rule": "treat body_comfort.json's ecu_address field as UNRELIABLE. Its DIDs, scalings and German source strings are unaffected; only the address column is wrong. Use ecu_addresses.json or t_grtb.prg for any address.",
+   "notable": "this is why body_comfort.json places the ACSM at 0x02. The IMU is at 0x01, which is also the address already proven to answer on the car."
+  }
+ },
+ "relations": [
+  [
+   "boostdeck",
+   "runs_on",
+   "head_unit"
+  ],
+  [
+   "boostdeck",
+   "reads_via",
+   "most_tunnel"
+  ],
+  [
+   "boostdeck",
+   "falls_back_to",
+   "cds"
+  ],
+  [
+   "collector",
+   "implements",
+   "survey_mode"
+  ],
+  [
+   "collector",
+   "depends_on",
+   "diag_link_reopen"
+  ],
+  [
+   "survey_mode",
+   "validates",
+   "sig_dme"
+  ],
+  [
+   "survey_mode",
+   "validates",
+   "sig_rdc"
+  ],
+  [
+   "survey_mode",
+   "validates",
+   "sig_acsm_imu"
+  ],
+  [
+   "survey_mode",
+   "resolves",
+   "open_bdc_address"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x12_dme"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x01_acsm"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x20_rdc"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x18_egs"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x29_dsc"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x60_kombi"
+  ],
+  [
+   "most_tunnel",
+   "addresses",
+   "ecu_0x63_nbtevo"
+  ],
+  [
+   "most_tunnel",
+   "suffers",
+   "tunnel_wedge"
+  ],
+  [
+   "diag_link_reopen",
+   "mitigates",
+   "tunnel_wedge"
+  ],
+  [
+   "diag_link_reopen",
+   "does_not_mitigate",
+   "zestek_dongle"
+  ],
+  [
+   "ecu_0xdf_broadcast",
+   "likely_triggered",
+   "tunnel_wedge"
+  ],
+  [
+   "timing_signatures",
+   "distinguishes",
+   "zestek_dongle"
+  ],
+  [
+   "timing_signatures",
+   "distinguishes",
+   "tunnel_wedge"
+  ],
+  [
+   "first_read_artifact",
+   "explains",
+   "rejected_17_ecu_map"
+  ],
+  [
+   "zestek_dongle",
+   "blocks",
+   "most_tunnel"
+  ],
+  [
+   "zestek_dongle",
+   "does_not_block",
+   "cds"
+  ],
+  [
+   "zestek_dongle",
+   "does_not_block",
+   "most_ring"
+  ],
+  [
+   "cds",
+   "supplies",
+   "oil_and_coolant_fallback"
+  ],
+  [
+   "bimmerlink_control",
+   "cross_checks",
+   "sig_dme.0x586F"
+  ],
+  [
+   "most_ring",
+   "hosts",
+   "block_05_00"
+  ],
+  [
+   "block_05_00",
+   "serves",
+   "c09_tyre_temps"
+  ],
+  [
+   "block_05_00",
+   "does_not_advertise",
+   "most_notification"
+  ],
+  [
+   "most_notification",
+   "is_mechanism_for",
+   "hmi_binary.tpm_chain"
+  ],
+  [
+   "most_own_ids",
+   "enables",
+   "most_notification"
+  ],
+  [
+   "hmi_binary",
+   "reveals",
+   "most_notification"
+  ],
+  [
+   "hmi_binary",
+   "proxies",
+   "block_05_00"
+  ],
+  [
+   "nbtcarhu_binary",
+   "owns",
+   "most_ring"
+  ],
+  [
+   "sgbd_corpus",
+   "decoded_by",
+   "sgbd_decode_method"
+  ],
+  [
+   "sgbd_decode_method",
+   "constrained_by",
+   "sgbd_traps"
+  ],
+  [
+   "sgbd_corpus",
+   "contains",
+   "t_grtb"
+  ],
+  [
+   "t_grtb",
+   "assigns_address_to",
+   "ecu_0x12_dme"
+  ],
+  [
+   "t_grtb",
+   "assigns_address_to",
+   "ecu_0x20_rdc"
+  ],
+  [
+   "t_grtb",
+   "assigns_address_to",
+   "ecu_0x60_kombi"
+  ],
+  [
+   "t_grtb",
+   "excludes",
+   "ecu_0xdf_broadcast"
+  ],
+  [
+   "f150_sgbd_index",
+   "disambiguates",
+   "ecu_0x20_rdc"
+  ],
+  [
+   "f150_sgbd_index",
+   "must_precede",
+   "survey_mode"
+  ],
+  [
+   "ecu_0x12_dme",
+   "serves",
+   "sig_dme"
+  ],
+  [
+   "ecu_0x20_rdc",
+   "serves",
+   "sig_rdc"
+  ],
+  [
+   "ecu_0x01_acsm",
+   "serves",
+   "sig_acsm_imu"
+  ],
+  [
+   "ecu_0x63_nbtevo",
+   "serves",
+   "sig_nbtevo_speed"
+  ],
+  [
+   "ecu_0x60_kombi",
+   "serves",
+   "sig_cluster"
+  ],
+  [
+   "ecu_0x18_egs",
+   "serves",
+   "sig_driveline"
+  ],
+  [
+   "ecu_0x29_dsc",
+   "serves",
+   "sig_driveline"
+  ],
+  [
+   "sig_rdc",
+   "constrained_by",
+   "sig_rdc_corner_trap"
+  ],
+  [
+   "sig_acsm_imu",
+   "fills_gap_left_by",
+   "ecu_0x29_dsc"
+  ],
+  [
+   "sig_nbtevo_speed",
+   "is",
+   "dongle_immune_channel"
+  ],
+  [
+   "c09_tyre_temps",
+   "is",
+   "dongle_immune_channel"
+  ],
+  [
+   "cds",
+   "is",
+   "dongle_immune_channel"
+  ],
+  [
+   "watchdog",
+   "punishes",
+   "cds"
+  ],
+  [
+   "tooling",
+   "implements",
+   "sgbd_decode_method"
+  ],
+  [
+   "deliverables",
+   "derived_from",
+   "sgbd_corpus"
+  ],
+  [
+   "external_projects",
+   "contributes",
+   "cds.unverified_lead"
+  ],
+  [
+   "psdz_and_ista_sources",
+   "does_not_contain",
+   "firmware_images"
+  ],
+  [
+   "hsfz",
+   "rejected_in_favour_of",
+   "most_tunnel"
+  ]
+ ],
+ "constraints": {
+  "hard_safety_rules": [
+   {
+    "rule": "Only UDS service 0x22 is ever sent.",
+    "why": "Across the mapped ECUs there are 1040 write-capable identifiers, 343 of them high-risk: odometer offset (STEUERN_GWSZ_OFFSET_SETZEN, irreversible and a legal matter), steering-sensor calibration (EPS_LENKWINKELSENSOR_KALIBRIERUNG_RESET, 0xDB5A), height-sensor calibration, central locking, window lifts, AIRBAG IGNITION CIRCUITS (ZUENDKREIS), head-unit persistence wipes (0xFDE1/0xFDE2/0xFDE3), and STEUERN_WATCHDOG_TRIGGER_STOP."
+   },
+   {
+    "rule": "The service byte must be EXPLICIT, never inferred or defaulted.",
+    "why": "Many identifiers carry both services in one SGBD cell (22;2E or 2E;22). The same identifier reads or WRITES depending solely on the request's service byte. A helper that defaults to 2E or reuses a 'set' code path will write while appearing to read. Examples in the climate ECU alone: 0xD8C3 EKMV_DREHZAHL_GEN20, 0xD8CB EKMV_FREILAUF, 0xD918 EINLAUFSCHUTZ_KOMPRESSOR, 0xD9AD POSITION_VENTILE. Also cluster 0x4010 (write side resets the trip meter) and DME 0x4650 (SERVICE 22;2C)."
+   },
+   {
+    "rule": "Permitted jobs are only STATUS_LESEN, STATUS_BLOCK_LESEN and _STATUS_READDATABYIDENTIFIER, and only on rows whose SERVICE column is exactly 22. No STEUERN_* job is ever called.",
+    "why": "blanket discipline that survives a mistake in the map"
+   },
+   {
+    "rule": "The head unit's root password is NEVER written into a script or any file.",
+    "why": "user asked for autofill; declined. Standing constraint."
+   },
+   {
+    "rule": "Never use 0xDF for a read.",
+    "why": "not an ECU; a broadcast drawing concurrent responses, and the most likely original trigger of the tunnel wedge"
+   },
+   {
+    "rule": "Do not run --ecu-scan or a wide --did-scan on a build with the three-reopen recovery.",
+    "why": "~240 absent addresses x (2s timeout + reopen) would re-wedge the tunnel inside a minute. Only 145 of 256 addresses are occupied, and the (address, F150) lookup replaces scanning entirely."
+   },
+   {
+    "rule": "Ask before a parked restart or temporary SSH.",
+    "why": "user's standing instruction"
+   }
+  ],
+  "hard_technical_rules": [
+   {
+    "rule": "Scaling MUST be keyed by (ECU, DID). Never by DID alone, never by signal name.",
+    "why": "proved by three concrete divergences",
+    "evidence": [
+     "SCALE OF THE PROBLEM: of 5279 distinct DIDs in the merged catalogue, 2353 are claimed by more than one ECU, and 78 of those have scaling that DISAGREES between the claimants.",
+     "STRONGEST SINGLE CASE - a MEANING divergence, not merely a scaling one: 0x6000 is GETRIEBEOELTEMPERATUR on the gearbox (0x18) and a 17-signal steering block (motorola float) on eps_g05 (0x30). One DID, two unrelated physical quantities.",
+     "shaft speeds appear at two DIDs in the SAME FILE 32x apart: gszfbce 0xD9D0 MUL 32.0 vs 0xDA2A MUL 1.0, identical result names and identical unit string",
+     "wheel speed carries FOUR scalings across four ECUs: gearbox 0xDA1D rad/s /64 offset -512; 0x6021-0x6024 rad/s x1 offset -40; gsb231 0x4419 rad/s /16; DSC 0xDBE4 km/h /100",
+     "rail pressure: 0x56D7/0x5658 at 0.002 MPa/bit vs the portable twins 0x58F0/0x58EF at 0.0005 - a 4x error if confused",
+     "0x4AB1 IVKMH reported as 0.01 vs 512/65536 (factor 1.28) between DME variants - SINGLE SOURCE and treat with caution, because its sibling claim about 0x4807 was falsified on re-check",
+     "NOTE: an earlier version of this rule cited 'raw 97 reads 24.75 C under DME 0x4650 and 57.0 C under gearbox 0x6000'. That framing was wrong - no gearbox SGBD defines 0x4650 at all. 57.0 C is what MISAPPLYING the gearbox's 0x6000 rule to the DME's DID would produce, which is a cautionary arithmetic example rather than a competing reading."
+    ],
+    "implication": "boost_signals.def currently keys by NAME and must be restructured. The merged catalogue is keyed <ECU>|<0xDID> for exactly this reason."
+   },
+   {
+    "rule": "Read $22 F150 (SGBD-Index) before trusting any DID from an ECU.",
+    "why": "a diagnostic address does not identify a module. 0x20 is RDC here and SRR01_VR (front-right radar) elsewhere; DID numbering is variant-specific, so a mismatch reads wrong data silently and plausibly."
+   },
+   {
+    "rule": "Multi-value DID field boundaries are UNPROVEN until a real response length is checked against the expected field count.",
+    "why": "RES_* sub-tables give field name, type, unit and scaling IN ORDER but carry NO byte offsets. Three agents hit this independently. Applies to the IMU 0x4101, every RDC block, 0xD9D0, 0xDBE4 and 0xD030."
+   },
+   {
+    "rule": "Key tyre data off STAT_RAD_POSITION_NR inside each block, never off the block number or RE index.",
+    "why": "RE0..RE7 are sensor slots and block-to-corner is ECU-assigned and variable: 'Die Zuordnung der Bloecke zu den Radpositionen variiert und wird vom SG zugewiesen'"
+   },
+   {
+    "rule": "Discard the first tunnel read after link bring-up.",
+    "why": "it can return a valid 62 F1 90 response with a zero-filled payload - which is what produced the phantom 'ECU E0, VIN=00000000000000000'"
+   },
+   {
+    "rule": "A missing MUL/DIV means BMW did not write it down - never that the signal does not exist.",
+    "why": "655 of 1477 dme8ff_l rows are named but unscaled; 0x6210 is blank BY DESIGN because it is a BITFIELD"
+   },
+   {
+    "rule": "Keep German source strings verbatim and the English reading in a separate field.",
+    "why": "the two were conflated early and produced false confidence; also 'reifen' returns 0 hits in the HMI while RDC returns 117"
+   },
+   {
+    "rule": "CDS probing must be paced at no more than 4-8 availability calls per 1-second tick.",
+    "why": "a synchronous 266-property walk killed the plugin and the recovery emptied every plugin directory"
+   },
+   {
+    "rule": "Every negative result needs a positive control in the same instrument before it is believed.",
+    "why": "this project was repeatedly misled by instrument failures: a grep for a string certainly present in our own binary returned 0 because QNX grep cannot read binaries; a single control read under ~94% refusal fails ~19 times in 20 regardless of link health; a tyre-pressure search whose own temperature control failed produced a worthless negative"
+   },
+   {
+    "rule": "cdsIsPropertyAvailable is CASE-SENSITIVE.",
+    "why": "driving.speedActual is present while driving.speedactual is absent, and a lowercase subscription pushes {\"error\":400}. A case-insensitive probe generator will produce false absences.",
+    "status": "verified"
+   },
+   {
+    "rule": "A CDS 'not available' result is UNPROVEN, not a negative.",
+    "why": "demonstrated false negative: sensors.tirePressureWarning is absent from the available list yet demonstrably delivers data. So the 67 not-available names are unproven rather than absent.",
+    "status": "verified"
+   },
+   {
+    "rule": "CDS availability does not imply a payload. Confirm each property by reading it.",
+    "why": "of the 199 available names, exactly one has ever been read. Availability says the car knows the name.",
+    "status": "verified"
+   }
+  ],
+  "rejected_with_reason": [
+   {
+    "claim": "The MOST UDS tunnel can only address the DME (0x12).",
+    "why_rejected": "most_tunnel_build() puts the target ECU at out[6] - the frame was always fully parameterised. The restriction was our own guard in diag_link.c, written when 0x12 was the only target anyone had tried."
+   },
+   {
+    "claim": "The 17-ECU scan (01, 06, DF, E0-EB, ED, EF) was a real bus map.",
+    "why_rejected": "VOID by construction. The first non-answering address wedged the tunnel, after which every address returned -1 untried and read as 'silent'. The all-zero VIN at E0 was the first-read artifact; the only genuine answers were 12, 01, 06 and DF, and DF is not an ECU."
+   },
+   {
+    "claim": "0xDF is an ECU.",
+    "why_rejected": "appears in ZERO of the 615 rows of BMW's UDS assignment table (parent-verified). Read as the functional broadcast to all control units."
+   },
+   {
+    "claim": "The dongle leaves a held diagnostic session that outlives its removal.",
+    "why_rejected": "the wedge reproduces with NO dongle and the engine running, and an ignition cycle plus a head-unit reboot did not clear the later refusal state - which then cleared on its own a few minutes after the reboot. The session theory explains neither."
+   },
+   {
+    "claim": "The dongle failure is the same wedge as an unanswered address, so diag_link_reopen fixes it.",
+    "why_rejected": "with the dongle in, every return is rc=-3 and rc=-1 never appears, so the lost latch never fires. 33 reads across 3 reopens, zero successes."
+   },
+   {
+    "claim": "MOST error 040c means 'wrong length, N bytes expected'.",
+    "why_rejected": "identical 040c returned at parameter lengths 0, 1, 2, 4, 8 and 12 bytes. The functions are notification-only."
+   },
+   {
+    "claim": "Parameters are ignored by block 05.00, so 03/040c are not 'missing argument'.",
+    "why_rejected": "the control was aimed at the WRONG target - C09, which already answers. It showed only that C09 ignores parameters. (The length hypothesis it was used to dismiss was later falsified properly, by the length walk above.)"
+   },
+   {
+    "claim": "BMW's internal naming in the HMI binary would be German, so search for Reifen/Druck.",
+    "why_rejected": "'reifen' returns 0 hits in 112218 strings and 'druck' only 2 (Langdruck, Doppeldruck = long-press, double-tap). The HMI is named in ENGLISH with BRITISH spelling (CTyrePressure); RDC survives only as a bare acronym. German naming lives in the EDIABAS diagnostic layer instead."
+   },
+   {
+    "claim": "Tyre pressure is not in any Get-able ring payload, and is therefore not on the ring.",
+    "why_rejected": "half right and wrongly generalised. It genuinely is not Get-able on 05.00 (all 113 functions probed). But the HMI's own code shows the stock screen gets it by SETTING NOTIFICATIONS on three MOST functions - pushed, not polled. And it is readable over UDS from the RDC at 0x20."
+   },
+   {
+    "claim": "Ethanol, ignition timing and lambda target have no diagnostic source.",
+    "why_rejected": "all three exist with names and scaling: 0x550D Prozent Alkohol im Kraftstoff x0.39215686, 0x59FA Istzuendwinkel x0.75, 0x5816 Lambda-Sollwert x1/4096."
+   },
+   {
+    "claim": "Oil temperature has no dongle-immune source.",
+    "why_rejected": "CDS engine.temperature publishes oil perfectly well once the engine is warm. The oil:0 reading was a cold-start artifact at 27 C coolant; it read 111 C with coolant at 106 C."
+   },
+   {
+    "claim": "0x586F is oil temperature.",
+    "why_rejected": "it is Oeldruck - oil PRESSURE in hPa - named identically in four independent SGBDs. The observed 2.63 is 2630 hPa = 2.63 bar, an ordinary warm-idle oil pressure."
+   },
+   {
+    "claim": "0x4205 is manifold absolute pressure.",
+    "why_rejected": "it is Druck vor Drosselklappe - pre-throttle / charge pipe. True MAP is 0x57CA / 0x5738."
+   },
+   {
+    "claim": "No A90/J29-specific SGBD exists anywhere.",
+    "why_rejected": "true for the engine, gearbox and body, FALSE for the cluster: KOMB_J29 is assigned to series J29 at 0x60 and komb_j29.prg is a real file built 2020-10-08. Also DME8FF_R is named for B58TUE1 SP2018, so the DME is the right family rather than a proxy."
+   },
+   {
+    "claim": "HSFZ over ENET can be used from the head unit.",
+    "why_rejected": "a forced-HSFZ scan got no answer even from the DME"
+   },
+   {
+    "claim": "The gs8* family is the ZF 8HP gearbox.",
+    "why_rejected": "gs8600-gs8604 are GS8.60.x for E38/E39/E46/E85 - 1990s/2000s 5-speeds with zero DataIdentifiers. The 8HP is gszfbce.prg."
+   },
+   {
+    "claim": "ISTA's SQLite databases hold an authoritative ECU table.",
+    "why_rejected": "DiagDocDb.sqlite is encrypted and not a SQLite file at all; the other six are blob document stores with no ECU or address table."
+   },
+   {
+    "claim": "PSdZData can supply a firmware image for IDEmu or for static analysis.",
+    "why_rejected": "swe holds 30 .fap files and 548K - no SWFL containers. The ODX in mainseries is shared layers only; per-ECU files are ~1.6KB variant stubs."
+   },
+   {
+    "claim": "d_*.grp files give the modern ECU address map.",
+    "why_rejected": "right idea, one generation out of date - they are pre-UDS DS2/K-bus, where RDC is at 0x70 and the cluster at 0x80, which is NOT the modern assignment."
+   },
+   {
+    "claim": "My reopen loop leaked tunnel registrations and that is why the link stayed refusing.",
+    "why_rejected": "a head-unit reboot (verified by the monotonic clock resetting to t=34276) would have cleared any leaked registration, and the tunnel was still refusing immediately afterwards. It recovered on its own a few minutes later, so boot timing is the better explanation and the test at 34 seconds of uptime was simply premature."
+   },
+   {
+    "claim": "tools/decode_sgbd.py's string output can be used to read scalings.",
+    "why_rejected": "its 4-character minimum printable run hides cells like 1.0, 0.0, 32.0 and 'high'. Scalings must come from the table directory parsed out of raw decoded bytes."
+   },
+   {
+    "claim": "The master catalogue across all 1243 SGBDs is worth completing as specified.",
+    "why_rejected": "De-scoped as a PRIORITY, and the judgement was about ordering rather than value: the five domain agents had already covered the ECUs actually fitted, with controls. The sweep nevertheless completed afterwards (1241 of 1243 files decoded), and the higher-value merge now exists as catalogue_by_did.json. So this is better read as 'correctly deprioritised' than 'correctly abandoned'.",
+    "status": "superseded - the work completed anyway"
+   },
+   {
+    "claim": "ABS_LOAD has a BMW diagnostic source.",
+    "why_rejected": "zero hits. It is an OBD-II concept; BMW does not publish it. Drop the tile or compute it."
+   },
+   {
+    "claim": "Additive fuel trims are available.",
+    "why_rejected": "only multiplicative exist (0x4A9D/0x4A9E/0x4A85/0x4A86). s55's combined figure is S55-only."
+   },
+   {
+    "claim": "Pre-cat / turbine-inlet EGT is available as a measured value.",
+    "why_rejected": "DME8 offers only MODELLED post-cat (0x582F, 0x5896). The one real pre-cat EGT DID (0x4D1B) is DME9-only. An aftermarket thermocouple remains the only dependable route."
+   },
+   {
+    "claim": "'SAS' at 0x22 is a steering-angle sensor.",
+    "why_rejected": "it is Sonderausstattung-Steuergeraet, the special-equipment ECU. sas_g11 was scanned in full and holds no angle data. Steering angle is EPS pinion angle or DSC only - and steering WHEEL angle exists nowhere, with the box ratio unstated."
+   },
+   {
+    "claim": "X_TPM / X_TPM4G relate to tyre pressure monitoring.",
+    "why_rejected": "they are the motorcycle Telematik Plattform Modul at 0x61"
+   },
+   {
+    "claim": "--listen on 05.00 returning 0 reports means the ring is quiet.",
+    "why_rejected": "MOST messages are ADDRESSED. Our DSI client receives only what is sent to our client ID or broadcast; the HMI's tyre data goes to the HMI's client. Passive sniffing is structurally incapable of seeing it, so that negative was never evidence about traffic."
+   },
+   {
+    "claim": "The nine-field SGBD row shape is the measurement table in every family.",
+    "why_rejected": "it is the DME8 shape. In nbtevo and kombi the same shape is the DTC FREEZE-FRAME descriptor set keyed by UWNR, a snapshot field number - treating UWNR as a DID requests nonsense. RDC, gearbox and DSC use SG_FUNKTIONEN -> RES_* instead."
+   },
+   {
+    "claim": "40.01 C16 is a candidate tyre-temperature channel (matched IAT at 0.00%).",
+    "why_rejected": "byte-identical three days later at 35 C lower - a coincidence, and a methodological error on our part rather than a near miss"
+   },
+   {
+    "claim": "0x4807 differs by a factor of 2 between DME variants (1.0/2.0 in dme8ff_l/r vs 0.25 in dme_bx8).",
+    "why_rejected": "it is 1.0/2.0 in BOTH dme8ff_l and dme8ff_r; the catalogue agent could not reproduce the split. Removed from the evidence for the (ECU, DID) keying rule, which keeps ample support without it: 2353 of 5279 DIDs are claimed by more than one ECU and 78 have disagreeing scaling."
+   },
+   {
+    "claim": "A gearbox SGBD defines 0x4650 with x1.0 / -40, competing with the DME's x0.75 / -48.",
+    "why_rejected": "NO gearbox SGBD defines 0x4650 at all. The DME's x0.75 / -48 is confirmed by the exact integer inversion of the observed 24.75 to raw 97. The 57.0 C figure is what MISAPPLYING the gearbox's own 0x6000 rule to the DME's DID would give - an arithmetic cautionary tale, not a second reading. The MEANING question stays open: 24.75 C against 86.35 C coolant is still not a warm car."
+   },
+   {
+    "claim": "CDS is a sparse namespace - 267 candidate names were probed and only three were available.",
+    "why_rejected": "the candidate list was ENTIRELY tyre/wheel/RDC/TPMS guesses, so it ruled out 268 spellings of ONE IDEA rather than the namespace. An on-car sweep in _install_work/cds-probe.txt reports 199 distinct available properties across 12 domains. This was the single most consequential wrong negative in the project."
+   },
+   {
+    "claim": "NBTCarHU's CDSYS* symbols indicate Car Data Service involvement.",
+    "why_rejected": "CDSYS* is C + DSYS, Harman's diagnostic-system prefix. The binary contains none of the three known CDS names. Its MOST findings stand; any CDS negative from it is void."
+   },
+   {
+    "claim": "The ACSM airbag module is at 0x02 (per body_comfort.json).",
+    "why_rejected": "body_comfort.json's address column reads +1 for 11 of its 45 ECUs. The ACSM is at 0x01 - which is also the address already proven to answer on the car, so the IMU at 0x4101 sits on verified ground."
+   },
+   {
+    "claim": "t_grtb.prg contains 672 rows.",
+    "why_rejected": "reproduces no table and no sum of them. The seven real tables hold 617, 615, 9, 6, 8, 36 and 59 rows, 1350 total, with declared and readable counts agreeing exactly for all seven. Recorded as an unexplained figure from one source."
+   }
+  ],
+  "requirements": [
+   "BoostDeck must degrade gracefully rather than blank: a provider chain per signal (tunnel DID -> CDS -> MOST ring), each source with its own staleness window, the signal resolving to the first live source, and the UI source-agnostic (asking for 'oil temp', not 'DID 0x4402').",
+   "Use the ~40ms refusal signature to detect dongle contention in ONE read instead of waiting through 2-second timeouts, so fallbacks engage immediately rather than after the current 5-10 second blank.",
+   "Prefer STATUS_BLOCK_LESEN (UDS 0x2C, 0xF300-0xF3FF) to pack several DIDs into one dynamic block - fewer transactions means fewer arbitration fights with the dongle.",
+   "A complete dongle-immune fallback for ALL BoostDeck signals is NOT achievable: the ring and CDS carry what the car itself displays. The realistic target is a graded display - full fidelity with the dongle out, a reduced but track-relevant set with it in.",
+   "User preferences: no pacing; precision and sourced claims; one variable at a time; corrections when an inference is presented as a fact; big comprehensive steps over many small probes; run commands directly rather than handing over a script to run.",
+   "Verify firmware, framework hashes and display resolution before uploading."
+  ]
+ },
+ "open_questions": [
+  {
+   "id": "open_car_survey",
+   "priority": 1,
+   "question": "Deploy and run --survey (59 reads, one pass) to validate the whole map against the real car.",
+   "blocked_by": "--survey is built (56 items after the three 0x41 probes were dropped) but NOT deployed; v10 (--notify) is also staged and undeployed",
+   "what_it_settles": [
+    "which variant each ECU actually is, via F150",
+    "whether the IMU 0x4101 answers at 0x01",
+    "whether RDC 0xDCD5-0xDCD8 return 2344/2482/2482/2413",
+    "the response LENGTH of every multi-value DID, which is the only way to pin field boundaries",
+    "whether engine.RPMSpeed and the other CDS candidates deliver payloads (separate probe, paced)"
+   ]
+  },
+  {
+   "id": "open_cds_namespace",
+   "priority": 1,
+   "question": "Read the CDS properties. The namespace is now enumerated (199 available across 12 domains) but only ONE has ever been read, so every payload shape, unit and scaling is unknown.",
+   "why_it_matters": "CDS is the ONLY genuinely dongle-immune path. Everything the SGBD work produced is UDS, which is contended by definition.",
+   "state": "RESOLVED as an enumeration problem; now a reading problem.",
+   "specific_sub_questions": [
+    "is engine.RPMSpeed real on ID6, and what is its raw-to-RPM conversion",
+    "which BoostDeck signals have ANY dongle-immune candidate"
+   ],
+   "method": "regex for <lowercase domain>.<camelCase> over every string in the relevant binary; control is that the method must rediscover engine.temperature, sensors.tirePressureWarning and cds.apiRegistry",
+   "first_targets": [
+    "engine.RPMSpeed (ident 50) - one warm-idle sample settles the scaling: ~750 as-is, ~3000 divide by four, ~187 multiply by four",
+    "driving.speedActual, driving.acceleration, driving.steeringWheel, driving.gear, driving.brakeContact, driving.acceleratorPedal",
+    "sensors.fuel, sensors.battery, sensors.temperatureExterior, engine.consumption"
+   ],
+   "constraints": [
+    "pace at 4-8 availability calls per 1-second tick - a synchronous 266-property walk once killed the plugin and the recovery wiped every plugin directory",
+    "names are CASE-SENSITIVE",
+    "a 'not available' answer is unproven, not a negative",
+    "re-probe the 67 not-available names rather than trusting the list"
+   ]
+  },
+  {
+   "id": "open_cds_payloads",
+   "priority": 1,
+   "question": "Build a paced CDS reader (4-8 availability calls per 1-second tick) and read the 199 available properties to learn their payload shapes, units and scalings.",
+   "why_it_matters": "this is the only dongle-immune layer, and 198 of the 199 names have never been read. It is now the largest unexplored surface in the project.",
+   "hazard": "the watchdog incident - a synchronous 266-property walk killed the plugin AND the recovery emptied every plugin directory"
+  },
+  {
+   "id": "open_0x4650_meaning",
+   "priority": 2,
+   "question": "Is DME 0x4650 a live ATF temperature or a bus-relayed substitute?",
+   "evidence_for_concern": "24.75 C gearbox alongside 86.35 C coolant at the same moment is not a warmed-up car. The scaling is CONFIRMED (raw 97 inverts exactly under x0.75 / -48). No gearbox SGBD defines 0x4650, so there is no competing reading - only the open question of whether the DME is serving a live ATF measurement or a bus-relayed substitute.",
+   "test": "read gearbox 0x6000 and 0xD9D0 alongside DME 0x4650 at the same moment on a warm car. Also proves the gearbox answers the 0x6xxx block at all, which is the assumption the whole gearbox map rests on - and note 0x6000 is a steering block on eps_g05, so the ECU address matters here as much as the DID."
+  },
+  {
+   "id": "open_0x586F_scaling",
+   "priority": 2,
+   "question": "Confirm 0x586F's scaling. Its identity as Oeldruck is settled; DME8 leaves MUL/DIV blank and the 1 hPa/bit figure comes only from s55.prg.",
+   "plan": "user's BimmerLink cross-check - ours with nothing plugged in, then BimmerLink at the same warm idle (must be sequential)"
+  },
+  {
+   "id": "open_dme_variant",
+   "priority": 2,
+   "question": "Which DME variant does the car answer as?",
+   "why": "0x4AB1 IVKMH is reported to differ by 1.28 between variants, though that is single-source and its sibling claim about 0x4807 was falsified on re-check. Settling the variant is cheap and removes the doubt either way.",
+   "test": "$22 F150 at 0x12; expect index 0F26B4"
+  },
+  {
+   "id": "open_merge",
+   "priority": 2,
+   "question": "Reconcile the merged catalogue against the values actually measured on the car.",
+   "state": "the INDEX now exists - catalogue_by_did.json, 9457 entries keyed <ECU>|<0xDID>, 84 ECUs, 31969 signal rows, 5279 distinct DIDs, 783 write-capable. What remains is the judgement work: checking its scalings against the four car-verified values and deciding the 78 cross-ECU scaling disagreements.",
+   "note": "parent intends to do the reconciliation itself"
+  },
+  {
+   "id": "open_provider_chain",
+   "priority": 2,
+   "question": "Restructure boost_signals.def from name-keyed to (ECU, DID)-keyed with a provider chain and per-source staleness."
+  },
+  {
+   "id": "open_c09_wiring",
+   "priority": 3,
+   "question": "Wire the C09 tyre temperatures into the collector as a first-class source, and measure the cost of most_retarget.",
+   "note": "proven dongle-immune in principle but never tested WHILE the tunnel was refusing - the tunnel recovered before the test was run"
+  },
+  {
+   "id": "open_cds_false_negatives",
+   "priority": 3,
+   "question": "Re-probe the 67 CDS names reported not-available, with exact case.",
+   "why": "sensors.tirePressureWarning is absent from the available list yet demonstrably delivers data, so the not-available set is unproven rather than absent."
+  },
+  {
+   "id": "open_contention_test",
+   "priority": 3,
+   "question": "test_temperatures_survive_sustained_contention is deliberately failing and may be modelling the wrong failure - its 'contended' fake refuses per-request (MOST_BUSY -> -3) while the real wedge is a latch."
+  },
+  {
+   "id": "open_damper_state",
+   "priority": 3,
+   "question": "Where is variable damper state? Flagged as absent by two agents; sits with DSC/VDM, which no agent covered."
+  },
+  {
+   "id": "open_notification",
+   "priority": 3,
+   "question": "Can we arm a MOST Notification on 05.00 and receive the pushed tyre data the stock screen uses?",
+   "state": "--notify built with the format read from public documentation, 5 tests, NOT deployed and never tried on the car",
+   "blocker": "05.00 does not advertise fkt 001, though 000/001/002 are mandatory in the spec and some blocks omit them from the list",
+   "note": "this is the DONGLE-IMMUNE route to tyre pressure; the UDS route via 0x20 is contended. Also: 06.F0 advertises an unexplored function 051.",
+   "caveat": "this is the first thing that WRITES to the car - a Set entering our address in the Vehicle FBlock's notification matrix. No clear is sent on exit because the clear Control code is unverified."
+  },
+  {
+   "id": "open_track_display",
+   "priority": 3,
+   "question": "Build the Track Display: car diagram replacing slots 0-3 (474x347 at x=39), psi on top and temp below, wheel colours from configurable thresholds (defaults <27 yellow, >35 red) via a nested hmiState, and a real top-down A90 Supra outline rather than a generic blob.",
+   "upgrade_available": "use STAT_SOLLDRUCK_WERT (the car's own target pressure, in the same RDC block) instead of hardcoded thresholds"
+  },
+  {
+   "id": "open_yaw_from_dsc",
+   "priority": 3,
+   "question": "Does a G20/G29-generation DSC answer 0xDBD9/0xDBDA/0xDBDB (yaw, lateral, longitudinal)?",
+   "state": "those DIDs exist ONLY in dsc_g11. In dsc_g20 the quantities appear only in fault text, so they reach the DSC over CAN but may not be exposed via 0x22. Largely superseded by the ACSM IMU at 0x4101, which is better specified and at an address already proven to answer."
+  },
+  {
+   "id": "open_cds_log_cap",
+   "priority": 4,
+   "question": "Fix cdsAppend to compare only the payload rather than the timestamped line, and make cds.txt a ring buffer. At 400 lines and 2 entries per 2s poll it goes blind under 7 minutes after boot, which is exactly when it was needed."
+  },
+  {
+   "id": "open_commits",
+   "priority": 4,
+   "question": "~40 commits exist only in this container and have never been pushed to Hyuria/*."
+  },
+  {
+   "id": "open_firmware_acquisition",
+   "priority": 4,
+   "question": "How to get a complete head-unit filesystem for static analysis? PSdZData has no SWFL containers. Options: IDEmu's SWFL/HAR extractor given a firmware package, or pulling /opt/hmi off the car (no tar on QNX, so either pax/cpio if present or an --archive mode in our own collector emitting ustar on stdout)."
+  },
+  {
+   "id": "open_github_142",
+   "priority": 4,
+   "question": "Post the drafted comment on inotbarnacle/ID6_apps_prerelease issue #142 (user must paste - repo access was denied)."
+  },
+  {
+   "id": "open_idemu",
+   "priority": 4,
+   "question": "Is IDEmu viable as an offline plugin test bed?",
+   "blockers": "requires Apple Silicon + macOS 14 (user is on Windows with WSL); plugin support undocumented; no MOST emulation so none of the tunnel work can be exercised there",
+   "value": "would remove the car from the development loop, which is now the bottleneck"
+  }
+ ]
+}

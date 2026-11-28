@@ -8,19 +8,19 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-XML = os.path.join(ROOT, "plugin", "BoostDeck.xml")
+XML = os.path.join(ROOT, "manifests", "BoostDeck.xml")
 ART = os.path.join(ROOT, "plugin", "captions")
 
 def signals():
     out = []
-    for line in open(os.path.join(ROOT, "src", "boost_signals.def"), encoding="utf-8"):
+    for line in open(os.path.join(ROOT, "src", "common", "boost_signals.def"), encoding="utf-8"):
         m = re.match(r'\s*SIGNAL\(\s*(\w+)\s*,\s*"([^"]*)"', line)
         if m:
             out.append(m.group(1))
     return out
 
 def plugin_constants():
-    src = open(os.path.join(ROOT, "src", "plugin.cpp"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "src", "plugins", "boost_deck.cpp"), encoding="utf-8").read()
     out = {}
     for name in ("kCaptionFirst", "kCaptionVerticalFirst", "kVerticalSlot", "kBarCount"):
         m = re.search(r'const unsigned %s = (\d+);' % name, src)

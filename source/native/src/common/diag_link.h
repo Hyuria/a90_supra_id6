@@ -34,6 +34,10 @@ int  diag_link_up(struct diag_link *);
 int  diag_link_request(struct diag_link *, unsigned ecu, const unsigned char *uds, unsigned n,
                        const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                        unsigned timeout_ms, unsigned *negative);
+/* Tear the MOST tunnel down and bring it back up, clearing the lost latch. 1 when up again.
+   A single unanswered target latches that flag, so without this every later request on the link
+   returns -1 untried and reads as a silent module. */
+int  diag_link_reopen(struct diag_link *);
 void diag_link_drop(struct diag_link *);       /* HSFZ: release fd+lock, retry later; MOST: no-op */
 int  diag_link_on_most(const struct diag_link *);
 int  diag_link_lost(const struct diag_link *); /* MOST link gone: a loop worker should exit 1 */

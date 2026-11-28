@@ -9,6 +9,7 @@
 
 fake_req_t fake_req[FAKE_MAX_REQS];
 int fake_nreq;
+int fake_nover;   /* sends past FAKE_MAX_REQS: made but not recorded */
 uint32_t fake_reg_ids[16];
 int fake_reg_n;
 uint32_t fake_reg_session;
@@ -39,7 +40,7 @@ static uint32_t g_event[4];
 
 void fake_dsi_reset(void)
 {
-    fake_nreq = fake_reg_n = fake_nnotify = 0;
+    fake_nreq = fake_nover = fake_reg_n = fake_nnotify = 0;
     fake_reg_session = 0;
     fake_role[0] = 0;
     fake_stop_calls = fake_free_calls = fake_opens = fake_closes = 0;
@@ -152,18 +153,33 @@ int DSIClientSetNotification(void *app, uint32_t attr)
 
 int DSIClientSendRequest(void *app, uint32_t id, uint32_t session, void *stream)
 {
+    static fake_req_t overflow;   /* scratch for sends past the log; never indexed by tests */
     fake_req_t *r;
     (void)app; (void)stream;
     if (fake_send_rc) return fake_send_rc;
-    if (fake_nreq >= FAKE_MAX_REQS) return -1;
-    r = &fake_req[fake_nreq];
+    /* A full request log is a limit of this fake's bookkeeping, not of the transport, so it
+       must not fail the send. It used to `return -1` here, which the DSI client reports as
+       MOST_CLOSED, which latches diag_link's `lost`, which makes the gauge worker exit 1 --
+       so any test busy enough to log 1024 requests failed for a reason that has nothing to
+       do with the code under test. test_temperatures_survive_sustained_contention is exactly
+       that: at ~90% refusal each read costs up to 1+MOST_BUSY_RETRIES sends, so 40 cycles of
+       twelve DIDs plus the OBD block needs several thousand. Past the cap we keep sending and
+       keep firing the hook (fake_dme's reply generator lives there), and only stop recording.
+       fake_nreq deliberately stops at FAKE_MAX_REQS so every existing fake_req[] indexer and
+       fake_dsi_req_count stay in bounds; fake_nover counts what went unrecorded. */
+    if (fake_nreq >= FAKE_MAX_REQS) {
+        r = &overflow;
+        ++fake_nover;
+    } else {
+        r = &fake_req[fake_nreq];
+    }
     r->id = id;
     r->session = session;
     r->n = g_nw;
     memcpy(r->w, g_w, sizeof(fake_write_t) * (size_t)g_nw);
     /* Last, and a release: a thread polling the count only sees whole entries. Sends are serialized by the DSI
        client's send lock, so the plain read of the count here races with nothing that writes it. */
-    __atomic_store_n(&fake_nreq, fake_nreq + 1, __ATOMIC_RELEASE);
+    if (r != &overflow) __atomic_store_n(&fake_nreq, fake_nreq + 1, __ATOMIC_RELEASE);
     if (g_send_hook) g_send_hook(r);
     return 0;
 }

@@ -65,6 +65,8 @@ struct most_ctx {
     int disconnected, thread_exited, closing;
     int waiting, reply_ready, pending_seen;
     uint8_t req[REQ_MAX];
+    uint8_t ecu;             /* the target in flight, for the reply-frame ECU comparison */
+    uint8_t ecu_mismatch;    /* frame ECU when it differed from ecu; 0 when it matched */
     size_t req_len;
     uint8_t *resp;           /* the waiter's buffer; NULL once it must not be written */
     size_t resp_cap;         /* min(caller's cap, MOST_INNER_MAX) */
@@ -135,9 +137,24 @@ static enum uds_result uds_check(const uint8_t *req, size_t req_len, const uint8
         return resp[2] == 0x78 ? UDS_PENDING : UDS_NEGATIVE;
     }
     if (resp[0] != (uint8_t)(req[0] + 0x40)) return UDS_MISMATCH;
-    if (req[0] == 0x22) echo = 2;
-    else if (req[0] == 0x01 || req[0] == 0x19) echo = 1;   /* the PID, the subfunction */
-    else if (req[0] == 0x2C || req[0] == 0x2F) echo = req_len > 3 ? 3 : 2;
+    if (req[0] == 0x22 || req[0] == 0x2E) echo = 2;        /* the DID */
+    else if (req[0] == 0x01 || req[0] == 0x19 || req[0] == 0x21) echo = 1;
+                                        /* the PID, the subfunction, the local identifier */
+    else if (req[0] == 0x31) echo = 3;  /* subfunction + 2-byte routine id, per ISO 14229-1.
+                                           CORRECTED 2026-11-28: this used to say "without
+                                           this, a 71 to ANY routine was accepted as the
+                                           answer to ours", which was not a finding. uds_check
+                                           only ever sees the INNER UDS payload, and the outer
+                                           tunnel routine is already validated in
+                                           most_tunnel_parse. No caller in this tree sends an
+                                           inner 0x31, so this arm is correct but unexercised.
+                                           Kept for when something does. */
+    /* 0x2C: ISO's clearDynamicallyDefinedDataIdentifier may omit the DID ("clear all"), which
+       is a 2-byte request; echo 2 then makes req_len < 1 + echo and the reply is discarded,
+       so such a request could never be matched. ISO's own shape is subFunction + DID, hence
+       1 when the DID is absent. 0x2F echoes DID + control parameter. */
+    else if (req[0] == 0x2C) echo = req_len >= 4 ? 3 : 1;
+    else if (req[0] == 0x2F) echo = req_len > 3 ? 3 : 2;
     if (echo && (req_len < 1 + echo || resp_len < 1 + echo || memcmp(req + 1, resp + 1, echo)))
         return UDS_MISMATCH;
     return UDS_POSITIVE;
@@ -157,14 +174,32 @@ static void h_disconnected(void *u)
     pthread_mutex_unlock(&g_mu);
 }
 
+/* Our own address on the ring. The DSI hands both to us here at connect and they were
+   discarded, which is why arming a MOST Notification looked impossible: Notification's Set
+   takes the DeviceID that the pushes should be sent to, and that is this one. */
+static uint32_t g_own_client;
+static uint16_t g_own_device;
+
 static void h_most_client(void *u, uint32_t client_id, uint16_t device_id)
 {
     struct most_ctx *m = u;
-    (void)client_id; (void)device_id;
     pthread_mutex_lock(&g_mu);
+    g_own_client = client_id;
+    g_own_device = device_id;
     m->have_client = 1;
     wake();
     pthread_mutex_unlock(&g_mu);
+}
+
+int most_own_ids(uint32_t *client, uint16_t *device)
+{
+    int known;
+    pthread_mutex_lock(&g_mu);
+    known = g_own_device != 0 || g_own_client != 0;
+    if (client) *client = g_own_client;
+    if (device) *device = g_own_device;
+    pthread_mutex_unlock(&g_mu);
+    return known;
 }
 
 /* The ring's own enumeration, as the DSI server hands it to us at connect: (device, key) for
@@ -238,6 +273,7 @@ static size_t   g_probe_out_cap, *g_probe_out_len;
 
 static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t n)
 {
+    uint8_t frame_ecu = 0;
     struct most_ctx *m = u;
     static uint8_t inner[MOST_INNER_MAX];   /* static: small DSI thread stack; reports are serialized */
     size_t ilen = 0;
@@ -274,7 +310,17 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
         m->route_nrc = n >= 5 ? p[4] : 0;
         m->route_refused = 1; wake(); goto out;
     }
-    if (most_tunnel_parse(p + 2, n - 2, MOST_ROUTINE, inner, m->resp_cap, &ilen) != 0) goto out;
+    if (most_tunnel_parse(p + 2, n - 2, MOST_ROUTINE, &frame_ecu, inner, m->resp_cap, &ilen) != 0) goto out;
+    /* A reply whose frame names a different target than the request. This is how one
+       module's answer would be attributed to another, and nothing else in the stack can
+       catch it: the routine id is the same on every tunnelled request and the inner UDS
+       echo cannot separate two modules when the request bytes match. It is logged and the
+       reply is still accepted, because every reply frame captured from this car so far
+       carries 0x12 and every request captured was addressed to 0x12 -- an echo and a
+       constant look identical in that data. Capture a reply to a 0x18 request on the car to
+       settle it; if this byte tracks the target, turn this into a `goto out`. */
+    if (frame_ecu != m->ecu)
+        m->ecu_mismatch = frame_ecu;   /* reported by the waiter, not from this thread */
     r = uds_check(m->req, m->req_len, inner, ilen);
     if (r == UDS_MISMATCH) goto out;   /* a reply to some other request */
     if (r == UDS_PENDING) { m->pending_seen = 1; wake(); goto out; }
@@ -399,6 +445,8 @@ enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
         return MOST_CLOSED;
     }
     memcpy(m->req, uds, uds_len);
+    m->ecu = ecu;
+    m->ecu_mismatch = 0;
     m->req_len = uds_len;
     m->resp = resp;
     m->resp_cap = resp_cap < MOST_INNER_MAX ? resp_cap : MOST_INNER_MAX;
@@ -431,12 +479,37 @@ enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
         if (ts_after(&dl, &hard)) dl = hard;
     }
     if (m->closing || m->disconnected || m->thread_exited) rc = MOST_CLOSED;
+    /* reply_ready is tested before route_refused: both can be set, because h_report's guard
+       blocks on reply_ready but not on route_refused, so a refusal belonging to an earlier
+       attempt can land inside this one's window. A refusal cannot legitimately follow a
+       positive reply to the same request, so when we have an answer we keep it -- the old
+       order threw a good reply away and reported MOST_BUSY, which also inflated busy_streak
+       and armed the quiet window for a request that had in fact succeeded. */
+    else if (m->reply_ready) rc = MOST_REPLY;
     else if (m->route_refused)
         /* 21 busyRepeatRequest and 25 noResponseFromSubnetComponent are contention, not a
-           closed route: the gateway is arbitrating with whatever else holds the K-CAN. */
+           closed route: the gateway is arbitrating with whatever else holds the K-CAN.
+           The two codes do mean different things -- 0x21 is the gateway itself busy, 0x25 is
+           the gateway reporting silence from the target it forwarded to -- and it is tempting
+           to treat only 0x21 as retryable. On this car that is wrong. With the OBD dongle
+           polling at ~41 requests/s the DME goes transiently silent, and a retry after
+           MOST_BUSY_PAUSE_MS can land in a gap between the dongle's 30 ms and 125 ms task
+           cycles: DID 0x581E answered 6 of 10 reads with the dongle fitted, which is an
+           intermittent target rather than a dead route. Both codes retry.
+           route_nrc keeps the distinction for diagnosis; only the retry policy is shared.
+           Every other NRC, and a refusal that carried no NRC at all, stays MOST_NOROUTE. */
         rc = (m->route_nrc == 0x21 || m->route_nrc == 0x25) ? MOST_BUSY : MOST_NOROUTE;
-    else if (m->reply_ready) rc = MOST_REPLY;
     else rc = MOST_TIMEOUT;
+    /* One write from the caller's thread, so it cannot be spliced by the DSI thread's own
+       output (see the note in h_report). A mismatch means the reply frame named a different
+       target than we asked for, which is how one module's answer could be read as another's.
+       Accepted for now and only reported: see h_report for why, and what would settle it. */
+    if (m->ecu_mismatch) {
+        char line[96];
+        snprintf(line, sizeof line, "[most] reply frame ecu=%02x for a request to ecu=%02x (accepted)\n",
+                 (unsigned)m->ecu_mismatch, (unsigned)m->ecu);
+        fputs(line, stderr);
+    }
     m->waiting = 0;
     m->resp = NULL;
     m->resp_len = NULL;

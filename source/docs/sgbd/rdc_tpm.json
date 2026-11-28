@@ -1,0 +1,4401 @@
+{
+  "about": "BMW RDC (TPMS) diagnostic map decoded offline from EDIABAS SGBD files for the BoostDeck iDrive app. Read-only use. Nothing here was read from the car.",
+  "generated_for": "A90 GR Supra (BMW electronics, BN2020, NBT Evo ID6)",
+  "source_dir_on_device": "C:\\EC-APPS\\ISTA\\Ecu",
+  "chosen_variant": {
+    "file": "rdcuds.prg",
+    "ecu_self_description": "Reifen Druck Control Low Cost BN2020",
+    "supplier_author": "Huf_Electronics_Bretten_GmbH ENTS4 Rapp",
+    "revision": "3.001",
+    "why": "Only RDC SGBD that self-describes as BN2020 and uses the UDS ($22/$2E) service set; group file g_rdc.grp dispatches by UDS $22 F150 SGBD-Index.",
+    "confirm_on_car_first": "Read DID 0xF150 (SGBD-Index) and check it resolves to rdcuds before applying this map; DID numbering is variant-specific."
+  },
+  "controls": {
+    "xor_key": "0xF7",
+    "readable_strings_before_xor": 2,
+    "readable_strings_after_xor": 13667,
+    "control_a_string_count_rose": true,
+    "control_b_found_REIFENDRUCK": true,
+    "control_b_found_SOLLDRUCK": true,
+    "control_c_pressure_unit_is_bar": true,
+    "all_controls_passed": true
+  },
+  "table_format": {
+    "note": "Scaling was read from the SGBD table directory, not from loose strings. The shipped tools/decode_sgbd.py uses a 4-char minimum printable run, which hides short scalar cells such as \"1.0\"; parse NUL-separated cells from the decoded bytes instead.",
+    "directory_entry": "char[64] name (NUL padded), u32le data_offset, u32le zero, u32le columns, u32le rows  (80 bytes total)",
+    "result_table_columns": [
+      "RESULTNAME",
+      "EINHEIT",
+      "L/H",
+      "DATENTYP",
+      "MASKE",
+      "NAME",
+      "MUL",
+      "DIV",
+      "ADD",
+      "INFO"
+    ],
+    "arg_table_columns": [
+      "ARG",
+      "EINHEIT",
+      "L/H",
+      "DATENTYP",
+      "MASKE",
+      "NAME",
+      "MUL",
+      "DIV",
+      "ADD",
+      "MIN",
+      "MAX",
+      "INFO"
+    ],
+    "did_table_columns": [
+      "ARG",
+      "ID",
+      "RESULTNAME",
+      "INFO",
+      "EINHEIT",
+      "LABEL",
+      "L/H",
+      "DATENTYP",
+      "NAME",
+      "MUL",
+      "DIV",
+      "ADD",
+      "SG_ADR",
+      "SERVICE",
+      "ARG_TABELLE",
+      "RES_TABELLE"
+    ],
+    "conversion_formula": "physical = raw * MUL / DIV + ADD"
+  },
+  "variants_examined": {
+    "kombrdct.prg": {
+      "ecu_self_description": "Instrumentenkombi",
+      "revision": "5.001",
+      "ecu_comment": "-",
+      "has_uds_did_table": true
+    },
+    "mrrdc.prg": {
+      "ecu_self_description": "MRRDC",
+      "revision": "1.100",
+      "ecu_comment": "SGBD für RD (Standalone)",
+      "has_uds_did_table": false
+    },
+    "rdc.prg": {
+      "ecu_self_description": "Reifendruckkontrolle",
+      "revision": "1.2",
+      "ecu_comment": "",
+      "has_uds_did_table": false
+    },
+    "rdc_01.prg": {
+      "ecu_self_description": "RDC-SGBD",
+      "revision": "3.014",
+      "ecu_comment": "",
+      "has_uds_did_table": true
+    },
+    "rdc_03.prg": {
+      "ecu_self_description": "RDC-SGBD",
+      "revision": "1.000",
+      "ecu_comment": "",
+      "has_uds_did_table": true
+    },
+    "rdc_53.prg": {
+      "ecu_self_description": "Reifendruck Control (RDC)",
+      "revision": "4.000",
+      "ecu_comment": "RDC-SGBD fuer Baureihe xxx",
+      "has_uds_did_table": false
+    },
+    "rdc_60.prg": {
+      "ecu_self_description": "Reifendruck Control (RDC)",
+      "revision": "4.000",
+      "ecu_comment": "RDC-SGBD fuer E65, E6x, E9x, E88, E70, E71, RR01, RR2, R56",
+      "has_uds_did_table": false
+    },
+    "rdc_can.prg": {
+      "ecu_self_description": "Reifendruck Control (RDC)",
+      "revision": "1.002",
+      "ecu_comment": "RDC-SGBD fuer E65, E6x, E8x, E9x, E7x, RRxx, R55, R56, R60",
+      "has_uds_did_table": false
+    },
+    "rdc_e65.prg": {
+      "ecu_self_description": "Reifendruck Control",
+      "revision": "1.4",
+      "ecu_comment": "RDC-SGBD fuer E65",
+      "has_uds_did_table": false
+    },
+    "rdc_kbus.prg": {
+      "ecu_self_description": "Reifendruck Control (RDC)",
+      "revision": "2.001",
+      "ecu_comment": "RDC-SGBD fuer E83, E85, R52",
+      "has_uds_did_table": false
+    },
+    "rdckwp.prg": {
+      "ecu_self_description": "Reifen Druck Control Low Cost BN2000",
+      "revision": "2.001",
+      "ecu_comment": "Reifen-Druck-Kontrolle LowCost",
+      "has_uds_did_table": false
+    },
+    "rdcuds.prg": {
+      "ecu_self_description": "Reifen Druck Control Low Cost BN2020",
+      "revision": "3.001",
+      "ecu_comment": "-",
+      "has_uds_did_table": true
+    },
+    "x_rdc.prg": {
+      "ecu_self_description": "Motorrad Reifendruckkontrolle",
+      "revision": "2.000",
+      "ecu_comment": "-",
+      "has_uds_did_table": true
+    },
+    "x_tpm.prg": {
+      "ecu_self_description": "Motorrad Telematik Plattform Modul",
+      "revision": "4.001",
+      "ecu_comment": "-",
+      "has_uds_did_table": true
+    },
+    "x_tpm4g.prg": {
+      "ecu_self_description": "Motorrad TelematicPlatform für 4G",
+      "revision": "1.000",
+      "ecu_comment": "-",
+      "has_uds_did_table": true
+    }
+  },
+  "read_job": {
+    "job": "STATUS_LESEN",
+    "uds": "$22 ReadDataByIdentifier",
+    "args": [
+      "ARGUMENT_SPALTE (one of ARG, ID, LABEL)",
+      "STATUS (value from table SG_FUNKTIONEN)"
+    ],
+    "results_always": [
+      "JOB_STATUS",
+      "_REQUEST",
+      "_RESPONSE"
+    ]
+  },
+  "write_job_do_not_use": {
+    "job": "STEUERN",
+    "uds": "$2E WriteDataByIdentifier",
+    "note": "BoostDeck is read-only. Never issue this job.",
+    "write_dids": [
+      "0xDCC0",
+      "0xDCC6",
+      "0xDCEE"
+    ]
+  },
+  "corner_mapping": {
+    "source_table": "TAB_RDC_RAD_POSITION_NR / TAB_RE_RADPOSITION (verbatim cells)",
+    "codes": {
+      "0": "vorne links (front left)",
+      "1": "vorne rechts (front right)",
+      "2": "hinten links (rear left)",
+      "3": "hinten rechts (rear right)"
+    },
+    "spare_wheel_code_differs_between_tables": {
+      "TAB_RDC_RAD_POSITION_NR": {
+        "4": "Reserverad (nur RDC Gen2)",
+        "5": "unbekannt 1"
+      },
+      "TAB_RE_RADPOSITION": {
+        "4": "unbekannt 1",
+        "5": "Reserverad (nur RDC Gen2)"
+      }
+    },
+    "RE_index_is_not_a_corner": "RE0..RE7 are wheel-electronics (sensor) slots, not corners. The corner comes from STAT_RADPOSITION_RE<n> / STAT_RAD_POSITION_NR, never the index.",
+    "measurement_block_to_corner": "ECU-assigned and variable - read STAT_RAD_POSITION_NR in the same block. Verbatim: \"Die Zuordnung der Bloecke zu den Radpositionen variiert und wird vom SG zugewiesen.\""
+  },
+  "live_pressure_recommendation": {
+    "primary_dids": [
+      "0xDCD5",
+      "0xDCD6",
+      "0xDCD7",
+      "0xDCD8"
+    ],
+    "primary_args": [
+      "STATUS_MESSDATENBLOCK_GEN3_1",
+      "STATUS_MESSDATENBLOCK_GEN3_2",
+      "STATUS_MESSDATENBLOCK_GEN3_3",
+      "STATUS_MESSDATENBLOCK_GEN3_4"
+    ],
+    "pressure_result": "STAT_LETZTER_REIFENDRUCKWERT_WERT",
+    "target_pressure_result": "STAT_SOLLDRUCK_WERT",
+    "corner_result": "STAT_RAD_POSITION_NR",
+    "temperature_result": "STAT_LETZTER_REIFENTEMPERATURWERT_WERT",
+    "staleness_result": "STAT_FOLGEAUSFALL",
+    "scaling_reading": "bar = raw_int16 * 1.0 / 1000.0 + 0.0  (raw is signed, i.e. mbar)",
+    "invalid": "raw -9999 (0xD8F1) => -9.999 bar",
+    "byte_order_caveat": "L/H column is \"-\" for 0xDCD5-0xDCD8 (blank, so big-endian is an INFERENCE here) but \"high\" for 0xDCD9 and 0xDD53 (a reading).",
+    "fallback_did": "0xDCD9 (STATUS_RE_LESEN_DRUCKCODIERUNG): STAT_REIFENDRUCK_RE0..RE7_WERT, same bar/int/1000 scaling, L/H \"high\", 8 sensor slots in one read, but NO wheel position."
+  },
+  "not_live_pressure": {
+    "STAT_BEFUELLDRUCK_RE*_WERT": "fill pressure at a history event (0xDCDE, 0xDD53) - historical snapshot, same bar/int/1000 scaling",
+    "coding_thresholds_0x4000": "EINHEIT kPa, unsigned char, MUL 2.5, DIV 1.0, L/H low, invalid 255 -> kPa = raw * 2.5. Different width/unit/byte order from live pressures."
+  },
+  "ground_truth_prediction": {
+    "observed_tpms_screen_psi": [
+      34,
+      36,
+      36,
+      35
+    ],
+    "observed_bar": [
+      2.34,
+      2.48,
+      2.48,
+      2.41
+    ],
+    "predicted_did": "0xDCD5..0xDCD8, result STAT_LETZTER_REIFENDRUCKWERT_WERT",
+    "arithmetic": "raw = round(psi * 0.0689475729 * 1000); bar = raw / 1000",
+    "predicted_raw_int16_be": {
+      "34psi": 2344,
+      "36psi": 2482,
+      "35psi": 2413
+    },
+    "predicted_raw_hex_be": {
+      "34psi": "0x0928",
+      "36psi": "0x09B2",
+      "35psi": "0x096D"
+    },
+    "display_rounding_window_34psi": "raw 2337-2379 all display as 34 psi",
+    "disconfirming_values": {
+      "little_endian": "0x2809",
+      "2.5_kPa_units": "raw near 937"
+    },
+    "temperature_cross_check": "MOST C09 raw 0x0058,0x005C,0x005C,0x005C under raw-40=degF gives 48,52,52,52 degF; SGBD STAT_LETZTER_REIFENTEMPERATURWERT_WERT is degC as signed char unscaled, so expect about 9,11,11,11."
+  },
+  "dids": [
+    {
+      "arg": "STATUS_CODIERDATEN_LESEN",
+      "did": "0x4000",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen der vorhandenen Codierdaten.",
+      "res_table": "RES_0X4000",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_TPMS_MARKET",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_TPMS_MARKET",
+          "info_de": "US oder EU-Markt: 0 = EU; 1 = US",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_DELAY_PREWARN_ENABLE",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert die Verzögerung der Vorwarnung auf Basis der Fahrzeuggeschwindigkeit: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_PREWARN_ENABLE",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert / deaktiviert die Anzeige der Vorwarnung: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_C_P_CHECK_DIPLAY",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert, deaktiviert die Fortschrittsanzeige im Initialisierungsprozess: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_PREWARN_FUELSTOP",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert, deaktiviert die Vorwarnung beim Tanken: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_PREWARN_IGNITION",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert, deaktiviert die Anzeige der Vorwarnung beim Klemmenwechsel: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_PREC_RESET",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert, deaktviert die Solldruckvorgabe durch den Fahrer: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_RDC_WARN_DELAY",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert, deaktiviert die Verzögerung einer Pannenwarnung: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_PREC_RESET_OFFSET",
+          "unit": "0-n",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_ENABLE_DISABLE",
+          "info_de": "Aktiviert, deaktiviert  die Toleranz der Befüllbombe: 0 = deaktiviert; 1 = aktiviert",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_T_REF_SHIFT_WERT",
+          "unit": null,
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 100.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Temperaturkompensation: 1 = keine Kompensation; 0 = maximale Kompensation",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 100 + 0"
+        },
+        {
+          "result": "STAT_UIA_TH_C_WERT",
+          "unit": "%",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Temperaturkompensierte Warnschwelle (15% - 20%): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UIW_TH_C_WERT",
+          "unit": "%",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Temperaturkompensierte Vorwarnschwelle (10% - 100%): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UIA_TH_NC_WERT",
+          "unit": "%",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Unkompensierte Warnschwelle (15% - 50%): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UIW_TH_NC_WERT",
+          "unit": "%",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Unkompensierte Vorwarnschwelle (10% - 100%): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_P_DIST_PREWARN_MIN_WERT",
+          "unit": "kPa",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 2.5,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Minimaler Abstand zwischen Vorwarnschwelle und Solldruck (0 kPa - 50 kPa): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 2.5 / 1 + 0"
+        },
+        {
+          "result": "STAT_MIN_RCP_FA_WERT",
+          "unit": "kPa",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 2.5,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Mindestdruck für die Vorderachse (200 kPa - 350 kPa): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 2.5 / 1 + 0"
+        },
+        {
+          "result": "STAT_C_MIN_RCP_RA_WERT",
+          "unit": "kPa",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 2.5,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Mindestdruck für die Hinterachse (200 kPa - 350 kPa): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 2.5 / 1 + 0"
+        },
+        {
+          "result": "STAT_DELTA_P_L_R_WERT",
+          "unit": "kPa",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 2.5,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Maximale Druckdifferenz zwischen linker und rechter Seite (20 kPa - 100 kPa): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 2.5 / 1 + 0"
+        },
+        {
+          "result": "STAT_P_INIT_RANGE_MAX_WERT",
+          "unit": "kPa",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 2.5,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Maximale Druckdifferenz der Vorder- und Hinterachse zum Tankklappendruck (20 kPa - 200 kPa): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 2.5 / 1 + 0"
+        },
+        {
+          "result": "STAT_TIMEOUT_PREWARN_WERT",
+          "unit": "min",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Filterzeit zur Ausgabe einer Vorwarnung (2 min - 60 min): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_STAT_DT_AMB_PREWARN_WERT",
+          "unit": "K",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Temperaturdifferenz Reifen zu Aussentemperatur bei der die Vorwarnung deaktiviert wird (0K - 254K): 255 = ungültiger Wert",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_C_DP_TOL_PMIN_WERT",
+          "unit": "kPa",
+          "byte_order_field_LH": "low",
+          "datatype": "unsigned char",
+          "mul": 2.5,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Dieser Parameter definiert den Wert, um den ein vom Fahrer vorgegebener Solldruck maximal korrigiert werden darf, ohne dass vom System eine Meldung ausgegeben wird.",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 2.5 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STEUERN_RADELEKTRONIK_VORGEBEN",
+      "did": "0xDCC0",
+      "uds_service": "2E",
+      "uds_service_name": "WriteDataByIdentifier",
+      "access": "WRITE - DO NOT USE",
+      "invoke_via_job": "STEUERN",
+      "info_de": "Radelektronik vorgeben. Der Job weist der Radelektronik die durch das 1.Argument angewählt wurde, ihre Position am Fahrzeug zu (z.B. vorn rechts). Die Radelektronik kennt sonst ihre Position im Fahrzeug nicht. Sie kennt nur ihre ID.",
+      "res_table": null,
+      "arg_table": "ARG_0XDCC0",
+      "results": [],
+      "arguments": [
+        {
+          "result": "RE_ID",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "ID der Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "RE_POS",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Position der Radelektronik: 0 = vorne links,  1 = vorne rechts, 2 = hinten links, 3 = hinten rechts, 4 = Reserverad(nur RDC Gen2), 5, 6, 7, 8, 9 = Radposition nicht bekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        }
+      ]
+    },
+    {
+      "arg": "STEUERN_DIGITAL_RDC",
+      "did": "0xDCC6",
+      "uds_service": "2E",
+      "uds_service_name": "WriteDataByIdentifier",
+      "access": "WRITE - DO NOT USE",
+      "invoke_via_job": "STEUERN",
+      "info_de": "Setzen diverser Bandmodi Achtung: Busdiagnose und Tests im Stand nur mit RDC Generation2",
+      "res_table": null,
+      "arg_table": "ARG_0XDCC6",
+      "results": [],
+      "arguments": [
+        {
+          "result": "FUNKTIONSNR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_STEUERFUNKTIONEN",
+          "info_de": "1 = BANDMODE - Bandmode; 2 = ER_FAHRT - Eigenraderkennung bei Fahrt; 3 = ER_STAND - Eigenraderkennung im Stand (Gen2); 4 = TEST_ER_FAHRT - Empfang der Eigenraeder bei Fahrt pruefen; 5 = TEST_ER_STAND - Empfang der Eigenraeder im Stand pruefen (Gen2); 6 = RDCBUS_DIAG - Stromdiagnose LIN-Teilnehmer (Gen2); 7 = SOLLDRUCK_SCHREIBEN - aktuelle Reifendruckwerte als Sollwert; 8 = CAL_REQUEST - Kalibrieranforderung; 9 = ER_FAHRT_OHNE_TRIGGER - Eigenraderkennung bei Fahrt ohne Auswertung Triggerbit (Gen3); 10 = TEST_ER_FAHRT_OHNE_TRIGGER = Empfang der Eigenraeder bei Fahrt pruefen ohne Auswertung Triggerbit (Gen3)",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "AKTIONSNR",
+          "unit": "0/1",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "1 - SET; 0 - RESET",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        }
+      ]
+    },
+    {
+      "arg": "STATUS_HS_WARNUNGSZAEHLER_LESEN",
+      "did": "0xDCC8",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen der Warnungszaehler des Historienspeichers",
+      "res_table": "RES_0XDCC8",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_ZAEHLER_HARTE_WARNUNG_VL_WERT",
+          "unit": null,
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler der harten Warnungen vorne links",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_HARTE_WARNUNG_VR_WERT",
+          "unit": null,
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler der harten Warnungen vorne rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_HARTE_WARNUNG_HL_WERT",
+          "unit": null,
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler der harten Warnungen hinten links",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_HARTE_WARNUNG_HR_WERT",
+          "unit": null,
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler der harten Warnungen hinten rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_HARTE_WARNUNG_XX_WERT",
+          "unit": null,
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler der harten Warnungen waehrend ER Verlust",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_ZAEHLER_WEICHE_WARNUNG_LESEN",
+      "did": "0xDCD3",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen der Zaehler aus dem Historienspeicher, welche die Auftretenshaeufigkeit der weichen Warnung wiedergeben.",
+      "res_table": "RES_0XDCD3",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_ZAEHLER_WEICHE_WARNUNG_VL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler weiche Warnung vorne links",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_WEICHE_WARNUNG_VR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler weiche Warnung vorne rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_WEICHE_WARNUNG_HL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler weiche Warnung hinten links",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_WEICHE_WARNUNG_HR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler weiche Warnung hinten rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ZAEHLER_WEICHE_WARNUNG_XX",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zaehler weiche Warnung waehrend ER Verlust",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_RDC_GEN3_LESEN",
+      "did": "0xDCD4",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Status Abfrage",
+      "res_table": "RES_0XDCD4",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_EIGENRAEDER_BEKANNT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_BEKANNT_NICHT_BEKANNT",
+          "info_de": "Alle Eigenraeder sind bekannt: 0 = nicht bekannt; 1 = bekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOS_ER_BEKANNT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_BEKANNT_NICHT_BEKANNT",
+          "info_de": "Radpositionen aller Eigenraeder sind bekannt: 0 = nicht bekannt; 1 = bekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOS_UEBERPRUEFT_BESTAETIGT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_CONFIRMED",
+          "info_de": "Alle Radpositionen sind ueberprueft und bestaetigt: 0 = nicht bestätigt; 1 = bestätigt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_DTC_INACTIVE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_DTC_ACTIVE",
+          "info_de": "Aktiver DTC Fehler mit Warnlampe im Fehlerspeicher vorhanden: 0 = DTC inaktiv; 1 = DTC aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_KAL_ANFORDERUNG_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_CAL_ACTIVE",
+          "info_de": "Kalibrieranforderung steht an: 0 = Kalibrieranforderung inaktiv; 1 = Kalibrieranforderung aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RAD_ZUORDNUNG_TIMEOUT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_TIMEOUT",
+          "info_de": "Radzuordnung konnte nicht abgeschlossen werden: 0 = kein Timeout; 1 = Timeout",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BANDMODE_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_BANDMODE_ACTIVE",
+          "info_de": "Abfrage ob Bandmode im RDC aktiviert ist: 0 = Bandmode inaktiv ; 1 = Bandmode aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ER_ERKENNUNG_FAHRT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_STARTED",
+          "info_de": "Eigenraderkennung waehrend der Fahrt wurde gestartet: 0 = nicht gestartet 1 = gestartet",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_TEST_EIGENRAD_FAHRT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_STARTED",
+          "info_de": "Test-Eigenraderkennung in Fahrt wurde gestartet: 0 = nicht gestartet , 1 = gestartet",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_TEST_EIGENRAD_STAND",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_STARTED",
+          "info_de": "Test-Eigenraderkennung im Stand wurde gestartet: 0 = nicht gestartet, 1 = gestartet",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ER_FAHRT_VTHRS_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Geschwindigkeitsschwelle fuer Eigenraderkennung bei Fahrt aktiviert : 0 = inaktiv , 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_BM_TIMEOUT_ACTIVE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Bandmode Timeout laeuft : 0 = inaktiv , 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_UNSPEZIFISCH_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Harte Warnung unspezifisch, aktiv: 0 = inaktiv ; 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_VL_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Harte Warnung vorne links, aktiv: 0 = inaktiv ; 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_VR_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Harte Warnung vorne rechts, aktiv: 0 = inaktiv ; 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_HL_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Harte Warnung hinten links, aktiv: 0 = inaktiv ; 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_HR_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Harte Warnung hinten rechts, aktiv: 0 = inaktiv ; 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_KL_15_EIN",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_ON_OFF",
+          "info_de": "Klemme 15 EIN : 0 = AUS, 1 = EIN",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_MOTOR_LAEUFT_EIN",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_ON_OFF",
+          "info_de": "Motor läuft : 0 = Aus ; 1 = EIN",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_FZG_FAEHRT",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_VEHICLE_RUNNING",
+          "info_de": "Signal Fahrzeug fährt : 0 = steht , 1 = fährt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ERKENNUNG_ALLE_RE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_DETECTED",
+          "info_de": "Alle Radelektroniken erkannt : 0 = nicht erkannt 1 = erkannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ERKENNUNG_ZUVIELE_RE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_DETECTED",
+          "info_de": "Zu viele Radelektroniken erkannt : 0 = nicht erkannt , 1 = erkannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_STOERSENDER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Funkstoerung vorhanden : 0 = inaktiv , 1 = aktiv",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_FREQUENZ_WERT",
+          "unit": "MHz",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Gibt die aktuelle RF-Frequenz zurück. Die Frequenz ist abhaengig von der Codierung. (315 oder 433). Angabe in MHz",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_GEN3_1",
+      "did": "0xDCD5",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Mit dem Job STATUS_MESSDATENBLOCK_GEN3_1 werden die Daten aus dem Messdatenblock 1 gelesen. Die Zuordnung der Blöcke zu den Radpositionen variiert und wird vom SG zugewiesen.",
+      "res_table": "RES_0XDCD5",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_IDENTIFIER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik Identifier",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RAD_POSITION_NR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Ausgelesene Radposition des Identifiers (Messblock) wurde vom SG der jeweiligen Position zugewiesen. Position der Radelektronik: 0 = vorne links,  1 = vorne rechts, 2 = hinten links, 3 = hinten rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENDRUCKWERT_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzer gültiger Reifendruckwert der vom ausgewählten Rad zurückgeliefert wird",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENTEMPERATURWERT_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzte gültige Reifentemperatur des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SOLLDRUCK_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Vorgegebener Solldruck des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_GUTEMPFAENGE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl korrekt empfangener Telegramme vom ausgewählten Rad",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_AUSBEUTE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Telegrammausbeute vom ausgewählten Rad in Prozent",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RSSI_PEGEL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "RSSI - Pegel der ID [Einheit: AD Wandler-Einheiten]",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Verbleibende Restlebensdauer der Batterie am Radsensor in Monaten",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Status Meldung der Radelektronik des angewählten Rads.",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Pannen Warnung vom angewählten Rad, 0= Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_POS_CHANGED",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_CHANGED",
+          "info_de": "Radelektronik ID vom angewählten Rad hat sich geändert, 0 = nicht geändert, 1 = geändert, FF= Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_OVERHEAT_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Überhitzungsmeldung der Radelektronik vom angewählten Rad, 0 = Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_DREHRICHTUNG",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_DREHRICHTUNG",
+          "info_de": "Drehrichtung des Rades  0=Stillstand 1=rechts 2=links 3=unbekannt 255=nicht definiert",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_FOLGEAUSFALL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl Zeitintervalle (typ. 60s) seit letztem Telegrammempfang",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_GEN3_2",
+      "did": "0xDCD6",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Mit dem Job STATUS_MESSDATENBLOCK_GEN3_2 werden die Daten aus dem Messdatenblock 2 gelesen. Die Zuordnung der Blöcke zu den Radpositionen variiert und wird vom SG zugewiesen.",
+      "res_table": "RES_0XDCD6",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_IDENTIFIER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik Identifier",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RAD_POSITION_NR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Ausgelesene Radposition des Identifiers (Messblock) wurde vom SG der jeweiligen Position zugewiesen. Position der Radelektronik: 0 = vorne links,  1 = vorne rechts, 2 = hinten links, 3 = hinten rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENDRUCKWERT_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzer gültiger Reifendruckwert der vom ausgewählten Rad zurückgeliefert wird",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENTEMPERATURWERT_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzte gültige Reifentemperatur des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SOLLDRUCK_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Vorgegebener Solldruck des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_GUTEMPFAENGE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl korrekt empfangener Telegramme vom ausgewählten Rad",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_AUSBEUTE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Telegrammausbeute vom ausgewählten Rad in Prozent",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RSSI_PEGEL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "RSSI - Pegel der ID [Einheit: AD Wandler-Einheiten]",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Verbleibende Restlebensdauer der Batterie am Radsensor in Monaten",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Status Meldung der Radelektronik des angewählten Rads.",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Pannen Warnung vom angewählten Rad, 0= Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_POS_CHANGED",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_CHANGED",
+          "info_de": "Radelektronik ID vom angewählten Rad hat sich geändert, 0 = nicht geändert, 1 = geändert, FF= Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_OVERHEAT_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Überhitzungsmeldung der Radelektronik vom angewählten Rad, 0 = Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_DREHRICHTUNG",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_DREHRICHTUNG",
+          "info_de": "Drehrichtung des Rades  0=Stillstand 1=rechts 2=links 3=unbekannt 255=nicht definiert",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_FOLGEAUSFALL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl Zeitintervalle (typ. 60s) seit letztem Telegrammempfang",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_GEN3_3",
+      "did": "0xDCD7",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Mit dem Job STATUS_MESSDATENBLOCK_GEN3_3 werden die Daten aus dem Messdatenblock 3 gelesen. Die Zuordnung der Blöcke zu den Radpositionen variiert und wird vom SG zugewiesen.",
+      "res_table": "RES_0XDCD7",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_IDENTIFIER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik Identifier",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RAD_POSITION_NR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Ausgelesene Radposition des Identifiers (Messblock) wurde vom SG der jeweiligen Position zugewiesen. Position der Radelektronik: 0 = vorne links,  1 = vorne rechts, 2 = hinten links, 3 = hinten rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENDRUCKWERT_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzer gültiger Reifendruckwert der vom ausgewählten Rad zurückgeliefert wird",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENTEMPERATURWERT_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzte gültige Reifentemperatur des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SOLLDRUCK_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Vorgegebener Solldruck des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_GUTEMPFAENGE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl korrekt empfangener Telegramme vom ausgewählten Rad",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_AUSBEUTE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Telegrammausbeute vom ausgewählten Rad in Prozent",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RSSI_PEGEL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "RSSI - Pegel der ID [Einheit: AD Wandler-Einheiten]",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Verbleibende Restlebensdauer der Batterie am Radsensor in Monaten",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Status Meldung der Radelektronik des angewählten Rads.",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Pannen Warnung vom angewählten Rad, 0= Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_POS_CHANGED",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_CHANGED",
+          "info_de": "Radelektronik ID vom angewählten Rad hat sich geändert, 0 = nicht geändert, 1 = geändert, FF= Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_OVERHEAT_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Überhitzungsmeldung der Radelektronik vom angewählten Rad, 0 = Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_DREHRICHTUNG",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_DREHRICHTUNG",
+          "info_de": "Drehrichtung des Rades  0=Stillstand 1=rechts 2=links 3=unbekannt 255=nicht definiert",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_FOLGEAUSFALL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl Zeitintervalle (typ. 60s) seit letztem Telegrammempfang",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_GEN3_4",
+      "did": "0xDCD8",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Mit dem Job STATUS_MESSDATENBLOCK_GEN3_4 werden die Daten aus dem Messdatenblock 4 gelesen. Die Zuordnung der Blöcke zu den Radpositionen variiert und wird vom SG zugewiesen.",
+      "res_table": "RES_0XDCD8",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_IDENTIFIER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik Identifier",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RAD_POSITION_NR",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Ausgelesene Radposition des Identifiers (Messblock) wurde vom SG der jeweiligen Position zugewiesen. Position der Radelektronik: 0 = vorne links,  1 = vorne rechts, 2 = hinten links, 3 = hinten rechts",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENDRUCKWERT_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzer gültiger Reifendruckwert der vom ausgewählten Rad zurückgeliefert wird",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_LETZTER_REIFENTEMPERATURWERT_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Letzte gültige Reifentemperatur des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SOLLDRUCK_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Vorgegebener Solldruck des ausgewählten Rads",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_GUTEMPFAENGE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl korrekt empfangener Telegramme vom ausgewählten Rad",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_AUSBEUTE",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Telegrammausbeute vom ausgewählten Rad in Prozent",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RSSI_PEGEL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "RSSI - Pegel der ID [Einheit: AD Wandler-Einheiten]",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Verbleibende Restlebensdauer der Batterie am Radsensor in Monaten",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Status Meldung der Radelektronik des angewählten Rads.",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_HARTE_WARNUNG_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Pannen Warnung vom angewählten Rad, 0= Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_POS_CHANGED",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_CHANGED",
+          "info_de": "Radelektronik ID vom angewählten Rad hat sich geändert, 0 = nicht geändert, 1 = geändert, FF= Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_OVERHEAT_AKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_AKTIV_INAKTIV",
+          "info_de": "Überhitzungsmeldung der Radelektronik vom angewählten Rad, 0 = Inaktiv, 1 = aktiv, FF = Signal unbekannt",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_DREHRICHTUNG",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_DREHRICHTUNG",
+          "info_de": "Drehrichtung des Rades  0=Stillstand 1=rechts 2=links 3=unbekannt 255=nicht definiert",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_FOLGEAUSFALL",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Anzahl Zeitintervalle (typ. 60s) seit letztem Telegrammempfang",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_RE_LESEN_DRUCKCODIERUNG",
+      "did": "0xDCD9",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen Druckcodierung",
+      "res_table": "RES_0XDCD9",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_IDENTIFIER_RE0_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE0",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE0_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE0 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE0_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE0 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE0_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE0 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE1_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE1",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE1_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE1 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE1_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE1 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE1_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE1 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE2_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE2",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE2_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE2 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE2_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE2 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE2_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE2 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE3_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE3",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE3_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE3 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE3_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE3 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE3_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE3 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE4_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE4",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE4_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE4 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE4_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE4 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE4_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE4 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE5_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE5",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE5_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE5 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE5_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE5 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE5_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE5 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE6_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE6",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE6_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE6 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE6_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE6 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE6_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE6 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RE_IDENTIFIER_RE7_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned long",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": null,
+          "info_de": "Identifier Radelektronik RE7",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        },
+        {
+          "result": "STAT_REIFENDRUCK_RE7_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert Radelektronik RE7 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_RESTLEBENSDAUER_RE7_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Restlebensdauer Radelektronik RE7 in Monaten (-999 Monate => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999,
+            "value": -999,
+            "unit": "months"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_EMPFANGSZAEHLER_RE7_WERT",
+          "unit": null,
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Empfangszaehler Radelektronik RE7 (255 => ungueltig)",
+          "invalid_sentinel": {
+            "raw": 255,
+            "value": 255,
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_GEN3_1",
+      "did": "0xDCDA",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen eines Warnereignisses des Historienspeichers. Warnereignis 1",
+      "res_table": "RES_0XDCDA",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_KILOMETERSTAND_WERT",
+          "unit": "km",
+          "byte_order_field_LH": "-",
+          "datatype": "long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Kilometerstand (-999999 km => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999999,
+            "value": -999999,
+            "unit": "km"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SYSTEMFLAGS_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Systemflags",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_REIFENDRUCK_PANNENRAD_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert des Pannenauslösenden Rades (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_REIFENTEMPERATUR_PANNENRAD_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifentemperaturwert des Pannenauslösenden Rades (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS_PANNENRAD_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik-Status des Pannenauslösenden Rades",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_PANNENRAD",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition des Pannenauslösenden Rades",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_PANNENRAD_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert des Pannenauslösenden Rades (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_PANNENRAD_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert des Pannenauslösenden Rades (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_GEN3_2",
+      "did": "0xDCDB",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen eines Warnereignisses des Historienspeichers. Warnereignis 2",
+      "res_table": "RES_0XDCDB",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_KILOMETERSTAND_WERT",
+          "unit": "km",
+          "byte_order_field_LH": "-",
+          "datatype": "long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Kilometerstand (-999999 km => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999999,
+            "value": -999999,
+            "unit": "km"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SYSTEMFLAGS_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Systemflags",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_REIFENDRUCK_PANNENRAD_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert des Pannenauslösenden Rades (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_REIFENTEMPERATUR_PANNENRAD_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifentemperaturwert des Pannenauslösenden Rades (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS_PANNENRAD_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik-Status des Pannenauslösenden Rades",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_PANNENRAD",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition des Pannenauslösenden Rades",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_PANNENRAD_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert des Pannenauslösenden Rades (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_PANNENRAD_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert des Pannenauslösenden Rades (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_GEN3_3",
+      "did": "0xDCDC",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen eines Warnereignisses des Historienspeichers. Warnereignis 3",
+      "res_table": "RES_0XDCDC",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_KILOMETERSTAND_WERT",
+          "unit": "km",
+          "byte_order_field_LH": "-",
+          "datatype": "long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Kilometerstand (-999999 km => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999999,
+            "value": -999999,
+            "unit": "km"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SYSTEMFLAGS_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Systemflags",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_REIFENDRUCK_PANNENRAD_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifendruckwert des Pannenauslösenden Rades (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_REIFENTEMPERATUR_PANNENRAD_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Reifentemperaturwert des Pannenauslösenden Rades (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_STATUS_PANNENRAD_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Radelektronik-Status des Pannenauslösenden Rades",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_PANNENRAD",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition des Pannenauslösenden Rades",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_PANNENRAD_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert des Pannenauslösenden Rades (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_PANNENRAD_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert des Pannenauslösenden Rades (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_KALIBRIEREREIGNIS_GEN3",
+      "did": "0xDCDE",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen eines Kalibrierereignisses des Historienspeichers.",
+      "res_table": "RES_0XDCDE",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_KILOMETERSTAND_WERT",
+          "unit": "km",
+          "byte_order_field_LH": "-",
+          "datatype": "long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Kilometerstand (-999999 km => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999999,
+            "value": -999999,
+            "unit": "km"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SYSTEMFLAGS_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Systemflags",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE0",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition Radelektronik RE0",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE0_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert  Radelektronik RE0 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE0_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE0 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE1",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition Radelektronik RE1",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE1_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert Radelektronik RE1 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE1_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE1 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE2",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition Radelektronik RE2",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE2_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert Radelektronik RE2 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE2_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE2 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE3",
+          "unit": "0-n",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Radposition Radelektronik RE3",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE3_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "-",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert Radelektronik RE3 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE3_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "-",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE3 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_INAKTIVEREIGNIS_GEN3",
+      "did": "0xDCDF",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Auslesen eines Inaktivereignisses des Historienspeichers. Inaktivereignis 1",
+      "res_table": "RES_0XDCDF",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_KILOMETERSTAND_WERT",
+          "unit": "km",
+          "byte_order_field_LH": "-",
+          "datatype": "long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Kilometerstand (-999999 km => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999999,
+            "value": -999999,
+            "unit": "km"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SYSTEMFLAGS_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Systemflags",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_INTERNER_FEHLERCODE_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "SG-interner Fehlercode",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STEUERN_SOLLDRUCK_VORGEBEN",
+      "did": "0xDCEE",
+      "uds_service": "2E",
+      "uds_service_name": "WriteDataByIdentifier",
+      "access": "WRITE - DO NOT USE",
+      "invoke_via_job": "STEUERN",
+      "info_de": "Vorgabe Sollwert Reifendruck",
+      "res_table": null,
+      "arg_table": "ARG_0XDCEE",
+      "results": [],
+      "arguments": [
+        {
+          "result": "SOLLDRUCK",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned int",
+          "mul": 1000.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Sollwert Raddruck für Radelektronik",
+          "invalid_sentinel": null,
+          "min": 3.0,
+          "max": 4.8,
+          "conversion_reading": "value = raw * 1000 / 1 + 0"
+        },
+        {
+          "result": "RADPOS",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": null,
+          "div": null,
+          "add": null,
+          "enum_table": "TAB_RDC_RAD_POSITION_NR",
+          "info_de": "Position Rad",
+          "invalid_sentinel": null,
+          "conversion_reading": null,
+          "scaling_columns_blank": true
+        }
+      ]
+    },
+    {
+      "arg": "STATUS_HS_INAKTIVEREIGNIS_GEN3_DATUM",
+      "did": "0xDD4C",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Ergaenzung zum Datum inaktives Ereignis",
+      "res_table": "RES_0XDD4C",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_DATUM_WERT",
+          "unit": "d",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Datum zum Inaktivereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UHRZEIT_WERT",
+          "unit": "h",
+          "byte_order_field_LH": "low",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Uhrzeit zum Inaktivereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_INAKTIV_ZAEHLER_LESEN",
+      "did": "0xDD4D",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Zähler für Inaktiv-Ereignisse",
+      "res_table": "SG_FUNKTIONEN (inline)",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_ZAEHLER_INAKTIV",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zähler für Inaktiv-Ereignisse",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0",
+          "defined_inline_in_SG_FUNKTIONEN": true
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_KALIBRIEREREIGNIS_GEN3_DATUM",
+      "did": "0xDD4E",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Datum fuer Kalibrierereignisse",
+      "res_table": "RES_0XDD4E",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_DATUM_WERT",
+          "unit": "d",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Datum zum Kalibrierereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UHRZEIT_WERT",
+          "unit": "h",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Uhrzeit zum Kalibrierereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_KALIBRIER_ZAEHLER_LESEN",
+      "did": "0xDD4F",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Zähler für Kalibrierereignisse",
+      "res_table": "SG_FUNKTIONEN (inline)",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_ZAEHLER_KALIBRIERUNG",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zähler für Kalibrierereignisse",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0",
+          "defined_inline_in_SG_FUNKTIONEN": true
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_GEN3_1_DATUM",
+      "did": "0xDD50",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Datum fuer Warnereignis 1",
+      "res_table": "RES_0XDD50",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_DATUM_WERT",
+          "unit": "d",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Datum zum Warnereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UHRZEIT_WERT",
+          "unit": "h",
+          "byte_order_field_LH": "low",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Uhrzeit zum Warnereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_GEN3_2_DATUM",
+      "did": "0xDD51",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Datum fuer Warnereignis 2",
+      "res_table": "RES_0XDD51",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_DATUM_WERT",
+          "unit": "d",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Datum zum Warnereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UHRZEIT_WERT",
+          "unit": "h",
+          "byte_order_field_LH": "low",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Uhrzeit zum Warnereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_GEN3_3_DATUM",
+      "did": "0xDD52",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Datum fuer Warnereignis 3",
+      "res_table": "RES_0XDD52",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_DATUM_WERT",
+          "unit": "d",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Datum zum Warnereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UHRZEIT_WERT",
+          "unit": "h",
+          "byte_order_field_LH": "low",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Uhrzeit zum Warnereignis. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARNEREIGNIS_RUECKNAHME",
+      "did": "0xDD53",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Rücknahme Warnung",
+      "res_table": "RES_0XDD53",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_DATUM_WERT",
+          "unit": "d",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Datum zum Warnereignis_Ruecknahme. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_UHRZEIT_WERT",
+          "unit": "h",
+          "byte_order_field_LH": "high",
+          "datatype": "string[9]",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Uhrzeit zum Warnereignis_Ruecknahme. 99.99.99 => ungültig",
+          "invalid_sentinel": {
+            "raw": null,
+            "value": "99.99.99",
+            "unit": null
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_KILOMETERSTAND_WERT",
+          "unit": "km",
+          "byte_order_field_LH": "high",
+          "datatype": "long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Kilometerstand (-999999 km => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -999999,
+            "value": -999999,
+            "unit": "km"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_SYSTEMFLAGS_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned long",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Systemflags",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE0",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_RADPOSITION",
+          "info_de": "Radposition Radelektronik RE0",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE0_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert  Radelektronik RE0 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE0_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "high",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE0 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE1",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_RADPOSITION",
+          "info_de": "Radposition Radelektronik RE1",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE1_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert  Radelektronik RE1(-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE1_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "high",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE1 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE2",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_RADPOSITION",
+          "info_de": "Radposition Radelektronik RE2",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE2_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert  Radelektronik RE2 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE2_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "high",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE2 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADPOSITION_RE3",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_RADPOSITION",
+          "info_de": "Radposition Radelektronik RE3",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLDRUCK_RE3_WERT",
+          "unit": "bar",
+          "byte_order_field_LH": "high",
+          "datatype": "int",
+          "mul": 1.0,
+          "div": 1000.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelldruckwert  Radelektronik RE3 (-9.999 bar => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -9999,
+            "value": -9.999,
+            "unit": "bar"
+          },
+          "conversion_reading": "value = raw * 1 / 1000 + 0"
+        },
+        {
+          "result": "STAT_BEFUELLTEMPERATUR_RE3_WERT",
+          "unit": "°C",
+          "byte_order_field_LH": "high",
+          "datatype": "char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Befuelltemperaturwert Radelektronik RE3 (-99 °C => ungueltig)",
+          "invalid_sentinel": {
+            "raw": -99,
+            "value": -99,
+            "unit": "°C"
+          },
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_HS_WARN_RUECKNAHME_ZAEHLER_LESEN",
+      "did": "0xDD54",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Zähler für Warnungsrücknahmen durch Luftnachfüllen oder Radtausch.",
+      "res_table": "SG_FUNKTIONEN (inline)",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_ZAEHLER_WARN_RUECKNAHME",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Zähler für Warnungsrücknahmen durch Luftnachfüllen oder Radtausch.",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0",
+          "defined_inline_in_SG_FUNKTIONEN": true
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_APPLBOTSCHAFT_AKTIV",
+      "did": "0xDD55",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Applikationsbotschaft 7D4 ein/ausgeschaltet",
+      "res_table": "SG_FUNKTIONEN (inline)",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_APPLBOTSCHAFT",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_APPLBOTSCHAFT",
+          "info_de": "Applikationsbotschaft 7D4 ein/ausgeschaltet",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0",
+          "defined_inline_in_SG_FUNKTIONEN": true
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_AK_1",
+      "did": "0xDD56",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Ergaenzung fuer Messdatenblock 1 wegen AK Protokoll",
+      "res_table": "RES_0XDD56",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_HERSTELLER",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_HERSTELLER",
+          "info_de": "RE-Hersteller",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_SENDEMODE",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_SENDEMODE",
+          "info_de": "Sendemode der Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_FEHLER_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Fehlercode Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ROLLSWITCH",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_ROLLSWITCH",
+          "info_de": "Status Rollswitch",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_TELEGRAMMTYP",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_TELEGRAMMTYP",
+          "info_de": "Telegrammtyp",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_AK_2",
+      "did": "0xDD57",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Ergaenzung fuer Messdatenblock 2 wegen AK Protokoll",
+      "res_table": "RES_0XDD57",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_HERSTELLER",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_HERSTELLER",
+          "info_de": "RE-Hersteller",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_SENDEMODE",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_SENDEMODE",
+          "info_de": "Sendemode der Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_FEHLER_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Fehlercode Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ROLLSWITCH",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_ROLLSWITCH",
+          "info_de": "Status Rollswitch",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_TELEGRAMMTYP",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_TELEGRAMMTYP",
+          "info_de": "Telegrammtyp",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_AK_3",
+      "did": "0xDD58",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Ergaenzung fuer Messdatenblock 3 wegen AK Protokoll",
+      "res_table": "RES_0XDD58",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_HERSTELLER",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_HERSTELLER",
+          "info_de": "RE-Hersteller",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_SENDEMODE",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_SENDEMODE",
+          "info_de": "Sendemode der Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_FEHLER_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Fehlercode Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ROLLSWITCH",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_ROLLSWITCH",
+          "info_de": "Status Rollswitch",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_TELEGRAMMTYP",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_TELEGRAMMTYP",
+          "info_de": "Telegrammtyp",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "arg": "STATUS_MESSDATENBLOCK_AK_4",
+      "did": "0xDD59",
+      "uds_service": "22",
+      "uds_service_name": "ReadDataByIdentifier",
+      "access": "read",
+      "invoke_via_job": "STATUS_LESEN",
+      "info_de": "Ergaenzung fuer Messdatenblock 4 wegen AK Protokoll",
+      "res_table": "RES_0XDD59",
+      "arg_table": null,
+      "results": [
+        {
+          "result": "STAT_RE_HERSTELLER",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_HERSTELLER",
+          "info_de": "RE-Hersteller",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_SENDEMODE",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_SENDEMODE",
+          "info_de": "Sendemode der Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_RADELEKTRONIK_FEHLER_WERT",
+          "unit": "HEX",
+          "byte_order_field_LH": "-",
+          "datatype": "unsigned int",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": null,
+          "info_de": "Fehlercode Radelektronik",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_ROLLSWITCH",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_ROLLSWITCH",
+          "info_de": "Status Rollswitch",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        },
+        {
+          "result": "STAT_TELEGRAMMTYP",
+          "unit": "0-n",
+          "byte_order_field_LH": "high",
+          "datatype": "unsigned char",
+          "mul": 1.0,
+          "div": 1.0,
+          "add": 0.0,
+          "enum_table": "TAB_RE_TELEGRAMMTYP",
+          "info_de": "Telegrammtyp",
+          "invalid_sentinel": null,
+          "conversion_reading": "value = raw * 1 / 1 + 0"
+        }
+      ],
+      "arguments": []
+    }
+  ],
+  "enums": {
+    "TAB_RDC_AKTIV_INAKTIV": {
+      "0x00": "inaktiv",
+      "0x01": "aktiv",
+      "0x02": "Tankstop",
+      "0x03": "Gateway oder Antennenfehler",
+      "0x04": "Weiche Warnung aktiv",
+      "0xFF": "Signal unbekannt"
+    },
+    "TAB_RDC_BANDMODE_ACTIVE": {
+      "0": "Bandmode inaktiv",
+      "1": "Bandmode aktiv",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_BEKANNT_NICHT_BEKANNT": {
+      "0": "nicht bekannt",
+      "1": "bekannt",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_CAL_ACTIVE": {
+      "0": "Kalibrieranforderung inaktiv",
+      "1": "Kalibrieranforderung aktiv",
+      "2": "Kalibrierung abgewiesen",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_CHANGED": {
+      "0": "nicht geändert",
+      "1": "geändert",
+      "255": "Signal unbekannt"
+    },
+    "TAB_RDC_CONFIRMED": {
+      "0": "nicht bestätigt",
+      "1": "bestätigt",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_DETECTED": {
+      "0": "nicht erkannt",
+      "1": "erkannt",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_DTC_ACTIVE": {
+      "0": "DTC inaktiv",
+      "1": "DTC aktiv",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_ENABLE_DISABLE": {
+      "0": "deaktiviert",
+      "1": "aktiviert",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_ON_OFF": {
+      "0": "aus",
+      "1": "ein",
+      "9": "nicht bedient",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_RAD_DREHRICHTUNG": {
+      "0": "Stillstand",
+      "1": "rechts",
+      "2": "links",
+      "3": "unbekannt",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_RAD_POSITION_NR": {
+      "0": "vorne links",
+      "1": "vorne rechts",
+      "2": "hinten links",
+      "3": "hinten rechts",
+      "5": "unbekannt 1",
+      "4": "Reserverad (nur RDC Gen2)",
+      "6": "unbekannt 2",
+      "7": "unbekannt 3",
+      "8": "unbekannt 4",
+      "9": "unbekannt 5 (nur RDC Gen2)"
+    },
+    "TAB_RDC_STARTED": {
+      "0": "nicht gestartet",
+      "1": "gestartet",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_STEUERFUNKTIONEN": {
+      "1": "BANDMODE",
+      "2": "ER_FAHRT",
+      "3": "ER_STAND",
+      "4": "TEST_ER_FAHRT",
+      "5": "TEST_ER_STAND",
+      "6": "RDCBUS_DIAG",
+      "7": "SOLLDRUCK_SCHREIBEN",
+      "8": "CAL_REQUEST",
+      "9": "ER_FAHRT_OHNE_TRIGGER",
+      "10": "TEST_ER_FAHRT_OHNE_TRIGGER",
+      "11": "EINSCHALTEN_APPLIKATIONSBOTSCHAFT"
+    },
+    "TAB_RDC_TIMEOUT": {
+      "0": "kein Timeout",
+      "1": "Timeout",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_TPMS_MARKET": {
+      "0": "EU",
+      "1": "US",
+      "255": "nicht definiert"
+    },
+    "TAB_RDC_VEHICLE_RUNNING": {
+      "0": "Fahrzeug steht",
+      "1": "Fahrzeug fährt",
+      "255": "nicht definiert"
+    },
+    "TAB_RE_APPLBOTSCHAFT": {
+      "0": "aus",
+      "1": "ein",
+      "255": "Signal unbekannt"
+    },
+    "TAB_RE_HERSTELLER": {
+      "0": "nicht bedient",
+      "1": "Autonet",
+      "2": "BERU",
+      "3": "Conti",
+      "4": "TRW",
+      "5": "Schrader",
+      "15": "Hersteller unbekannt"
+    },
+    "TAB_RE_RADPOSITION": {
+      "0": "vorne links",
+      "1": "vorne rechts",
+      "2": "hinten links",
+      "3": "hinten rechts",
+      "4": "unbekannt 1",
+      "5": "Reserverad (nur RDC Gen2)",
+      "6": "unbekannt 2",
+      "7": "unbekannt 3",
+      "8": "unbekannt 4",
+      "9": "unbekannt 5 (nur RDC Gen2)"
+    },
+    "TAB_RE_ROLLSWITCH": {
+      "0": "Rollswitch nicht gesetzt",
+      "1": "Rollswitch gesetzt",
+      "16": "Rollswitch Toggle"
+    },
+    "TAB_RE_SENDEMODE": {
+      "0": "Mode 0a/0b",
+      "1": "Mode 1a/b/c/d",
+      "2": "Mode 2",
+      "3": "Mode 3",
+      "4": "Mode 4",
+      "8": "Mode 0a/0b  LF triggered telegram",
+      "9": "Mode 1a/b/c/d  LF triggered telegram",
+      "10": "Mode 2  LF triggered telegram",
+      "11": "Mode 3  LF triggered telegram",
+      "12": "Mode 4  LF triggered telegram"
+    },
+    "TAB_RE_TELEGRAMMTYP": {
+      "0": "AK35 default",
+      "130": "BERU G3 only",
+      "136": "AK35 BERU long",
+      "160": "AK35 BERU medium",
+      "193": "AK35 BERU short",
+      "255": "nicht definiert"
+    }
+  }
+}

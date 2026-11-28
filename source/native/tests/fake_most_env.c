@@ -76,7 +76,8 @@ int most_fake_bind(void)
 {
     static const struct { uint16_t did; uint8_t n, b[2]; } dids[] = {
         {0x4201,2,{0x63,0xca}}, {0x4205,2,{0x31,0xe5}}, {0x5889,2,{0x10,0x4e}}, {0x4402,2,{0x00,0xc8}},
-        {0x580f,1,{0x82,0}}, {0x4650,1,{0x9c,0}}, {0x56d7,2,{0x11,0x69}}, {0x586f,2,{0x09,0xc1}},
+        {0x580f,1,{0x82,0}}, {0x581e,1,{0x82,0}}, {0x6000,1,{0x6d,0}},
+        {0x4650,1,{0x9c,0}}, {0x56d7,2,{0x11,0x69}}, {0x586f,2,{0x09,0xc1}},
         {0x4300,2,{0x0b,0xf8}}
     };
     static const uint8_t rpm[] = {0x41,0x0C,0x1A,0xF8}, kph[] = {0x41,0x0D,0x3C}, cleared[] = {0x54};
@@ -96,6 +97,7 @@ int most_fake_bind(void)
     if (strcmp(mode, "up") && strcmp(mode, "drop") && strcmp(mode, "mhd-refuse") &&
         strcmp(mode, "codes-512") && strcmp(mode, "codes-513") && strcmp(mode, "ring-walk") &&
         strcmp(mode, "bm3-unknown") && strcmp(mode, "contended") &&
+        strcmp(mode, "contended-hard") &&
         strcmp(mode, "gauge-mismatch")) return -1;
     fake_dme_start(FAKE_UP);
     if (!strcmp(mode, "ring-walk")) {
@@ -110,6 +112,10 @@ int most_fake_bind(void)
     /* Nine of every ten tunnel requests refused as busy. With the dongle in, the car's
        read rate fell from about 8/s to 0.04/s, so this is the severity that matters. */
     if (!strcmp(mode, "contended")) fake_dme_tunnel_busy_every(10);
+    /* The rate actually measured on the car with the steering-wheel hub fitted: 3 of 50
+       reads answered, i.e. about 94% busy. "contended" at 90% is too generous to
+       reproduce the lockout the real rate provokes. */
+    if (!strcmp(mode, "contended-hard")) fake_dme_tunnel_busy_every(17);
     if (!strcmp(mode, "codes-512")) long_codes(512);
     if (!strcmp(mode, "codes-513")) long_codes(513);
     for (i = 0; i < sizeof dids / sizeof dids[0]; ++i) {

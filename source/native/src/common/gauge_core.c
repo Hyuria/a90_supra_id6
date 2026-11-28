@@ -19,7 +19,13 @@ uint64_t bd_mono_ms(void) {
 int bd_decode_did(unsigned did, const unsigned char *p, size_t n, double *out) {
     unsigned r;
     double x, lo, hi;
-    const int one_byte = did == 0x580f || did == 0x4650;
+    /* CAUTION: this table is keyed by DID alone, while BMW's own scaling is keyed by
+       (ECU, DID). 2,353 of the 5,279 DIDs in the SGBD catalogue are claimed by more than
+       one ECU and 78 of those disagree on the scaling, so a DID added here is only safe
+       while every caller reads it from one ECU. 0x6000 is the live example: transmission
+       oil temperature on gszfbce (0x18), but steering rack travel on eps_g05 (0x30).
+       The gauge loop reads it on 0x18 only -- see the ecus[] table in the worker. */
+    const int one_byte = did == 0x580f || did == 0x581e || did == 0x4650 || did == 0x6000;
     if (!p || !out || n != (one_byte ? 1u : 2u)) return 0;
     r = one_byte ? p[0] : ((unsigned)p[0] << 8) | p[1];
     switch (did) {
@@ -34,11 +40,22 @@ int bd_decode_did(unsigned did, const unsigned char *p, size_t n, double *out) {
         x = (r & 0x8000 ? (int)r - 65536 : (int)r) / 10.0;
         lo = -64; hi = 64; break;
     case 0x580f: if (r == 255) return 0; x = r * .75 - 48; lo = -48; hi = 143.25; break;
+    /* 0x581E carries the same intake air temperature on the same scale as 0x580F, and it
+       answered 6 of 10 reads with the OBD dongle fitted while 0x580F only answered once the
+       dongle went quiet. Measured raw 0x57 -> 17.25 C (63.1 F on the tile), and raw 0x59 ->
+       18.75 C (65.8 F) two minutes later as the sensor heat-soaked. */
+    case 0x581e: if (r == 255) return 0; x = r * .75 - 48; lo = -48; hi = 143.25; break;
     /* Both read 0.75 C/bit with a -48 C offset, like the intake sensor above. 0x4402 held
        00D4 (111.0 C) for six minutes while coolant drifted, and tracked a hot-to-cool
        restart twice; 0x4650 climbed 57.75 -> 75.0 C over an idle. See source/docs/A90.md. */
     case 0x4402: x = r * .75 - 48; lo = -48; hi = 143.25; break; /* engine oil temp, DME */
     case 0x4650: if (r == 255) return 0; x = r * .75 - 48; lo = -48; hi = 143.25; break;
+    /* GETRIEBEOELTEMPERATUR on gszfbce (ECU 0x18): unsigned char, mul 1.0, add -40.0, per
+       the SGBD catalogue. Measured raw 0x3D -> 21 C on a cold box, which is the reading the
+       0x4650 note above asked for. 0x4650's 0.75/-48 scale was inherited from the DME's
+       temperature block and never confirmed against a known gearbox temperature, so this
+       DID supersedes it for the TRANS tile. ONLY valid on 0x18 (see the caution above). */
+    case 0x6000: if (r == 255) return 0; x = (double)r - 40; lo = -40; hi = 180; break;
     case 0xda12: x = (double)r - 48; lo = -48; hi = 180; break;
     case 0x56d7: if (r == 65535) return 0; x = r / 50.0; lo = 0; hi = 500; break; /* rail bar */
     case 0x586f: if (r == 65535) return 0; x = r / 1000.0; lo = 0; hi = 20; break; /* oil bar */
@@ -95,6 +112,111 @@ int bd_decode_obd(unsigned pid, const unsigned char *p, size_t n, double *out) {
     if (!isfinite(x) || x < lo || x > hi) return 0;
     *out = x;
     return 1;
+}
+
+/* MOST ring FBlock 05 ("Vehicle") instance 00. The head unit decodes the vehicle bus and
+   republishes it here, so these reads never cross the diagnostic gateway and are unaffected
+   by an OBD dongle contending for the DME.
+
+   PROVENANCE, per function, because it differs and the difference matters:
+     CB8, C09   measured 2026-11-25. CB8's 105/111 C agreed with an independent CDS reading;
+                C09 matched the HMI's own tyre display on all four corners.
+     C02, CFA   measured 2026-11-27, same-moment exact against the HMI (34.0/36.0/36.0/34.0).
+     CD0, CD1   measured 2026-11-27 on this car: CD0 streamed 31 reports from a single Get,
+                672-689 rpm at idle and up to 2982 rpm revving; CD1 read +147 Nm mid-pull,
+                +4.5 Nm at idle and -49 Nm on the overrun. The function NAMES come from an
+                NBT Evo HmiMain3D symbol extraction and CD0's quarter-RPM encoding was first
+                published by bryanmishkin/supra-native-hud on a different firmware build
+                (NBTevo_T24081I); this car's readings agree with both.
+                CD1's 0.5 Nm/bit scale is still INHERITED from the CAN 0x0A5 torque fields.
+                Only the 2048 offset is measured here, so a systematic factor-of-two error in
+                the magnitude would not have been caught -- treat the sign and the shape as
+                measured and the absolute Nm as provisional.
+   See source/docs/ring/RING_DECODES.md.
+
+   Writes nothing unless it returns non-zero: values are computed into scratch and validated
+   before anything reaches out[], so a rejected frame cannot corrupt a caller's last-good
+   reading. That matches bd_decode_did and bd_decode_obd, whose callers rely on it.
+   Returns the number of values written, or 0 if the reply length, the caller's cap, or any
+   value is wrong -- all or nothing, never a partial fill.
+
+   Deliberately absent:
+     C7B  CVehicleDynamicEngine. Its STRUCTURE is unresolved, not just its labels. The
+          HmiMain3D extraction gives x0.01, which over a 16-bit field is ONE value spanning
+          0..655.35, not the two percentages the measured byte pattern suggested. Correlation
+          with rpm was only +0.31/+0.55, which cannot distinguish the two readings -- both
+          bytes of the same drivetrain state correlate with rpm. Guessing here would also bet
+          the range gate: if the true scale is finer than 1%/bit, a 0..100 gate would discard
+          exactly the wide-open-throttle data the tile exists to show. Needs a logged WOT pull.
+     CD3  CAngleAcceleratorPedal2, only ever seen as 000000 with the pedal at rest, which
+          fixes no scaling.
+     CC3  CInjectionVolume, an accumulator that wraps (observed f9dc -> 0534), so a rate needs
+          two samples and their interval -- the caller's job, not a decode. */
+static int ring_u16x4(const unsigned char *p, size_t n, double *out, size_t cap,
+                      double mul, double add, double lo, double hi) {
+    double scratch[4];
+    unsigned i;
+    if (n != 8 || cap < 4) return 0;
+    for (i = 0; i < 4; ++i) {
+        const unsigned r = ((unsigned)p[i*2] << 8) | p[i*2+1];
+        /* 0 and FFFF are this bus's no-data markers. Without rejecting 0 explicitly the
+           lower bounds below would be dead code, because every one of these formulas maps
+           raw 0 onto exactly its own minimum: an all-zero frame used to decode to a
+           displayable 0.0 psi or -40 C rather than being refused. */
+        if (r == 0 || r == 0xFFFF) return 0;   /* redundant with the gates below, kept so a
+                                                  future widening of lo/hi cannot silently
+                                                  turn a no-data marker into a reading */
+        scratch[i] = (double)r * mul + add;
+        if (scratch[i] < lo || scratch[i] > hi) return 0;
+    }
+    for (i = 0; i < 4; ++i) out[i] = scratch[i];
+    return 4;
+}
+
+int bd_decode_ring(unsigned fkt, const unsigned char *p, size_t n, double *out, size_t cap) {
+    double a, b;
+    unsigned r;
+    if (!p || !out || !cap) return 0;
+    switch (fkt) {
+    case 0xCB8:   /* CEngineTemperature: coolant then oil, 1 byte each, C = raw - 48. */
+        if (n != 2 || cap < 2) return 0;
+        if (p[0] == 0x00 || p[0] == 0xFF || p[1] == 0x00 || p[1] == 0xFF) return 0;
+        a = (double)p[0] - 48.0;
+        b = (double)p[1] - 48.0;
+        if (a < -40 || a > 180 || b < -40 || b > 200) return 0;
+        out[0] = a; out[1] = b;
+        return 2;
+    case 0xCD0:   /* CEngineSpeed2: unsigned big-endian quarter-RPM. 0 is kept: a stopped
+                     engine is a real reading. 0x8000 is the platform's invalid marker --
+                     bd_decode_did rejects it for 0x4a49 for the same reason -- and without
+                     that check it decoded to a plausible-looking 8192 rpm that sat under a
+                     9000 gate. The gate is now 7500: the B58's fuel cut is near 6800. */
+        if (n != 2) return 0;
+        r = ((unsigned)p[0] << 8) | p[1];
+        if (r == 0x8000 || r == 0xFFFF) return 0;
+        a = (double)r / 4.0;
+        if (a > 7500) return 0;
+        out[0] = a;
+        return 1;
+    case 0xCD1:   /* CActualValueTorque2: 12-bit centred on 2048. 4095 is the documented
+                     invalid marker; raw 0 (-1024 Nm) is the no-data floor. */
+        if (n != 2) return 0;
+        r = ((unsigned)p[0] << 8) | p[1];
+        if (r == 0 || r >= 4095) return 0;
+        a = ((double)r - 2048.0) * 0.5;
+        if (a < -200 || a > 800) return 0;
+        out[0] = a;
+        return 1;
+    case 0xC02:   /* CTyrePressure, four corners, psi = raw / 10. */
+        return ring_u16x4(p, n, out, cap, 0.1, 0.0, 1.0, 80.0);
+    case 0xCFA:   /* CTargetTyrePressure, same encoding. Reads identically on all four
+                     corners, which is how a setpoint behaves rather than a measurement. */
+        return ring_u16x4(p, n, out, cap, 0.1, 0.0, 1.0, 80.0);
+    case 0xC09:   /* CTyreTemperature, four corners, C = raw - 40, FL/FR/RL/RR. */
+        return ring_u16x4(p, n, out, cap, 1.0, -40.0, -39.0, 150.0);
+    default:
+        return 0;
+    }
 }
 
 int bd_encode(const bd_frame *f, char *out, size_t len) {
@@ -177,15 +299,6 @@ int bd_parse(const char *data, size_t len, bd_frame *out) {
     return 1;
 }
 
-int bd_is_fresh(const bd_frame *f, unsigned i, uint64_t elapsed) {
-    unsigned limit = i==BD_IAT || i==BD_TRANS || i==BD_COOLANT ? BD_TEMP_STALE_MS
-                   : BD_STALE_MS;
-    if (i == BD_ETHANOL) limit = 6500;
-    if (i >= BD_OIL_TEMP) limit = BD_TEMP_STALE_MS;
-    return i < BD_COUNT && (f->valid & (1u << i)) &&
-        elapsed < limit && f->age_ms[i] < limit - elapsed;
-}
-
 enum signal_unit { NUMBER, PRESSURE_PSI, PRESSURE_BAR, PRESSURE_KPA, DEGREES,
                    TEMPERATURE, PERCENT, VOLTS, RPM, SPEED, MASS_FLOW, FUEL_FLOW };
 static const struct { const char *name; double lo, hi; enum signal_unit unit; } signals[] = {
@@ -193,6 +306,35 @@ static const struct { const char *name; double lo, hi; enum signal_unit unit; } 
 #include "boost_signals.def"
 #undef SIGNAL
 };
+
+/* How long a tile keeps its last reading before it blanks.
+ *
+ * Keyed on the signal's UNIT, not on its index. It used to be three overlapping index tests
+ * ending in `if (i >= BD_OIL_TEMP) limit = BD_TEMP_STALE_MS`, a blanket threshold that got
+ * both ends wrong:
+ *   - Oil temp at slot 2 held only BD_STALE_MS. That slot once carried ignition timing
+ *     (0x4a49, which answers FFFF on this car); when it was repurposed to the validated DME
+ *     oil-temp DID 0x4402 the freshness rule never followed it, so a temperature blanked
+ *     after 2.5 s while the coloumn of coolant beside it held for 45.
+ *   - Engine RPM, speed, manifold pressure, throttle and pedal angle all held for 45 s,
+ *     because they sit above that index. A 45-second-old engine speed on a track display is
+ *     exactly the "stale reading misleads" case the window is meant to prevent.
+ * Every TEMPERATURE signal now gets the long window and nothing else does, which is what the
+ * BD_TEMP_STALE_MS comment always described. Ethanol keeps its own: the sensor is slow, but
+ * 45 s of it would be wrong after a fill.
+ *
+ * The bounds check comes FIRST now. It used to sit in the return expression, after the limit
+ * was computed -- safe only because the old limit was pure comparisons; reading
+ * signals[i].unit for an out-of-range i would not be. */
+int bd_is_fresh(const bd_frame *f, unsigned i, uint64_t elapsed) {
+    unsigned limit;
+    if (!f || i >= BD_COUNT) return 0;
+    limit = signals[i].unit == TEMPERATURE ? BD_TEMP_STALE_MS : BD_STALE_MS;
+    if (i == BD_ETHANOL) limit = 6500;
+    return (f->valid & (1u << i)) &&
+        elapsed < limit && f->age_ms[i] < limit - elapsed;
+}
+
 
 const char *bd_name(unsigned i) { return i < BD_COUNT ? signals[i].name : ""; }
 

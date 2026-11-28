@@ -51,6 +51,122 @@ static void test_parser_boundaries(void) {
     { const char embedded_nul[]="NBG2 1 0 31 1 18 0 14 0 0 0 40 0 90 0\0junk";
       assert(!bd_parse(embedded_nul,sizeof embedded_nul-1,&out)); }
 }
+/* Helper: assert a ring decode is refused AND that out[] is left untouched, which callers
+   rely on to keep a last-good reading across a bad frame. */
+static void ring_rejects(unsigned fkt, const unsigned char *p, size_t n, size_t cap) {
+    double v[4] = {123,123,123,123};
+    unsigned i;
+    assert(!bd_decode_ring(fkt,p,n,v,cap));
+    for (i=0;i<4;++i) assert(v[i]==123);
+}
+static void test_ring_decodes(void) {
+    /* Payloads marked "measured" are bytes this car returned from FBlock 05 instance 00; see
+       the provenance block in gauge_core.c for which date each came from and which scale is
+       still inherited rather than measured. Boundary payloads are constructed on purpose. */
+    double v[4];
+
+    /* CB8 CEngineTemperature, measured: 999f -> 105 C coolant / 111 C oil, which matched an
+       independent CDS reading in the same session. */
+    assert(bd_decode_ring(0xCB8,(const unsigned char[]){0x99,0x9f},2,v,4)==2);
+    assert(v[0]==105 && v[1]==111);
+    assert(bd_decode_ring(0xCB8,(const unsigned char[]){0xe4,0xf8},2,v,4)==2);
+    assert(v[0]==180 && v[1]==200);                          /* both gates, inclusive */
+    ring_rejects(0xCB8,(const unsigned char[]){0xe5,0xf8},2,4);   /* coolant 181 */
+    ring_rejects(0xCB8,(const unsigned char[]){0xe4,0xf9},2,4);   /* oil 201 */
+    ring_rejects(0xCB8,(const unsigned char[]){0xFF,0x9f},2,4);   /* FF in byte 0 */
+    ring_rejects(0xCB8,(const unsigned char[]){0x99,0xFF},2,4);   /* FF in byte 1 */
+    ring_rejects(0xCB8,(const unsigned char[]){0x00,0x9f},2,4);   /* no data, byte 0 */
+    ring_rejects(0xCB8,(const unsigned char[]){0x99,0x00},2,4);   /* no data, byte 1 */
+    ring_rejects(0xCB8,(const unsigned char[]){0x00,0x00},2,4);   /* all zero */
+    ring_rejects(0xCB8,(const unsigned char[]){0x99},1,4);        /* wrong length */
+    ring_rejects(0xCB8,(const unsigned char[]){0x99,0x9f},2,1);   /* cap too small */
+
+    /* CD0 CEngineSpeed2, measured: 0aa8 -> 682 rpm, within the 672-689 idle band seen across
+       the 31 reports a single Get streamed back. 2e98 is the top of that run's revving range,
+       2982 rpm; the raw is the rpm times four, which is the bit this vector used to get wrong
+       by carrying the decoded rpm as though it were the payload. */
+    assert(bd_decode_ring(0xCD0,(const unsigned char[]){0x0a,0xa8},2,v,4)==1 && v[0]==682);
+    assert(bd_decode_ring(0xCD0,(const unsigned char[]){0x2e,0x98},2,v,4)==1 && v[0]==2982);
+    assert(bd_decode_ring(0xCD0,(const unsigned char[]){0x00,0x00},2,v,4)==1 && v[0]==0);
+    assert(bd_decode_ring(0xCD0,(const unsigned char[]){0x75,0x30},2,v,4)==1 && v[0]==7500);
+    { double one[1]={123};                                   /* a 1-value arm at cap 1 */
+      assert(bd_decode_ring(0xCD0,(const unsigned char[]){0x0a,0xa8},2,one,1)==1);
+      assert(one[0]==682); }
+    ring_rejects(0xCD0,(const unsigned char[]){0x75,0x31},2,4);   /* 7500.25, over the gate */
+    ring_rejects(0xCD0,(const unsigned char[]){0x80,0x00},2,4);   /* invalid marker, not 8192 */
+    ring_rejects(0xCD0,(const unsigned char[]){0xff,0xff},2,4);
+
+    /* CD1 CActualValueTorque2, measured: idle, a mid-pull sample at 1725 rpm, and overrun. */
+    assert(bd_decode_ring(0xCD1,(const unsigned char[]){0x08,0x09},2,v,4)==1 && v[0]==4.5);
+    assert(bd_decode_ring(0xCD1,(const unsigned char[]){0x09,0x26},2,v,4)==1 && v[0]==147);
+    assert(bd_decode_ring(0xCD1,(const unsigned char[]){0x07,0x9e},2,v,4)==1 && v[0]==-49);
+    assert(bd_decode_ring(0xCD1,(const unsigned char[]){0x0e,0x40},2,v,4)==1 && v[0]==800);
+    assert(bd_decode_ring(0xCD1,(const unsigned char[]){0x06,0x70},2,v,4)==1 && v[0]==-200);
+    ring_rejects(0xCD1,(const unsigned char[]){0x0e,0x41},2,4);   /* 800.5 */
+    ring_rejects(0xCD1,(const unsigned char[]){0x06,0x6f},2,4);   /* -200.5 */
+    ring_rejects(0xCD1,(const unsigned char[]){0x0f,0xff},2,4);   /* 4095 invalid */
+    ring_rejects(0xCD1,(const unsigned char[]){0x00,0x00},2,4);   /* no-data floor */
+
+    /* C02 CTyrePressure, measured: this payload read 34.0/36.0/36.0/34.0 on the HMI at the
+       same moment, all four corners exact. Compared with a tolerance, not ==: raw/10 is only
+       binary-exact for some tenths (raw 333 gives 33.300000000000004). */
+    assert(bd_decode_ring(0xC02,(const unsigned char[]){0x01,0x54,0x01,0x68,
+                                                        0x01,0x68,0x01,0x54},8,v,4)==4);
+    assert(fabs(v[0]-34)<1e-9 && fabs(v[1]-36)<1e-9);
+    assert(fabs(v[2]-36)<1e-9 && fabs(v[3]-34)<1e-9);
+    assert(bd_decode_ring(0xC02,(const unsigned char[]){0x03,0x20,0x00,0x0a,
+                                                        0x01,0x68,0x01,0x54},8,v,4)==4);
+    assert(fabs(v[0]-80)<1e-9 && fabs(v[1]-1)<1e-9);         /* both gates, inclusive */
+    ring_rejects(0xC02,(const unsigned char[]){0x03,0x21,0x01,0x68,
+                                               0x01,0x68,0x01,0x54},8,4);   /* 80.1 psi */
+    ring_rejects(0xC02,(const unsigned char[]){0x00,0x09,0x01,0x68,
+                                               0x01,0x68,0x01,0x54},8,4);   /* 0.9 psi */
+    ring_rejects(0xC02,(const unsigned char[]){0,0,0,0,0,0,0,0},8,4);       /* all zero */
+    /* A single unlearned or missing TPMS sensor discards all four corners. That is the
+       documented all-or-nothing contract, not an oversight -- see gauge_core.h. */
+    ring_rejects(0xC02,(const unsigned char[]){0xff,0xff,0x01,0x68,
+                                               0x01,0x68,0x01,0x54},8,4);   /* corner 0 */
+    ring_rejects(0xC02,(const unsigned char[]){0x01,0x54,0x01,0x68,
+                                               0x01,0x68,0xff,0xff},8,4);   /* corner 3 */
+    ring_rejects(0xC02,(const unsigned char[]){0x01,0x54,0x01,0x68},4,4);   /* short */
+    ring_rejects(0xC02,(const unsigned char[]){0x01,0x54,0x01,0x68,
+                                               0x01,0x68,0x01,0x54},8,3);   /* cap 3 */
+
+    /* CFA CTargetTyrePressure, measured: uniform across the four corners, which is how a
+       setpoint behaves rather than a measurement. */
+    assert(bd_decode_ring(0xCFA,(const unsigned char[]){0x01,0x72,0x01,0x72,
+                                                        0x01,0x72,0x01,0x72},8,v,4)==4);
+    assert(fabs(v[0]-37)<1e-9 && fabs(v[3]-37)<1e-9);
+
+    /* C09 CTyreTemperature, measured: four of four against the HMI, all four distinct, which
+       is what rules out a slot or byte-order error that identical corners could not. */
+    assert(bd_decode_ring(0xC09,(const unsigned char[]){0x00,0x63,0x00,0x5e,
+                                                        0x00,0x5c,0x00,0x58},8,v,4)==4);
+    assert(v[0]==59 && v[1]==54 && v[2]==52 && v[3]==48);
+    assert(bd_decode_ring(0xC09,(const unsigned char[]){0x00,0xbe,0x00,0x01,
+                                                        0x00,0x5c,0x00,0x58},8,v,4)==4);
+    assert(v[0]==150 && v[1]==-39);                          /* both gates, inclusive */
+    ring_rejects(0xC09,(const unsigned char[]){0x00,0xbf,0x00,0x5e,
+                                               0x00,0x5c,0x00,0x58},8,4);   /* 151 C */
+    ring_rejects(0xC09,(const unsigned char[]){0xff,0xff,0x00,0x5e,
+                                               0x00,0x5c,0x00,0x58},8,4);
+    ring_rejects(0xC09,(const unsigned char[]){0,0,0,0,0,0,0,0},8,4);       /* all zero */
+
+    /* Functions with no measured or unambiguous scaling must stay undecoded rather than guess.
+       C7B's structure is unresolved: the published x0.01 would make the 2-byte payload one
+       value, not the two percentages the byte pattern suggested. CD3 was only seen at rest
+       and CC3 is a wrapping accumulator, not a reading. */
+    ring_rejects(0xC7B,(const unsigned char[]){0x2d,0x0c},2,4);
+    ring_rejects(0xCD3,(const unsigned char[]){0x00,0x00,0x00},3,4);
+    ring_rejects(0xCC3,(const unsigned char[]){0xf9,0xdc},2,4);
+    ring_rejects(0x000,(const unsigned char[]){0x00,0x00},2,4);
+
+    /* Guards the mutation run showed were never exercised. */
+    assert(!bd_decode_ring(0xCD0,(const unsigned char[]){0x0a,0xa8},2,v,0));   /* cap 0 */
+    assert(!bd_decode_ring(0xCD0,NULL,2,v,4));
+    assert(!bd_decode_ring(0xCD0,(const unsigned char[]){0x0a,0xa8},2,NULL,4));
+}
+
 int main(void) {
     /* Actual payload examples in OBDb's 2016 3-Series captures (CC BY-SA 4.0). */
     const unsigned char baro[]={0x63,0xca}, pressure[]={0x31,0xe5}, timing[]={0,0x4e};
@@ -104,6 +220,17 @@ int main(void) {
     assert(bd_decode_obd(0x44, (const unsigned char[]){0x80,0x00}, 2, &x) && x==1);
     assert(!bd_decode_obd(0x44, (const unsigned char[]){0x80}, 1, &x));
     test_parser_boundaries();
+    test_ring_decodes();
+    /* Intake air on 0x581E, measured on the car: raw 0x57 two minutes before raw 0x59. */
+    check(0x581e,(const unsigned char[]){0x57},1,17.25);
+    check(0x581e,(const unsigned char[]){0x59},1,18.75);
+    { double x=0; assert(!bd_decode_did(0x581e,(const unsigned char[]){0xff},1,&x)); }
+    { double x=0; assert(!bd_decode_did(0x581e,(const unsigned char[]){0x00,0x57},2,&x)); }
+    /* Transmission oil on 0x18/0x6000: raw 0x3D measured 21 C on a cold gearbox. */
+    check(0x6000,(const unsigned char[]){0x3d},1,21);
+    check(0x6000,(const unsigned char[]){0x28},1,0);
+    { double x=0; assert(!bd_decode_did(0x6000,(const unsigned char[]){0xff},1,&x)); }
+    { double x=0; assert(!bd_decode_did(0x6000,(const unsigned char[]){0x00,0x3d},2,&x)); }
     memset(&f,0,sizeof f); f.seq=123; f.valid=31; f.sent_ms=1234567890123ULL;
     f.value[0]=18.25; f.value[1]=14.7;
     f.value[2]=-5; f.value[3]=49.5; f.value[4]=94;
@@ -120,6 +247,6 @@ int main(void) {
     assert(fabs(bd_display_value(BD_BOOST,14.5037738,1)-1)<.0001);
     assert(fabs(bd_display_value(BD_IAT,100,0)-212)<.0001);
     assert(bd_bar(BD_BOOST,0)==0 && bd_bar(BD_BOOST,-100)==0 && bd_bar(BD_BOOST,999)==1000);
-    puts("Core: recorded signal payloads, OBD PIDs, signed timing, sentinels, wire format and stale data passed.");
+    puts("Core: recorded signal payloads, OBD PIDs, MOST ring decodes, signed timing, sentinels, wire format and stale data passed.");
     return 0;
 }

@@ -33,6 +33,7 @@ static struct {
     int n_tbusy, busy_every;
     int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
     uint8_t slot[REQ_MAX];
+    uint8_t slot_ecu;        /* target from the request frame, echoed back in the reply */
     size_t slot_n;
     int slot_seq, slot_full, seq, overlaps;
     char seen[FAKE_MAX_REQS][HEX_MAX];
@@ -131,7 +132,8 @@ void fake_dme_deliver_tunnel_reply(uint16_t fkt, const uint8_t *inner, size_t il
     data[dn++] = 0xF0; data[dn++] = 0x63;
     data[dn++] = 0x71; data[dn++] = 0x01;
     data[dn++] = 0x0F; data[dn++] = 0x0B;
-    data[dn++] = 0x12;
+    data[dn++] = g.slot_ecu ? g.slot_ecu : 0x12;   /* echo the request's target; DME default
+                                                      for tests that deliver with no request */
     data[dn++] = (uint8_t)(ilen >> 8); data[dn++] = (uint8_t)ilen;
     memcpy(data + dn, inner, ilen);
     fake_dme_deliver_payload(fkt, data, dn + ilen);
@@ -300,6 +302,12 @@ static void on_send(const fake_req_t *r)
     pthread_mutex_lock(&g_mu);
     if (g.slot_full) g.overlaps++;
     memcpy(g.slot, w->bytes + TUNNEL_HDR, n);
+    /* The target ECU the request was addressed to (most_tunnel_build writes it at out[6]).
+       The reply echoes it, which is what a gateway that routed to that module would do.
+       It used to be hardcoded 0x12, so the fake answered every ECU as if it were the DME --
+       which meant no test could see a misrouted read, and a reply-frame ECU check looked
+       broken against the fake rather than against the car. */
+    g.slot_ecu = w->bytes[6];
     g.slot_n = n;
     g.slot_seq = ++g.seq;
     g.slot_full = 1;

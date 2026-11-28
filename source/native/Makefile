@@ -100,3 +100,4 @@ test: build/xdrive-control build/boost-deck build/shift-deck build/mhd-maps buil
 	$(PYTHON) -B tests/test_transport.py
 	$(PYTHON) -B tests/test_captions.py
 	$(PYTHON) -B tests/test_cds_probe.py
+	$(PYTHON) -B -m pytest -q tests/test_did_scan.py tests/test_survey.py

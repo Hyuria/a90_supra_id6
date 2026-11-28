@@ -119,84 +119,32 @@ const double kCdsMinTemp = 0.5;
    went untested, which is exactly where tyre pressure would hide.  Sliced a few per tick
    and bounded: a single synchronous pass over a long list is what the watchdog killed. */
 const char* const kCdsCandidates[] = {
-    "cds.apiRegistry", "sensors.tirePressureWarning", "sensors.tirePressure",
-    "sensors.tirePressures", "sensors.tirePressureValue", "sensors.tirePressureValues",
-    "sensors.tirePressureStatus", "sensors.tirePressureData", "sensors.tirePressureInfo",
-    "sensors.tirePressureDisplay", "sensors.tirePressureCurrent", "sensors.tirePressureActual",
-    "sensors.tirePressureTarget", "sensors.tirePressureSetpoint",
-    "sensors.tirePressureRecommended", "sensors.tirePressureLoss",
-    "sensors.tirePressureMonitoring", "sensors.tirePressureDetail",
-    "sensors.tirePressureDetails", "sensors.tirePressurePerWheel", "sensors.tirePressureAll",
-    "sensors.tirePressureSystem", "sensors.tireTemperature", "sensors.tireTemperatures",
-    "sensors.tireTemp", "sensors.tireStatus", "sensors.tireState", "sensors.tireInfo",
-    "sensors.tireData", "sensors.tireDetails", "sensors.tires", "sensors.tire",
-    "sensors.tyrePressure", "sensors.tyrePressures", "sensors.tyrePressureStatus",
-    "sensors.tyreTemperature", "sensors.tyreStatus", "sensors.tyres", "sensors.wheelPressure",
-    "sensors.wheelPressures", "sensors.wheelStatus", "sensors.wheelData", "sensors.wheelInfo",
-    "sensors.wheels", "sensors.wheel", "sensors.rdc", "sensors.rdcStatus", "sensors.rdcData",
-    "sensors.rdcInfo", "sensors.rdcPressure", "sensors.tpms", "sensors.tpmsStatus",
-    "sensors.tpmsData", "sensors.pressure", "sensors.pressures", "vehicle.tirePressure",
-    "vehicle.tirePressures", "vehicle.tirePressureValue", "vehicle.tirePressureValues",
-    "vehicle.tirePressureStatus", "vehicle.tirePressureData", "vehicle.tirePressureInfo",
-    "vehicle.tirePressureDisplay", "vehicle.tirePressureCurrent", "vehicle.tirePressureActual",
-    "vehicle.tirePressureTarget", "vehicle.tirePressureSetpoint",
-    "vehicle.tirePressureRecommended", "vehicle.tirePressureLoss",
-    "vehicle.tirePressureMonitoring", "vehicle.tirePressureDetail",
-    "vehicle.tirePressureDetails", "vehicle.tirePressurePerWheel", "vehicle.tirePressureAll",
-    "vehicle.tirePressureSystem", "vehicle.tireTemperature", "vehicle.tireTemperatures",
-    "vehicle.tireTemp", "vehicle.tireStatus", "vehicle.tireState", "vehicle.tireInfo",
-    "vehicle.tireData", "vehicle.tireDetails", "vehicle.tires", "vehicle.tire",
-    "vehicle.tyrePressure", "vehicle.tyrePressures", "vehicle.tyrePressureStatus",
-    "vehicle.tyreTemperature", "vehicle.tyreStatus", "vehicle.tyres", "vehicle.wheelPressure",
-    "vehicle.wheelPressures", "vehicle.wheelStatus", "vehicle.wheelData", "vehicle.wheelInfo",
-    "vehicle.wheels", "vehicle.wheel", "vehicle.rdc", "vehicle.rdcStatus", "vehicle.rdcData",
-    "vehicle.rdcInfo", "vehicle.rdcPressure", "vehicle.tpms", "vehicle.tpmsStatus",
-    "vehicle.tpmsData", "vehicle.pressure", "vehicle.pressures", "driving.tirePressure",
-    "driving.tirePressures", "driving.tirePressureValue", "driving.tirePressureValues",
-    "driving.tirePressureStatus", "driving.tirePressureData", "driving.tirePressureInfo",
-    "driving.tirePressureDisplay", "driving.tirePressureCurrent", "driving.tirePressureActual",
-    "driving.tirePressureTarget", "driving.tirePressureSetpoint",
-    "driving.tirePressureRecommended", "driving.tirePressureLoss",
-    "driving.tirePressureMonitoring", "driving.tirePressureDetail",
-    "driving.tirePressureDetails", "driving.tirePressurePerWheel", "driving.tirePressureAll",
-    "driving.tirePressureSystem", "driving.tireTemperature", "driving.tireTemperatures",
-    "driving.tireTemp", "driving.tireStatus", "driving.tireState", "driving.tireInfo",
-    "driving.tireData", "driving.tireDetails", "driving.tires", "driving.tire",
-    "driving.tyrePressure", "driving.tyrePressures", "driving.tyrePressureStatus",
-    "driving.tyreTemperature", "driving.tyreStatus", "driving.tyres", "driving.wheelPressure",
-    "driving.wheelPressures", "driving.wheelStatus", "driving.wheelData", "driving.wheelInfo",
-    "driving.wheels", "driving.wheel", "driving.rdc", "driving.rdcStatus", "driving.rdcData",
-    "driving.rdcInfo", "driving.rdcPressure", "driving.tpms", "driving.tpmsStatus",
-    "driving.tpmsData", "driving.pressure", "driving.pressures", "car.tirePressure",
-    "car.tirePressures", "car.tirePressureValue", "car.tirePressureValues",
-    "car.tirePressureStatus", "car.tirePressureData", "car.tirePressureInfo",
-    "car.tirePressureDisplay", "car.tirePressureCurrent", "car.tirePressureActual",
-    "car.tirePressureTarget", "car.tirePressureSetpoint", "car.tirePressureRecommended",
-    "car.tirePressureLoss", "car.tirePressureMonitoring", "car.tirePressureDetail",
-    "car.tirePressureDetails", "car.tirePressurePerWheel", "car.tirePressureAll",
-    "car.tirePressureSystem", "car.tireTemperature", "car.tireTemperatures", "car.tireTemp",
-    "car.tireStatus", "car.tireState", "car.tireInfo", "car.tireData", "car.tireDetails",
-    "car.tires", "car.tire", "car.tyrePressure", "car.tyrePressures", "car.tyrePressureStatus",
-    "car.tyreTemperature", "car.tyreStatus", "car.tyres", "car.wheelPressure",
-    "car.wheelPressures", "car.wheelStatus", "car.wheelData", "car.wheelInfo", "car.wheels",
-    "car.wheel", "car.rdc", "car.rdcStatus", "car.rdcData", "car.rdcInfo", "car.rdcPressure",
-    "car.tpms", "car.tpmsStatus", "car.tpmsData", "car.pressure", "car.pressures",
-    "chassis.tirePressure", "chassis.tirePressures", "chassis.tirePressureValue",
-    "chassis.tirePressureValues", "chassis.tirePressureStatus", "chassis.tirePressureData",
-    "chassis.tirePressureInfo", "chassis.tirePressureDisplay", "chassis.tirePressureCurrent",
-    "chassis.tirePressureActual", "chassis.tirePressureTarget", "chassis.tirePressureSetpoint",
-    "chassis.tirePressureRecommended", "chassis.tirePressureLoss",
-    "chassis.tirePressureMonitoring", "chassis.tirePressureDetail",
-    "chassis.tirePressureDetails", "chassis.tirePressurePerWheel", "chassis.tirePressureAll",
-    "chassis.tirePressureSystem", "chassis.tireTemperature", "chassis.tireTemperatures",
-    "chassis.tireTemp", "chassis.tireStatus", "chassis.tireState", "chassis.tireInfo",
-    "chassis.tireData", "chassis.tireDetails", "chassis.tires", "chassis.tire",
-    "chassis.tyrePressure", "chassis.tyrePressures", "chassis.tyrePressureStatus",
-    "chassis.tyreTemperature", "chassis.tyreStatus", "chassis.tyres", "chassis.wheelPressure",
-    "chassis.wheelPressures", "chassis.wheelStatus", "chassis.wheelData", "chassis.wheelInfo",
-    "chassis.wheels", "chassis.wheel", "chassis.rdc", "chassis.rdcStatus", "chassis.rdcData",
-    "chassis.rdcInfo", "chassis.rdcPressure", "chassis.tpms", "chassis.tpmsStatus",
-    "chassis.tpmsData", "chassis.pressure", "chassis.pressures"
+    /* Every name below is reported available on THIS car by its own CDS registry
+       (docs/sgbd/cds_properties.json: 199 of 266 available, only 3 ever read for
+       payload).  The previous list was 267 guessed tyre keys and returned nothing,
+       because it was invented rather than taken from the registry.  Order matters:
+       the probe walks it four per tick and the log is capped, so the signals a tile
+       needs come first.  A name here proves nothing about the payload -- that is
+       exactly what this sweep is for. */
+    /* First, deliberately: cds.apiRegistry is known to answer, so a payload from it proves
+       the probe path itself works before any negative below means anything. It is NOT an
+       enumeration of the car's properties -- it returns one entry naming startJSApp, and
+       api.startJSApp is a dead end on NBT Evo (ident 119, answers error 400; the JS app
+       platform is MGU's). Keep string literals out of comments in this block: the test
+       scrapes every quoted token here as a candidate name. */
+    "cds.apiRegistry",
+    "engine.RPMSpeed", "engine.torque", "engine.status", "engine.info",
+    "engine.consumption",
+    "driving.acceleratorPedal", "driving.gear", "driving.speedActual",
+    "driving.acceleration", "driving.shiftIndicator", "driving.steeringWheel",
+    "driving.brakeContact", "driving.clutchPedal", "driving.DSCActive",
+    "driving.speedDisplayed", "driving.odometer", "driving.parkingBrake",
+    "driving.keyPosition", "driving.averageConsumption", "driving.averageSpeed",
+    "sensors.battery", "sensors.fuel", "sensors.temperatureExterior",
+    "sensors.temperatureInterior", "sensors.batteryTemp",
+    "vehicle.units", "vehicle.unitSpeed",
+    "navigation.GPSPosition", "navigation.GPSExtendedInfo",
+    "controls.cruiseControl", "controls.turnSignal"
 };
 const unsigned kCdsCandidateCount = sizeof kCdsCandidates / sizeof kCdsCandidates[0];
 
@@ -784,7 +732,11 @@ void BoostDeck::cdsStart() {
     on_value.m_obj = this;
     on_value.m_exec = &bmw::Delegate<bool, const bmw::BasicString<unsigned short>&>
                        ::execImpl<BoostDeck, &BoostDeck::onCdsValue>;
-    cdsAddPropertyChangedEventHandler(key, 1000u, on_value);
+    /* The unsigned is a DEBOUNCE INTERVAL IN MILLISECONDS, not an ident -- it reaches
+       CCarDataProviderDebouncer inside libhmiremoting.so. We were throttling ourselves to
+       one update per second. 0 = deliver every change, which is what every other project
+       on this platform passes. */
+    cdsAddPropertyChangedEventHandler(key, 0u, on_value);
     post(new RepeatingTask(&BoostDeck::cdsReadEntry, this, this, kCdsPollMs, 0u), kCdsPollMs);
     post(new RepeatingTask(&BoostDeck::cdsProbeEntry, this, this, 1000u,
                            (kCdsCandidateCount + 3u) / 4u), 1000u);

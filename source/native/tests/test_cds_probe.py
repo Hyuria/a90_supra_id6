@@ -19,7 +19,7 @@ And CDS is the fallback, not the source: it gives whole degrees where the DID gi
 import os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-src = open(os.path.join(ROOT, "src", "plugin.cpp"), encoding="utf-8").read()
+src = open(os.path.join(ROOT, "src", "plugins", "boost_deck.cpp"), encoding="utf-8").read()
 
 def body_of(signature):
     i = src.index(signature)
@@ -49,7 +49,11 @@ assert re.search(r"n\s*<\s*\d+u\s*&&", step), "the candidate probe is not sliced
 candidates = re.search(r"kCdsCandidates\[\]\s*=\s*\{(.*?)\};", src, re.S)
 assert candidates, "no candidate list found"
 names = re.findall(r'"([^"]+)"', candidates.group(1))
-assert "cds.apiRegistry" in names, "the car's own registry is the point of the probe"
+# cds.apiRegistry is kept first as a canary: it is known to answer, so a payload from it
+# proves the probe path works before any negative result below carries weight. It is NOT the
+# car's own registry -- it returns one entry naming startJSApp, and the CDS namespace is
+# closed at 269 names from firmware extraction, not discoverable at runtime.
+assert "cds.apiRegistry" in names, "keep the known-answering canary first in the probe list"
 
 # What killed the plugin was 266 availability calls in ONE synchronous pass, not the length
 # of a list: the watchdog measures how long the dispatcher thread is held, and that is calls

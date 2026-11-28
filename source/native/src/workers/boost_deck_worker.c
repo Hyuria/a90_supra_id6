@@ -26,7 +26,10 @@ static unsigned number(const char *s, unsigned lo, unsigned hi) {
 #include "most/dsi_client.h"
 #include "most/most_link.h"
 
-#define DID_TRANS 0x4650u
+/* Transmission oil temperature, read from gszfbce (ECU 0x18) -- see the ecus[] table and
+   the 0x6000 case in gauge_core.c. Was 0x4650 on the DME, whose scaling was never
+   confirmed. Used by --no-trans and by diesel mode, which reads this DID alone. */
+#define DID_TRANS 0x6000u
 
 #ifdef __QNX__
 int boost_alert_tone(void);
@@ -87,6 +90,18 @@ static const struct {
     {0x4c, BD_THROTTLE_TARGET, 0}
 };
 
+/* Does this slot's alternate list contain `did`? Used by the --no-trans and diesel guards,
+   which must recognise the transmission slot whichever member of its pair is currently
+   primary, since the two swap when the alternate answers. */
+static int slot_has_did(const unsigned *alts, unsigned did) {
+    unsigned n;
+    for (n = 0; n < BD_MAX_ALTS; ++n) {
+        if (!alts[n]) return 0;
+        if (alts[n] == did) return 1;
+    }
+    return 0;
+}
+
 /* Same contract as read_did: 1 decoded, 0 unavailable or refused, -1 link lost, -3 kept. */
 static int read_pid(struct diag_link *link, unsigned char pid, double *value) {
     unsigned char request[]={0x01,pid}, prefix[]={0x41,pid}, reply[16];
@@ -145,6 +160,9 @@ static const char *scan_spec = 0;
 static const char *dump_spec = 0;
 static const char *strings_spec = 0;
 static const char *didscan_spec = 0;
+static const char *probe_spec = 0;
+static const char *notify_spec = 0;
+static int survey = 0;
 static const char *track_spec = 0;
 static int ecu_scan = 0;
 static const char *listen_spec = 0;
@@ -251,20 +269,243 @@ static int run_mfn(const char *spec)
     most_close();
     return seen > 0 ? 0 : 1;
 }
-static int run_ecu_scan(const char *host)
+/* The control: the one read this car is known to answer, used to tell "that module is not
+   there" apart from "the link is gone". Without it a wedged link reports silence for every
+   address after the first non-answer, and that silence reads as a finished bus map.
+
+   It retries, and that matters more than it looks. Under the dongle the car refuses most
+   tunnel requests -- around 94% in our own measurements -- so a SINGLE control read fails
+   about nineteen times in twenty whether the link is healthy or dead. A one-shot control is
+   not a liveness test under contention, it is a coin flip, and reading VOID off it blames the
+   car for the instrument. The attempt count is also the measurement: how many tries the
+   control needed is a direct read of how contended the bus is right now. */
+#define SCAN_CTRL_ECU   0x12u
+#define SCAN_CTRL_DID   0xF190u
+#define SCAN_CTRL_TRIES 8
+#define SCAN_REOPEN_MAX 512
+#define SCAN_REOPEN_RUN 3       /* consecutive failed reopens before the run is void */
+
+/* 1 when the control answered. *used is the attempts spent, *last the final return code. */
+static int scan_control_ok(struct diag_link *link, int *used, int *last)
+{
+    unsigned char request[3] = {0x22, (unsigned char)(SCAN_CTRL_DID >> 8), (unsigned char)SCAN_CTRL_DID};
+    unsigned char prefix[3] = {0x62, request[1], request[2]};
+    unsigned char reply[512];
+    int i;
+    *used = 0;
+    *last = 0;
+    for (i = 0; i < SCAN_CTRL_TRIES && diag_running; ++i) {
+        unsigned negative = 0;
+        int n = diag_link_request(link, SCAN_CTRL_ECU, request, 3, prefix, 3, reply, sizeof reply,
+                                  300, &negative);
+        ++*used;
+        *last = n;
+        if (n >= 3 || n == -2) return 1;
+        /* -1 is the lost latch: no number of retries clears it, only a reopen. */
+        if (n == -1) return 0;
+    }
+    return 0;
+}
+
+static void scan_control_report(const char *tag, int ok, int used, int last)
+{
+    if (ok) fprintf(stderr, "CTRL %s ok on attempt %d of %d\n", tag, used, SCAN_CTRL_TRIES);
+    else fprintf(stderr, "CTRL %s failed after %d attempts, last rc=%d\n", tag, used, last);
+}
+
+/* Called after any request that produced neither a reply nor a refusal. Returns 1 when the link
+   is good and the non-answer was the module's own, 0 when the link had to be rebuilt and the
+   non-answer tells us nothing, and -1 when the link cannot be rebuilt and the run is void. */
+static int scan_recover(struct diag_link *link, int rc, unsigned *reopens)
+{
+    int used = 0, last = 0, ok, run;
+    if (rc != -1) {
+        ok = scan_control_ok(link, &used, &last);
+        scan_control_report("post", ok, used, last);
+        if (ok) return 1;
+    }
+    for (run = 0; run < SCAN_REOPEN_RUN; ++run) {
+        uint64_t t0;
+        if (*reopens >= SCAN_REOPEN_MAX) {
+            fprintf(stderr, "LINK giving up after %u reopens\n", *reopens);
+            return -1;
+        }
+        ++*reopens;
+        t0 = bd_mono_ms();
+        fprintf(stderr, "LINK down (rc=%d), reopening #%u\n", rc, *reopens);
+        if (!diag_link_reopen(link)) {
+            fprintf(stderr, "LINK reopen %u failed to open the tunnel\n", *reopens);
+            continue;
+        }
+        ok = scan_control_ok(link, &used, &last);
+        scan_control_report("reopen", ok, used, last);
+        if (ok) {
+            fprintf(stderr, "LINK recovered in %llu ms\n", (unsigned long long)(bd_mono_ms() - t0));
+            return 0;
+        }
+    }
+    fprintf(stderr, "LINK %d reopens did not restore the control -- VOID from here\n", SCAN_REOPEN_RUN);
+    return -1;
+}
+
+/* --survey -- every open question this project has, asked once, on one link.
+ *
+ * Built from BMW's own EDIABAS descriptions (decoded out of C:\EC-APPS\ISTA\Ecu), so the
+ * names, units and scalings here are read values rather than guesses. What the survey is for
+ * is the opposite direction: proving those descriptions against this actual car, because no
+ * J29-specific SGBD exists for any module except the instrument cluster, so every other map
+ * is a labelled proxy until a real response agrees with it.
+ *
+ * Why one process rather than a shell loop: bringing the tunnel up costs about 400 ms, a
+ * request to a module that is not there costs a 2 s timeout AND leaves the tunnel needing a
+ * reopen, and a loop of forty invocations would pay both forty times over while wedging
+ * repeatedly. One link, one pass, with the same liveness control the scans use.
+ *
+ * Only ever service 0x22. Many identifiers carry both 0x22 and 0x2E in one SGBD cell -- the
+ * same identifier reads or WRITES depending solely on the service byte -- and the write side
+ * of these ECUs sets odometer offsets, recalibrates steering sensors and fires airbag
+ * circuits. The request is therefore assembled here and never taken from the table.
+ *
+ * Every ECU is asked for F150 (SGBD-Index) first, because a diagnostic address does not
+ * identify a module: 0x20 is the tyre-pressure ECU on this car but a front-right radar on
+ * others, and reading one as the other would produce plausible numbers that are entirely
+ * wrong. A mismatch against the expected index is reported, not silently tolerated.
+ *
+ * Raw bytes and the response length are printed for everything, decoded values only where
+ * BMW wrote a scaling down. The length matters as much as the value: a RES_ sub-table gives
+ * each field's name, type and scaling in order but no byte offsets, so the field boundaries
+ * of every multi-value response stay unproven until a real length is measured against the
+ * expected field count. Three independent agents hit that same wall, and only the car settles
+ * it.
+ */
+
+struct survey_item {
+    unsigned char ecu;
+    unsigned short did;
+    const char *name;       /* BMW's own German description, trimmed */
+    const char *unit;
+    double mul, div, add;   /* physical = raw * mul/div + add; mul < 0 means "not written down" */
+    unsigned char width;    /* expected value width in bytes, 0 = multi-field/unknown */
+    const char *note;       /* what we expect, or why we are asking */
+};
+
+#define U -1.0, 1.0, 0.0    /* scaling BMW left blank: print raw only */
+
+static const struct survey_item g_survey[] = {
+ /* --- DME, expected SGBD index 0F26B4 "DME-86T0 B58TUE1 SP2018" ------------------------- */
+ {0x12, 0xF150, "SGBD-Index",                   "",     U,              0, "expect 0F26B4"},
+ {0x12, 0x4300, "Motor-Temperatur",             "C",    0.1,1.0,-273.14, 2, "~90 warm"},
+ {0x12, 0x580F, "Ansaugluft-Temperatur",        "C",    0.75,1.0,-48.0,  1, "measured 9.75 cold"},
+ {0x12, 0x4402, "Oeltemperatur nach Filter",    "C",    0.75,1.0,-48.0,  2, "measured 93.75"},
+ {0x12, 0x586F, "Oeldruck",                     "hPa",  U,              2, "OIL PRESSURE not temp; scaling blank in DME8, s55 says 1 hPa/bit -> expect ~2600 raw"},
+ {0x12, 0x4650, "Getriebetemperatur",           "C",    0.75,1.0,-48.0,  1, "SUPERSEDED by 0x18/0x6000: this scale was inherited from the DME temperature block and never confirmed"},
+ {0x12, 0x581E, "Ansaugluft-Temperatur (alt)",  "C",    0.75,1.0,-48.0,  1, "same scale as 0x580F; answers more often under dongle contention"},
+ /* Further intake-air DIDs, from dme8ff_r.prg decoded off the ISTA set (EDIABAS obfuscates
+  * its string table with a single-byte XOR; the key is 0xF7). dme8ff_r is this car's DME:
+  * it is the only SGBD carrying 0x4402, 0x580F and 0x581E all at address 0x12, which is what
+  * the car answers. The catalogue records that BMW wrote a scaling for each of these but not
+  * what it is, so they print RAW ONLY on purpose. Confirm by reading one of these and 0x581E
+  * in the SAME window: equal raws mean the same sensor and the same scale, which is a
+  * stronger result than comparing two guessed decodes. Only then do they go in alt_dids. */
+ {0x12, 0x562A, "Ansauglufttemp. Bank 2",       "C",    U,              1, "linearised+converted, bank 2: the closest sibling of 0x581E. Compare raw with 0x581E same window"},
+ {0x12, 0x59D4, "Ansauglufttemp. vor DK",       "C",    U,              1, "measured BEFORE the throttle, so it may legitimately differ from 0x581E by a few degrees"},
+ {0x12, 0x578C, "Ansaugluftsensor 3 Rohwert",   "C",    U,              1, "raw value of intake sensor 3, SENT interface. Raw may need its own scale"},
+ {0x12, 0x583A, "Ansaugluft-Temp. bei Start",   "C",    U,              1, "latched at engine start, NOT live -- expect it to sit still while 0x581E moves"},
+ {0x12, 0x5889, "Lambda-Istwert",               "",     1.0,4096.0,0.0,  2, "~1.00"},
+ {0x12, 0x5816, "Lambda-Sollwert",              "",     1.0,4096.0,0.0,  2, 0},
+ {0x12, 0x56D7, "Raildruck Istwert (abs)",      "MPa",  0.002,1.0,0.0,   2, "0x58F0 twin uses 0.0005 - 4x trap"},
+ {0x12, 0x4201, "Umgebungsdruck",               "hPa",  0.0390625,1.0,0.0,2,"~1013"},
+ {0x12, 0x4205, "Druck vor Drosselklappe",      "hPa",  20.0,256.0,0.0,  2, "pre-throttle, NOT manifold"},
+ {0x12, 0x57CA, "Saugrohrdruck (true MAP)",     "",     U,              0, "scaling not yet read"},
+ {0x12, 0x550D, "Prozent Alkohol im Kraftstoff","%",    0.39215686,1.0,0.0,1,"ethanol"},
+ {0x12, 0x59FA, "Istzuendwinkel",               "degKW",0.75,1.0,0.0,    1, 0},
+ {0x12, 0x5890, "Temp Motorkuehlerausgang",     "C",    U,              0, "radiator outlet; dT vs 0x4300"},
+ {0x12, 0x4ABC, "Luftmassenfluss gefiltert",    "kg/h", 0.1,1.0,0.0,     2, 0},
+ {0x12, 0x4600, "Drosselklappenwinkel",         "%",    0.0078125,1.0,0.0,2,0},
+ {0x12, 0x4601, "Sollwert Drosselklappenwinkel","%",    100.0,65536.0,0.0,2,0},
+ {0x12, 0x480B, "normierter Fahrpedalwinkel",   "%",    0.01220703,1.0,0.0,2,0},
+ {0x12, 0x4521, "Kraftstoffmassenstrom",        "kg/h", 0.1,1.0,0.0,     2, "mass not volume"},
+ {0x12, 0x480C, "Soll-Fuellung",                "%",    0.75,32.0,0.0,   2, 0},
+ {0x12, 0x4AB0, "Ladedruck-Sollwert",           "",     U,              0, 0},
+ {0x12, 0x5927, "Ist Position El. Wastegate",   "%",    U,              0, "BMW states the unit as % but wrote no scaling; expect 0..100 across the raw range"},
+ /* --- ACSM airbag: the 6-axis IMU, at the one address already proven to answer ---------- */
+ {0x01, 0xF150, "SGBD-Index",                   "",     U,              0, "expect an ACSM index"},
+ {0x01, 0x4101, "Werte von den IMU Sensoren",   "",     U,              0, "12 fields: 6 axes + 6 qualifiers; LENGTH IS THE POINT"},
+ /* --- RDC tyre pressure, expected index 0F1760 (0x20 is shared with a radar) ------------ */
+ {0x20, 0xF150, "SGBD-Index",                   "",     U,              0, "expect 0F1760 RDCUDS; 0F2600 would be a radar - abort"},
+ {0x20, 0xDCD5, "Messdatenblock GEN3 1",        "",     U,              0, "one wheel: bar=int16/1000, target, temp, corner"},
+ {0x20, 0xDCD6, "Messdatenblock GEN3 2",        "",     U,              0, 0},
+ {0x20, 0xDCD7, "Messdatenblock GEN3 3",        "",     U,              0, 0},
+ {0x20, 0xDCD8, "Messdatenblock GEN3 4",        "",     U,              0, "expect 2344/2482/2482/2413 across the four"},
+ {0x20, 0xDCD9, "RE lesen Druckcodierung",      "",     U,              0, "all 8 slots, no corner"},
+ /* --- EGS gearbox, expected index 0F25D0 "8HP TU 2018" --------------------------------- */
+ {0x18, 0xF150, "SGBD-Index",                   "",     U,              0, "expect 0F25D0 GSZFBCE"},
+ {0x18, 0x6000, "GETRIEBEOELTEMPERATUR",        "C",    1.0,1.0,-40.0,   1, "ATF temp, and what the TRANS tile now reads; measured raw 3D -> 21 C. Note -40 here vs -48 on DME 0x4650. NOT 0x30/0x6000, which is steering rack travel -- which is why this row must stay below 0x18's F150 above"},
+ /* The gearbox's other temperatures, from gszfbce.prg (same 0xF7 decode). The TRANS tile has
+  * no alternate yet and these are the candidates. 0xD9D0 was already in this table below and
+  * is the strongest: its oil temp is a second ATF reading on the same ECU. */
+ {0x18, 0x65DF, "Substrattemperatur (LM71)",    "C",    U,              1, "hot-shutdown protection sensor: ELECTRONICS temp, not ATF. Do not feed the TRANS tile with it"},
+ {0x18, 0x6210, "Kupplung Ueberhitzung + Temp", "",     U,              0, "which clutch raised CLUTCHOVERHEAT and that clutch's temperature; fault-linked, may answer only when set"},
+ {0x18, 0xD9D0, "Sensorwerte vom Getriebe",     "",     U,              0, "oil temp + ECU temp + both shaft speeds -- so the oil temp here is a SECOND ATF source and the best alternate candidate for the TRANS tile. RES_ tables carry no byte offsets, so measure the LENGTH against the field count before trusting any slice"},
+ {0x18, 0xDA2E, "Istgang",                      "",     U,              0, "gear 8 = 0x10, 0xFF invalid"},
+ /* --- DSC chassis, expected index 0F2510 ----------------------------------------------- */
+ {0x29, 0xF150, "SGBD-Index",                   "",     U,              0, "expect 0F2510 DSC_G20"},
+ {0x29, 0xDBE4, "Geschwindigkeit Rad",          "",     U,              0, "4 wheel speeds + road speed, km/h /100"},
+ {0x29, 0xDBE5, "Bremsdruck",                   "",     U,              0, "6 slots, bar /10"},
+ {0x29, 0xDBF5, "Bremspedalweg",                "",     U,              0, "mm /100"},
+ {0x29, 0xDBDA, "Querbeschleunigung",           "",     U,              0, "dsc_g11 only - may not exist here"},
+ /* --- KOMBI cluster: the one J29-specific module, index 0F27B0 or 0F2820 ---------------- */
+ {0x60, 0xF150, "SGBD-Index",                   "",     U,              0, "expect 0F27B0 or 0F2820 KOMB_J29"},
+ {0x60, 0xD107, "Geschwindigkeit Veff",         "km/h", 1.0,10.0,0.0,    2, "true speed, no speedo tolerance"},
+ {0x60, 0xD11F, "Tankinhalt",                   "",     U,              0, "multi-field: 2 senders + summed damped/undamped + phase, each l = raw/128"},
+ {0x60, 0xD112, "Aussentemperatur",             "C",    1.0,2.0,-40.0,   1, "the -40 is easy to drop"},
+ {0x60, 0xD122, "Gesamtwegstreckenzaehler",     "km",   1.0,1.0,0.0,     4, "odometer - read only, never write"},
+ {0x60, 0xD106, "Drehzahl",                     "rpm",  1.0,1.0,0.0,     2, 0},
+ /* --- NBT Evo: the head unit this code runs on, index 0F2230 ---------------------------- */
+ {0x63, 0xF150, "SGBD-Index",                   "",     U,              0, "expect 0F2230 NBTEVO"},
+ {0x63, 0xD030, "STATUS_SPEED",                 "",     U,              0, "4 wheel speeds + combined + GPS, 1 km/h/bit, no bus request"},
+ /* --- BDC: 0x40 vs 0x41 is unresolved between two sources; ask both -------------------- */
+ /* The BDC is at 0x40, settled offline: ZUORDNUNGSTABELLEUDS has six rows at ADR_INDEX 40
+    carrying all three BDC variants, while 0x41 holds exactly one row, TMS3_L, a left headlamp
+    driver module. The earlier 0x40-versus-0x41 disagreement turned out to be a systematic
+    off-by-one in one source -- eleven unrelated ECUs all reading exactly +1 -- so 0x41 is not
+    probed: it could not answer anything about the BDC and each dead read costs a 2 s timeout
+    plus a tunnel reopen. */
+ {0x40, 0xF150, "SGBD-Index",                   "",     U,              0, "expect a BDC index"},
+ {0x40, 0x482F, "Batteriesensor IBS",           "",     U,              0, "V x0.001, signed A x0.05"},
+ {0x40, 0xE2E6, "Kuehlmitteltemperatur S3",     "",     U,              0, "ahead of the radiator"},
+ /* --- EPS steering and IHKA climate ---------------------------------------------------- */
+ {0x30, 0xF150, "SGBD-Index",                   "",     U,              0, 0},
+ {0x30, 0xDB57, "Ritzelwinkel",                 "",     U,              0, "deg /100 + angular velocity"},
+ {0x30, 0xDB99, "Lenkmoment",                   "",     U,              0, "Nm /128"},
+ {0x78, 0xF150, "SGBD-Index",                   "",     U,              0, 0},
+ {0x78, 0xD8D9, "Klima Sensorblock",            "",     U,              0, "outside temp, humidity, coolant, refrigerant"},
+};
+
+/* One UDS read, service 0x22 only, assembled here so the table can never smuggle a write. */
+static int survey_read(struct diag_link *link, unsigned ecu, unsigned did,
+                       unsigned char *reply, size_t cap, unsigned *nrc)
+{
+    unsigned char request[3] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
+    unsigned char prefix[3]  = {0x62, request[1], request[2]};
+    *nrc = 0;
+    return diag_link_request(link, (unsigned char)ecu, request, 3, prefix, 3, reply, cap, 300, nrc);
+}
+
+static int run_survey(const char *host)
 {
     struct diag_link link;
     struct diag_link_cfg cfg;
-    unsigned ecu, found = 0;
+    unsigned i, n = sizeof g_survey / sizeof g_survey[0];
+    unsigned reopens = 0, ok = 0, refused = 0, skipped = 0, absent_ecu = 0;
+    unsigned cur_ecu = 0x100, ecu_dead = 0;
+    int void_from = 0;
+
     diag_link_signals();
-    if (!host) {
-        fprintf(stderr, "--ecu-scan needs --host (see the plugin's gateway-ip.txt)\n");
-        return 2;
-    }
     memset(&cfg, 0, sizeof cfg);
     cfg.host = host;
     cfg.port = 6801;
-    cfg.transport = DIAG_HSFZ;        /* MOST only ever reaches the DME */
+    cfg.transport = DIAG_AUTO;
     cfg.kind = DIAG_ONESHOT;
     cfg.dsi_name = "boostdeck";
     diag_link_init(&link, &cfg);
@@ -272,7 +513,288 @@ static int run_ecu_scan(const char *host)
         fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
         return 1;
     }
-    fprintf(stderr, "ECUSCAN start (HSFZ, gateway by discovery)\n");
+    fprintf(stderr, "SURVEY start %u reads (auto via %s), built %s %s\n",
+            n, host ? host : "discovery", __DATE__, __TIME__);
+    if (!diag_link_up(&link)) {
+        fprintf(stderr, "SURVEY no diagnostic link -- VOID, nothing was measured\n");
+        diag_link_close(&link);
+        return 1;
+    }
+    fprintf(stderr, "SURVEY link=%s\n", diag_link_on_most(&link) ? "MOST tunnel" : "HSFZ");
+
+    for (i = 0; i < n && diag_running; ++i) {
+        const struct survey_item *it = &g_survey[i];
+        unsigned char reply[512];
+        unsigned nrc = 0;
+        int rc, k;
+
+        if (it->ecu != cur_ecu) {
+            cur_ecu = it->ecu;
+            ecu_dead = 0;
+            fprintf(stderr, "\nSURVEY ecu=%02X\n", cur_ecu);
+        }
+        /* An ECU whose SGBD-Index did not answer is almost certainly not fitted. Skipping the
+           rest of its reads saves a 2 s timeout plus a tunnel reopen for each one. */
+        if (ecu_dead) {
+            fprintf(stderr, "  SKIP  %04X %-30s (ecu did not answer F150)\n", it->did, it->name);
+            ++skipped;
+            continue;
+        }
+
+        rc = survey_read(&link, it->ecu, it->did, reply, sizeof reply, &nrc);
+
+        if (rc >= 3) {
+            int len = rc - 3;
+            ++ok;
+            fprintf(stderr, "  OK    %04X len=%-3d raw=", it->did, len);
+            for (k = 3; k < rc && k < 3 + 24; ++k) fprintf(stderr, "%02x", reply[k]);
+            if (rc > 3 + 24) fprintf(stderr, "...");
+            if (it->mul >= 0 && it->width && len >= it->width) {
+                unsigned long v = 0;
+                for (k = 0; k < it->width; ++k) v = (v << 8) | reply[3 + k];
+                fprintf(stderr, "  = %.3f %s", (double)v * it->mul / it->div + it->add, it->unit);
+            }
+            fprintf(stderr, "  %s", it->name);
+            if (it->note) fprintf(stderr, "   [%s]", it->note);
+            fputc('\n', stderr);
+        } else if (rc == -2) {
+            ++refused;
+            fprintf(stderr, "  NRC   %04X nrc=%02X  %s%s%s\n", it->did, nrc, it->name,
+                    it->note ? "   " : "", it->note ? it->note : "");
+            if (it->did == 0xF150) { ecu_dead = 0; }   /* refusal still proves the ECU is there */
+        } else {
+            int state;
+            fprintf(stderr, "  FAIL  %04X rc=%-3d %s\n", it->did, rc, it->name);
+            state = scan_recover(&link, rc, &reopens);
+            if (state < 0) { void_from = 1; break; }
+            if (it->did == 0xF150) {
+                ecu_dead = 1;
+                ++absent_ecu;
+                fprintf(stderr, "  ----  ecu %02X treated as not fitted; its reads will be skipped\n",
+                        it->ecu);
+            }
+        }
+    }
+
+    fprintf(stderr,
+            "\nSURVEY done: %u answered, %u refused, %u skipped, %u ecus absent, %u reopens%s\n",
+            ok, refused, skipped, absent_ecu, reopens,
+            void_from ? "  -- VOID from the first unrecoverable link loss; the rest was never measured" : "");
+    fprintf(stderr, "SURVEY note: len= is as important as the value -- no RES_ table carries byte\n"
+                    "offsets, so multi-field boundaries stay unproven until the length is checked\n"
+                    "against the expected field count.\n");
+    diag_link_close(&link);
+    return 0;
+}
+
+/* --notify FB.INST:FKT[,FKT...][:SECS] -- arm a MOST Notification and listen for the pushes.
+   This is how the car's own TPMS screen gets its data. HmiMain3D contains
+   "[CDevCarTpmStatusImpl::setNotifications] Cannot set notifications because one or more MOST
+   function not initialized %i, %i, %i" -- three MOST functions, pushed not polled, which is
+   why every Get on the six 040c functions of 05.00 is refused at any parameter length.
+
+   Notification is FktID 0x001, OpType Set, parameters Control, DeviceID, FktIDList, with
+   Control 0x01 meaning SetFunction: enter this DeviceID in the notification matrix for the
+   listed functions. The DeviceID is our own ring address, which the DSI gives us at connect.
+
+   We arm and then listen in one process, because the registration is ours and dies with the
+   client. We do NOT send a clear on the way out: the clear Control code is not something this
+   has verified, and sending an unverified Set to the car's Vehicle block to tidy up is a worse
+   risk than leaving an entry that refers to a device which no longer exists. */
+#define MOST_FKT_NOTIFICATION 0x001u
+#define MOST_NOTIFY_SETFUNCTION 0x01u
+
+static int run_notify(const char *spec)
+{
+    unsigned fb, inst, fkts[8], n_fkts = 0, secs = 20, i;
+    uint8_t payload[3 + 2 * 8];
+    size_t pn = 0;
+    uint8_t first[MOST_INNER_MAX];
+    size_t first_len = 0;
+    uint32_t own_client = 0;
+    uint16_t own_device = 0;
+    char list[128];
+    const char *p, *colon2;
+    int reports, armed;
+
+    if (sscanf(spec, "%x.%x:", &fb, &inst) != 2 || fb > 0xFF || inst > 0xFF) {
+        fprintf(stderr, "Usage: --notify FB.INST:FKT[,FKT...][:SECS]   e.g. 05.00:C80,C85,CF7:30\n");
+        return 2;
+    }
+    p = strchr(spec, ':');
+    if (!p) { fprintf(stderr, "Usage: --notify FB.INST:FKT[,FKT...][:SECS]\n"); return 2; }
+    ++p;
+    colon2 = strchr(p, ':');
+    if (colon2) {
+        size_t n = (size_t)(colon2 - p);
+        if (n >= sizeof list) { fprintf(stderr, "--notify: function list too long\n"); return 2; }
+        memcpy(list, p, n);
+        list[n] = '\0';
+        secs = (unsigned)strtoul(colon2 + 1, 0, 10);
+        if (secs < 1 || secs > 600) secs = 20;
+    } else {
+        snprintf(list, sizeof list, "%s", p);
+    }
+    for (p = list; *p && n_fkts < sizeof fkts / sizeof fkts[0]; ) {
+        unsigned v;
+        int used = 0;
+        while (*p == ',' || *p == ' ') ++p;
+        if (!*p) break;
+        if (sscanf(p, "%x%n", &v, &used) != 1 || used == 0 || v > 0xFFF) {
+            fprintf(stderr, "--notify: bad FktID near \"%s\"\n", p);
+            return 2;
+        }
+        fkts[n_fkts++] = v;
+        p += used;
+    }
+    if (n_fkts == 0) { fprintf(stderr, "--notify: no FktIDs\n"); return 2; }
+
+    diag_link_signals();
+    if (most_open(4000) != MOST_UP) { fprintf(stderr, "NOTIFY no MOST link\n"); return 1; }
+    if (!most_own_ids(&own_client, &own_device) || own_device == 0) {
+        fprintf(stderr, "NOTIFY our ring address is unknown -- cannot name a push destination\n");
+        most_close();
+        return 1;
+    }
+    fprintf(stderr, "NOTIFY own client=%lu device=%04X, arming %u function(s) on %02X.%02X for %us\n",
+            (unsigned long)own_client, own_device, n_fkts, fb, inst, secs);
+
+    payload[pn++] = (uint8_t)MOST_NOTIFY_SETFUNCTION;
+    payload[pn++] = (uint8_t)(own_device >> 8);
+    payload[pn++] = (uint8_t)own_device;
+    for (i = 0; i < n_fkts; ++i) {
+        payload[pn++] = (uint8_t)(fkts[i] >> 8);
+        payload[pn++] = (uint8_t)fkts[i];
+    }
+    fprintf(stderr, "NOTIFY set %02X.%02X.%03X op=0 p=", fb, inst, MOST_FKT_NOTIFICATION);
+    for (i = 0; i < pn; ++i) fprintf(stderr, "%02x", payload[i]);
+    fputc('\n', stderr);
+
+    armed = most_probe_fn((uint8_t)fb, (uint8_t)inst, (uint16_t)MOST_FKT_NOTIFICATION, 0,
+                          payload, pn, 3000, first, sizeof first, &first_len);
+    if (armed < 0) {
+        fprintf(stderr, "NOTIFY the Set was not sent\n");
+        most_close();
+        return 1;
+    }
+    if (armed == 0)
+        fprintf(stderr, "NOTIFY no reply to the Set -- 001 may not be implemented here; "
+                        "listening anyway, since a Set needs no answer\n");
+
+    fprintf(stderr, "NOTIFY listening %us\n", secs);
+    reports = most_listen(secs * 1000u);
+    fprintf(stderr, "NOTIFY done, %d report(s) while armed\n", reports);
+    most_close();
+    return 0;
+}
+
+/* --probe [ECU:DID[:N]] -- the least invasive question we can ask the car.
+   One UDS read, N times, with the elapsed time of each. No control retries, no reopen, no
+   recovery of any kind: this exists because every other diagnostic in here answers a failure
+   with 8 control reads and 3 tunnel reopens, which is 33 abandoned requests per attempt and
+   no way to watch a sick bus without pushing on it. Defaults to the one read this car is
+   known to answer. Elapsed time is the point as much as the result: a 2000 ms failure is the
+   wait floor expiring with no reply, while a fast one is an active refusal, and -3 alone
+   cannot tell those apart. */
+static int run_probe(const char *spec, const char *host)
+{
+    struct diag_link link;
+    struct diag_link_cfg cfg;
+    unsigned ecu = SCAN_CTRL_ECU, did = SCAN_CTRL_DID, n_reads = 1, i, ok = 0;
+    if (spec && *spec) {
+        unsigned a, b, c;
+        int got = sscanf(spec, "%x:%x:%u", &a, &b, &c);
+        if (got >= 2 && a <= 0xFF && b <= 0xFFFF) {
+            ecu = a; did = b;
+            if (got == 3 && c >= 1 && c <= 200) n_reads = c;
+        } else {
+            fprintf(stderr, "Usage: --probe ECU:DID[:N]   e.g. 12:F190  12:4300:5\n");
+            return 2;
+        }
+    }
+    diag_link_signals();
+    memset(&cfg, 0, sizeof cfg);
+    cfg.host = host;
+    cfg.port = 6801;
+    cfg.transport = DIAG_AUTO;
+    cfg.kind = DIAG_ONESHOT;
+    cfg.dsi_name = "boostdeck";
+    diag_link_init(&link, &cfg);
+    if (!diag_link_reserve_oneshot(&link)) {
+        fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
+        return 1;
+    }
+    fprintf(stderr, "PROBE ecu=%02X did=%04X reads=%u\n", ecu, did, n_reads);
+    if (!diag_link_up(&link)) {
+        fprintf(stderr, "PROBE no link at all (neither HSFZ nor the MOST tunnel came up)\n");
+        diag_link_close(&link);
+        return 1;
+    }
+    fprintf(stderr, "PROBE link=%s\n", diag_link_on_most(&link) ? "MOST tunnel" : "HSFZ");
+    for (i = 0; i < n_reads && diag_running; ++i) {
+        unsigned char request[3] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
+        unsigned char prefix[3] = {0x62, request[1], request[2]};
+        unsigned char reply[512];
+        unsigned negative = 0;
+        uint64_t t0 = bd_mono_ms();
+        int rc = diag_link_request(&link, ecu, request, 3, prefix, 3, reply, sizeof reply,
+                                   300, &negative);
+        uint64_t ms = bd_mono_ms() - t0;
+        if (rc >= 3) {
+            int k;
+            ++ok;
+            fprintf(stderr, "PROBE %u/%u ok %llu ms raw=", i+1, n_reads, (unsigned long long)ms);
+            for (k = 3; k < rc; ++k) fprintf(stderr, "%02x", reply[k]);
+            fprintf(stderr, " txt=\"");
+            for (k = 3; k < rc; ++k)
+                fputc(reply[k] >= 0x20 && reply[k] < 0x7F ? reply[k] : '.', stderr);
+            fprintf(stderr, "\"\n");
+        } else if (rc == -2) {
+            ++ok;
+            fprintf(stderr, "PROBE %u/%u refused %llu ms nrc=%02X  (the module answered)\n",
+                    i+1, n_reads, (unsigned long long)ms, negative);
+        } else {
+            fprintf(stderr, "PROBE %u/%u fail %llu ms rc=%d%s\n", i+1, n_reads,
+                    (unsigned long long)ms, rc,
+                    rc == -1 ? "  (link lost: only a reopen clears this)" : "");
+        }
+    }
+    fprintf(stderr, "PROBE done, %u of %u answered\n", ok, n_reads);
+    diag_link_close(&link);
+    return 0;
+}
+
+static int run_ecu_scan(const char *host)
+{
+    struct diag_link link;
+    struct diag_link_cfg cfg;
+    unsigned ecu, found = 0, reopens = 0, undecided = 0, void_from = 0;
+    diag_link_signals();
+    memset(&cfg, 0, sizeof cfg);
+    cfg.host = host;
+    cfg.port = 6801;
+    /* HSFZ does not work from the head unit: a scan forced onto it got no answer even from
+       the DME. auto reaches the MOST tunnel, which is how the gauges read DIDs, and the
+       tunnel addresses any ECU. */
+    cfg.transport = DIAG_AUTO;
+    cfg.kind = DIAG_ONESHOT;
+    cfg.dsi_name = "boostdeck";
+    diag_link_init(&link, &cfg);
+    if (!diag_link_reserve_oneshot(&link)) {
+        fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
+        return 1;
+    }
+    fprintf(stderr, "ECUSCAN start (auto via %s)\n", host ? host : "discovery");
+    /* diag_link_init only fills in the config: diag_link_up is what opens a transport,
+       trying HSFZ and falling back to the tunnel. Without it every request goes out with no
+       link at all, which is how this scan reported an empty bus twice over. */
+    if (!diag_link_up(&link)) {
+        fprintf(stderr, "no diagnostic link (neither HSFZ nor the MOST tunnel came up)\n");
+        diag_link_close(&link);
+        return 1;
+    }
+    fprintf(stderr, "ECUSCAN link=%s\n", diag_link_on_most(&link) ? "MOST tunnel" : "HSFZ");
+
     for (ecu = 0; ecu <= 0xFF && diag_running; ++ecu) {
         unsigned char request[] = {0x22, 0xF1, 0x90};     /* VIN: almost universally served */
         unsigned char prefix[] = {0x62, 0xF1, 0x90};
@@ -283,6 +805,23 @@ static int run_ecu_scan(const char *host)
         if (n == -2) {
             fprintf(stderr, "ECU %02X present (refused, NRC %02X)\n", ecu, negative);
             ++found;
+        } else if (n < 0) {
+            /* Not "absent": unmeasured until the control says the link survived it. One
+               unanswered address latches the link, and every address after it then returns
+               -1 untried -- which is how this scan once reported seventeen modules and, on
+               the same car, four. */
+            int state = scan_recover(&link, n, &reopens);
+            if (state < 0) {
+                fprintf(stderr, "ECU %02X..FF never measured\n", ecu);
+                void_from = 1;
+                break;
+            }
+            if (state == 0) {
+                fprintf(stderr, "ECU %02X undecided (link had died; retrying it)\n", ecu);
+                ++undecided;
+                --ecu;      /* the link is back: ask this address again before moving on */
+                continue;
+            }
         } else if (n >= 0) {
             int i;
             fprintf(stderr, "ECU %02X present, VIN=", ecu);
@@ -295,31 +834,69 @@ static int run_ecu_scan(const char *host)
     /* ECU 0x12 is the DME, which this car certainly answers -- the gauges read it. Its
        absence means the transport never reached the bus, so an empty result is void
        rather than negative, which is how a broken HSFZ link first read as "no ECUs". */
-    fprintf(stderr, "ECUSCAN done, %u present%s\n", found,
+    fprintf(stderr, "ECUSCAN done, %u present, %u undecided, %u reopens%s\n", found, undecided, reopens,
+            void_from ? "  -- VOID: the link could not be rebuilt; the rest was never measured" :
             found == 0 ? "  -- VOID: the DME did not answer, so the bus was never reached" : "");
     diag_link_close(&link);
     return 0;
 }
 
-/* --did-scan ECU:LO-HI -- every DID in a range off one ECU, raw, timestamped. Nothing is
-   decoded here: the DME's scaling does not apply to another module, so the payloads go back
-   whole and the correlation happens offline against values read off the car's own screen. */
+/* --did-scan ECUS:LO-HI -- every DID in a range off one or more ECUs, raw, timestamped.
+   ECUS is a comma-separated list of hex addresses, so a sweep across the whole bus is one
+   process on one link: the tunnel bring-up and the oneshot reservation cost far more than
+   the requests do, and one process per ECU meant paying both eighteen times over.
+
+   Transport is auto, not HSFZ. HSFZ does not work from the head unit -- a scan forced onto
+   it got no answer even from the DME -- and --host was never needed for the tunnel, which
+   is the same mistake that had --ecu-scan reporting an empty bus three times.
+
+   Payloads go back raw AND as ASCII. Nothing is scaled: the DME's scaling does not apply to
+   another module, so numeric correlation still happens offline. But the identification block
+   (F190-F19F) is text by definition, and rendering it here is what turns a sweep into a list
+   of module names. Negative replies are printed too: "served but refused" and "no answer at
+   all" are different facts about a module, and collapsing them loses the DME. */
 static int run_did_scan(const char *spec, const char *host)
 {
     struct diag_link link;
     struct diag_link_cfg cfg;
-    unsigned ecu, lo, hi, did, answered = 0;
-    if (sscanf(spec, "%x:%x-%x", &ecu, &lo, &hi) != 3 || ecu > 0xFF || lo > 0xFFFF ||
-        hi > 0xFFFF || hi < lo) {
-        fprintf(stderr, "Usage: --did-scan ECU:LO-HI   e.g. 33:4000-4FFF\n");
+    unsigned ecus[64], n_ecus = 0, lo, hi, did, e, answered = 0, refused = 0;
+    unsigned reopens = 0, silent = 0, undecided = 0, void_from = 0;
+    const char *colon = strrchr(spec, ':');
+    const char *p = spec;
+    char list[256];
+    size_t llen;
+
+    if (!colon || sscanf(colon + 1, "%x-%x", &lo, &hi) != 2 ||
+        lo > 0xFFFF || hi > 0xFFFF || hi < lo) {
+        fprintf(stderr, "Usage: --did-scan ECU[,ECU...]:LO-HI   e.g. 33:4000-4FFF  12,01,E0:F190-F19F\n");
         return 2;
     }
+    llen = (size_t)(colon - spec);
+    if (llen == 0 || llen >= sizeof list) {
+        fprintf(stderr, "Usage: --did-scan ECU[,ECU...]:LO-HI\n");
+        return 2;
+    }
+    memcpy(list, spec, llen);
+    list[llen] = '\0';
+    for (p = list; *p && n_ecus < sizeof ecus / sizeof ecus[0]; ) {
+        unsigned v;
+        int used = 0;
+        while (*p == ',' || *p == ' ') ++p;
+        if (!*p) break;
+        if (sscanf(p, "%x%n", &v, &used) != 1 || used == 0 || v > 0xFF) {
+            fprintf(stderr, "--did-scan: bad ECU address near \"%s\"\n", p);
+            return 2;
+        }
+        ecus[n_ecus++] = v;
+        p += used;
+    }
+    if (n_ecus == 0) { fprintf(stderr, "--did-scan: no ECU addresses\n"); return 2; }
+
     diag_link_signals();
-    if (!host) { fprintf(stderr, "--did-scan needs --host\n"); return 2; }
     memset(&cfg, 0, sizeof cfg);
     cfg.host = host;
     cfg.port = 6801;
-    cfg.transport = DIAG_HSFZ;
+    cfg.transport = DIAG_AUTO;
     cfg.kind = DIAG_ONESHOT;
     cfg.dsi_name = "boostdeck";
     diag_link_init(&link, &cfg);
@@ -327,24 +904,68 @@ static int run_did_scan(const char *spec, const char *host)
         fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
         return 1;
     }
-    fprintf(stderr, "DIDSCAN ecu=%02X range=%04X-%04X\n", ecu, lo, hi);
-    for (did = lo; did <= hi && diag_running; ++did) {
-        unsigned char request[] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
-        unsigned char prefix[] = {0x62, request[1], request[2]};
-        unsigned char reply[512];
-        unsigned negative = 0;
-        int n = diag_link_request(&link, ecu, request, 3, prefix, 3, reply, sizeof reply,
-                                  200, &negative);
-        if (n >= 3) {
-            int i;
-            ++answered;
-            fprintf(stderr, "DIDR t=%llu ecu=%02X did=%04X raw=",
-                    (unsigned long long)bd_mono_ms(), ecu, did);
-            for (i = 3; i < n; ++i) fprintf(stderr, "%02x", reply[i]);
-            fputc('\n', stderr);
-        }
+    fprintf(stderr, "DIDSCAN start ecus=%u range=%04X-%04X (auto via %s)\n",
+            n_ecus, lo, hi, host ? host : "discovery");
+    if (!diag_link_up(&link)) {
+        fprintf(stderr, "no diagnostic link (neither HSFZ nor the MOST tunnel came up)\n");
+        diag_link_close(&link);
+        return 1;
     }
-    fprintf(stderr, "DIDSCAN done, %u answered\n", answered);
+    fprintf(stderr, "DIDSCAN link=%s\n", diag_link_on_most(&link) ? "MOST tunnel" : "HSFZ");
+
+    for (e = 0; e < n_ecus && diag_running; ++e) {
+        unsigned ecu = ecus[e], a = 0, r = 0;
+        fprintf(stderr, "DIDECU %02X begin\n", ecu);
+        for (did = lo; did <= hi && diag_running; ++did) {
+            unsigned char request[] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
+            unsigned char prefix[] = {0x62, request[1], request[2]};
+            unsigned char reply[512];
+            unsigned negative = 0;
+            int n = diag_link_request(&link, ecu, request, 3, prefix, 3, reply, sizeof reply,
+                                      200, &negative);
+            if (n == -2) {
+                /* A refusal is a module answering. NRC 31 means "this ECU does not serve
+                   that DID", which still proves the ECU is there and the link reached it. */
+                fprintf(stderr, "DIDN  t=%llu ecu=%02X did=%04X nrc=%02X\n",
+                        (unsigned long long)bd_mono_ms(), ecu, did, negative);
+                ++r; ++refused;
+            } else if (n < 0) {
+                /* Neither a reply nor a refusal. Print the return code, then ask the control
+                   whether the link is still alive -- silence from a live link is the module's,
+                   silence from a dead one is ours and means nothing. */
+                int state;
+                fprintf(stderr, "DIDX  t=%llu ecu=%02X did=%04X rc=%d\n",
+                        (unsigned long long)bd_mono_ms(), ecu, did, n);
+                state = scan_recover(&link, n, &reopens);
+                if (state < 0) { void_from = 1; break; }
+                if (state == 0) ++undecided;
+                else ++silent;
+            } else if (n >= 3) {
+                int i;
+                ++a; ++answered;
+                fprintf(stderr, "DIDR  t=%llu ecu=%02X did=%04X raw=",
+                        (unsigned long long)bd_mono_ms(), ecu, did);
+                for (i = 3; i < n; ++i) fprintf(stderr, "%02x", reply[i]);
+                fprintf(stderr, " txt=\"");
+                for (i = 3; i < n; ++i)
+                    fputc(reply[i] >= 0x20 && reply[i] < 0x7F ? reply[i] : '.', stderr);
+                fprintf(stderr, "\"\n");
+            }
+        }
+        fprintf(stderr, "DIDECU %02X end answered=%u refused=%u%s\n", ecu, a, r,
+                (a == 0 && r == 0) ? "  -- no answer (link checked)" : "");
+        if (void_from) break;
+    }
+    /* A non-answer is only reportable at all where the control answered afterwards; anything
+       measured on a link that had died is undecided, never folded into a negative result.
+       Even then it is "no answer", not "absent": on a contended bus a present module can miss
+       a request, so absence is a claim only a quiet bus supports. */
+    fprintf(stderr, "DIDSCAN done, %u answered, %u refused, %u noanswer, %u undecided, %u reopens%s\n",
+            answered, refused, silent, undecided, reopens,
+            void_from ? "  -- VOID: the link could not be rebuilt; the rest was never measured" : "");
+    if (silent)
+        fprintf(stderr, "DIDSCAN note: noanswer is not absence -- a contended bus drops requests "
+                        "from modules that are present\n");
     diag_link_close(&link);
     return 0;
 }
@@ -359,7 +980,7 @@ static int run_did_scan(const char *spec, const char *host)
 #define DUMP_IDS_MAX 340
 #define DUMP_REG_MAX 256
 
-static const unsigned dump_dids[] = {0x4201,0x4205,0x5889,0x4402,0x580f,0x4650,0x56d7,0x586f,0x4300};
+static const unsigned dump_dids[] = {0x4201,0x4205,0x5889,0x4402,0x581e,0x6000,0x56d7,0x586f,0x4300};
 
 /* One sweep of those DIDs through the tunnel. The link must already be targeted at 06.F0. */
 static void dump_did_pass(const char *tag)
@@ -625,11 +1246,55 @@ int main(int argc, char **argv) {
     const unsigned read_retry_ms = 2000;
     /* Each slow signal has its own deadline. Stagger temperature reads
      * after the first scan so they do not delay the fast gauges together. */
-    /* A90 (B58) DIDs, all DME-side; see source/docs/A90.md for how each was validated.
+    /* A90 (B58) DIDs; see source/docs/A90.md for how each was validated. All DME-side except
+     * transmission -- do not restore the old "all DME-side" claim, it is what the stale
+     * no_trans comment below used to repeat.
      * 0x4402 oil temp and 0x4650 transmission replace 0x4a49 (answers FFFF here) and
-     * 0xda12 (EGS-side on the F/G series), so no read needs ECU 0x18 and every signal
-     * survives on the MOST tunnel. */
-    const unsigned dids[] = {0x4201,0x4205,0x5889,0x4402,0x580f,0x4650,0x56d7,0x586f,0x4300};
+     * 0xda12 (EGS-side on the F/G series). The transmission tile has since moved to the
+     * gearbox's own 0x6000 on ECU 0x18, which this car answers through the tunnel -- see
+     * test_non_dme_ecu_reaches_the_bus. Every other signal is still DME-side. */
+    /* Not const: a DID and its alternate swap places once the alternate answers, so the
+     * pair converges on whichever this car actually serves instead of paying for the dead
+     * one on every cycle forever. Both members of a pair must map to the same tile. */
+    unsigned dids[] = {0x4201,0x4205,0x5889,0x4402,0x581e,0x6000,0x56d7,0x586f,0x4300};
+    /* Position in dids[] fixes the tile: index i feeds f.value[i-1], so an entry can be
+     * swapped but never inserted. Each DID carries the ECU it must be asked on -- the
+     * transmission answers 0x6000 on gszfbce (0x18), everything else is the DME.
+     * alt_dids[] is a second DID for the same tile on the same ECU, tried only when the
+     * first is answered-but-unavailable (rc 0); a busy or lost link is left to the
+     * existing back-off rather than spending another request on a loaded gateway.
+     * Intake air has one: 0x581E answered 6 of 10 reads with the dongle fitted where
+     * 0x580F needed the dongle quiet, and both carry the same measured 0.75/-48 scale.
+     * Transmission deliberately has none: 0x4650's 0.75/-48 scaling was inherited from
+     * the DME temperature block and never confirmed, so falling back to it would put a
+     * plausible-looking wrong number on the tile instead of a blank. */
+    const unsigned ecus[]     = {0x12,0x12,0x12,0x12,0x12,0x18,0x12,0x12,0x12};
+    /* Up to BD_MAX_ALTS alternates per tile, 0-terminated, all on the same ECU as the
+     * primary. Only ONE is tried per cycle and the starting point rotates, so a tile costs
+     * at most two reads per cycle however many alternates it has -- three alternates tried
+     * eagerly would be four reads a cycle on a bus that already refuses most of them. Over
+     * successive cycles every alternate still gets its turn, and the swap below makes the
+     * one that answers the new primary, so a car that serves only the third settles on it.
+     * Candidates are added here only once the car has confirmed BOTH that the DID answers
+     * and what its scaling is; see the survey table for the ones still being probed. */
+    unsigned alt_dids[][BD_MAX_ALTS] = {
+        {0},              /* 0 ambient 0x4201  */
+        {0},              /* 1 boost   0x4205  */
+        {0},              /* 2 AFR     0x5889  */
+        {0},              /* 3 oil T   0x4402  */
+        {0x580f, 0, 0},   /* 4 IAT     0x581E -- same 0.75/-48 scale, confirmed on the car */
+        {0},              /* 5 trans   0x18/0x6000 -- candidates still being probed */
+        {0},              /* 6 rail    0x56D7  */
+        {0},              /* 7 oil p   0x586F  */
+        {0}               /* 8 coolant 0x4300  */
+    };
+    unsigned alt_next[sizeof dids / sizeof dids[0]];
+    /* Every loop bound below is sizeof dids, so a tenth DID added without extending these
+     * two would read past their ends silently. Same idiom as bd_channels_fit_mask. */
+    typedef char ecus_match_dids[sizeof ecus == sizeof dids ? 1 : -1];
+    typedef char alts_match_dids[sizeof alt_dids / BD_MAX_ALTS == sizeof dids ? 1 : -1];
+    (void)sizeof(ecus_match_dids); (void)sizeof(alts_match_dids);
+    memset(alt_next, 0, sizeof alt_next);
     /* A failed read ends the scan, so under contention the DIDs below the first failure are
      * never attempted and the temperatures, which sit at the bottom, get no reading at all.
      * Once scans keep ending early, lead with the temperatures instead.
@@ -665,7 +1330,16 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--scan") && i+1 < (unsigned)argc) scan_spec = argv[++i];
         else if (!strcmp(argv[i], "--listen") && i+1 < (unsigned)argc) listen_spec = argv[++i];
         else if (!strcmp(argv[i], "--strings") && i+1 < (unsigned)argc) strings_spec = argv[++i];
+        else if (!strcmp(argv[i], "--version")) {
+            printf("boostdeck-collector built %s %s\n", __DATE__, __TIME__);
+            return 0;
+        }
         else if (!strcmp(argv[i], "--ecu-scan")) ecu_scan = 1;
+        else if (!strcmp(argv[i], "--survey")) survey = 1;
+        else if (!strcmp(argv[i], "--notify") && i+1 < (unsigned)argc) notify_spec = argv[++i];
+        else if (!strcmp(argv[i], "--probe")) {
+            probe_spec = i + 1 < (unsigned)argc && argv[i + 1][0] != '-' ? argv[++i] : "";
+        }
         else if (!strcmp(argv[i], "--track") && i+1 < (unsigned)argc) track_spec = argv[++i];
         else if (!strcmp(argv[i], "--did-scan") && i+1 < (unsigned)argc) didscan_spec = argv[++i];
         else if (!strcmp(argv[i], "--dump-ring")) {
@@ -679,7 +1353,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--ecu-scan] [--did-scan ECU:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--version] [--survey] [--probe ECU:DID[:N]] [--notify FB.INST:FKT[,FKT...][:SECS]] [--ecu-scan] [--did-scan ECU[,ECU...]:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]]\n", argv[0]); return 2; }
     }
     /* Reads a file and nothing else: no vehicle link, so it runs before the link is set up
        and without --host or --demo. */
@@ -694,6 +1368,9 @@ int main(int argc, char **argv) {
     diag_link_signals();
     if (trace_reads) most_log_level(MOST_LOG_I);
     if (ring_dump) most_log_level(MOST_LOG_D);
+    if (survey) return run_survey(host);
+    if (notify_spec) return run_notify(notify_spec);
+    if (probe_spec) return run_probe(probe_spec, host);
     if (ecu_scan) return run_ecu_scan(host);
     if (didscan_spec) return run_did_scan(didscan_spec, host);
     if (mfn_spec) return run_mfn(mfn_spec);
@@ -763,10 +1440,15 @@ int main(int argc, char **argv) {
                 int rc;
                 unsigned kept;
                 i = order[slot];
-                if (diesel && dids[i] != DID_TRANS) continue;
+                /* Check the alternate too: dids[i] can swap with alt_dids[i], so matching
+                 * only the primary would silently stop recognising the slot if TRANS ever
+                 * gains an alternate. TRANS has none today, so this changes nothing now. */
+                if (diesel && dids[i] != DID_TRANS && !slot_has_did(alt_dids[i], DID_TRANS)) continue;
                 if (!(selected & (1u << (i ? i-1 : BD_BOOST)))) continue;
-                /* 0x4650 comes from the DME, so unlike the EGS read it survives the tunnel. */
-                if (no_trans && dids[i] == DID_TRANS) continue;
+                /* DID_TRANS is the EGS read now (0x18/0x6000), not the DME's 0x4650. This
+                 * comment used to claim the opposite. --no-trans exists precisely so a car
+                 * whose gearbox does not answer can drop the tile and keep the rest. */
+                if (no_trans && (dids[i] == DID_TRANS || slot_has_did(alt_dids[i], DID_TRANS))) continue;
                 if (start < failed_until[i]) continue;
                 if (!full_scan && periods[i] && start < due[i]) continue;
                 if (full_scan) due[i]=start+first_delay[i];
@@ -777,7 +1459,24 @@ int main(int argc, char **argv) {
                 /* Preserve values supplied by OBD while retrying the preferred DID. */
                 kept = i ? f.valid & did_values & (1u << (i-1)) : 0;
                 f.valid &= ~kept;
-                rc = read_did(&link, 0x12, dids[i], &v);
+                rc = read_did(&link, ecus[i], dids[i], &v);
+                if (rc == 0) {
+                    unsigned n = 0;
+                    while (n < BD_MAX_ALTS && alt_dids[i][n]) ++n;
+                    if (n) {
+                        /* One alternate this cycle, rotating. The swap promotes whichever
+                         * answered so the next cycle asks it first; self-correcting, since a
+                         * new primary that starts failing swaps back at the cost of one read. */
+                        const unsigned a = alt_next[i] % n;
+                        alt_next[i] = (alt_next[i] + 1u) % n;
+                        rc = read_did(&link, ecus[i], alt_dids[i][a], &v);
+                        if (rc > 0) {
+                            const unsigned was = dids[i];
+                            dids[i] = alt_dids[i][a];
+                            alt_dids[i][a] = was;
+                        }
+                    }
+                }
                 if (rc == -3) { /* skip it for a while; a value still fresh stays shown */
                     failed_until[i] = bd_mono_ms()+read_retry_ms;
                     if (kept) {

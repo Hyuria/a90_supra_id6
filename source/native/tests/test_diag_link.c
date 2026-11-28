@@ -371,7 +371,16 @@ static void test_most_closed_is_minus1_lost(void)
     finish(&l);
 }
 
-static void test_egs_on_most_is_minus3(void)
+/* This replaces test_egs_on_most_is_minus3, which asserted that a request to ECU 0x18 was
+ * refused locally with -3 and never put on the bus. That guard existed because 0x12 was the
+ * only target that had ever been seen through the tunnel -- an observation, not a protocol
+ * limit; the tunnel frame carries the target ECU as a parameter. The car refutes it: on
+ * 2026-11-27 ECU 0x18 returned the VIN for 0xF190 on 9 of 10 reads and the transmission oil
+ * temperature for 0x6000, and ECU 0x37 answered 0xF190 3 of 3. The TRANS tile now depends on
+ * 0x18 answering, so the guard is gone and this test pins the behaviour that replaced it:
+ * the request is forwarded, and a DID the target does not implement comes back as that
+ * target's own negative response (-2) rather than as a local refusal. */
+static void test_non_dme_ecu_reaches_the_bus(void)
 {
     static const unsigned char rq[] = {0x22,0xda,0x12}, prefix[] = {0x62,0xda,0x12};
     struct diag_link l;
@@ -381,10 +390,10 @@ static void test_egs_on_most_is_minus3(void)
     start(&l, "up", 0, 6801, DIAG_AUTO, DIAG_LOOP, 0);
     CHECK(diag_link_up(&l) == 1);
     t0 = bd_mono_ms();
-    CHECK(diag_link_request(&l, 0x18, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == -3);
+    CHECK(diag_link_request(&l, 0x18, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == -2);
     CHECK(bd_mono_ms() - t0 < 100);
-    CHECK(fake_dme_count("22DA12") == 0);
-    CHECK(!diag_link_lost(&l));
+    CHECK(fake_dme_count("22DA12") == 1);   /* forwarded, not refused by us */
+    CHECK(!diag_link_lost(&l));             /* a refused DID must not cost the tunnel */
     finish(&l);
 }
 
@@ -716,7 +725,7 @@ int main(void)
     RUN(test_most_slot_echo);
     RUN(test_most_timeout_is_minus3_and_kept);
     RUN(test_most_closed_is_minus1_lost);
-    RUN(test_egs_on_most_is_minus3);
+    RUN(test_non_dme_ecu_reaches_the_bus);
     RUN(test_most_wait_floor);
     RUN(test_failed_open_retries_after_30s);
     RUN(test_oneshot_failed_open_is_final);

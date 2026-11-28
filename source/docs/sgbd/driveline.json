@@ -1,0 +1,2047 @@
+{
+ "title": "BMW/ZF driveline and chassis diagnostic vocabulary for an A90 Supra reverse-engineering project",
+ "generated": "2026-11-24",
+ "scope_and_caveat": {
+  "vehicle": "2020 Toyota GR Supra (A90/J29), ZF 8HP automatic, B58, NBT Evo ID6",
+  "warning": "The A90 is not an ISTA-supported vehicle. No SGBD in C:\\EC-APPS\\ISTA\\Ecu names the A90, J29 or DB platform, and no SGBD examined contains any BMW series code at all, so no file here can be confirmed as the A90 variant. Every entry below is from the closest G-series equivalent and is a PROXY, not the real thing. Nothing here has been tried on the car.",
+  "method": "EDIABAS .prg files were XOR-decoded with key 0xF7, then the PRG table section was parsed: an 80-byte-per-entry directory (name[64], uint32 data offset, uint32 reserved, uint32 columns, uint32 rows) pointing at NUL-separated rows. The SG_FUNKTIONEN table gives ARG, ID (the DataIdentifier), SERVICE, unit, datatype, byte order and MUL/DIV/ADD; RES_* tables give the per-result breakdown of multi-value DIDs; TAB_*/BF_*/UWB_* tables give enum texts and bit masks. Where a field reads \"-\" the SGBD states nothing and nothing has been substituted.",
+  "reading_a_value": "physical = raw * MUL / DIV + ADD, except where the datatype is \"motorola float\", in which case the payload is already an IEEE float in big-endian order and MUL/DIV/ADD are all 1/1/0."
+ },
+ "gearbox_variant": {
+  "chosen": "gszfbce.prg",
+  "ecu_header_verbatim": "ECU:Getriebesteuergerät 8HP TÜ 2018",
+  "english_reading": "transmission control unit, 8HP, technical update 2018",
+  "revision": "REVISION:20.001",
+  "author": "AUTHOR:ZF-FRIEDRICHSHAFEN-AG EA-511 Blahnik",
+  "origin": "ORIGIN:BMW EA-511 Burger",
+  "why": [
+   "Its own ECU header names the 8HP family and dates the variant to the 2018 technical update, which is the generation in production for 2019-2020 G-series cars; the A90 is the same model years.",
+   "It is the newest of the ZF gearbox SGBDs by revision number (20.001 against 11.000 for gszfb1 and 9.003 for gszfbhy1).",
+   "It is authored by ZF Friedrichshafen and the string table credits \"ZF Friedrichshafen AG\".",
+   "Its UWB_TAB_KRAFTSCHLUSS enum text names 8HP hardware directly: \"schlupfendes Schaltelement (8HP/8P: Bremse B) vorwärts\".",
+   "It carries by far the richest measurement vocabulary of the candidates: 366 SG_FUNKTIONEN entries, 306 tables and 4732 resolved results, against 147/238/3527 for gszfb1 and 196/233/3452 for gsb231."
+  ],
+  "rejected": {
+   "gszfb1.prg": "ECU:Getriebesteuergerät 8HPxx, REVISION:11.000 - the generic/earlier 8HP SGBD. It shares the 0xDAxx bus DIDs but defines none of the 0x6xxx internal measurements, and its 0x6000 row has no unit, datatype or scaling written.",
+   "gszfbhy1.prg": "ECU:Getriebesteuergerät 8P75H Gen3 Hybrid - a hybrid transmission, wrong hardware.",
+   "gsb231.prg": "ECU:Elektronische Getriebesteuerung Elektrische-Schaltung - an earlier 8HP-with-electric-shifter SGBD. Useful only as a third cross-check on the 0xDAxx set.",
+   "gsb233.prg": "ECU:Getriebesteuerung GSB233.",
+   "gs8600-gs8604.prg": "ECU:Getriebesteuerung GS8.60.x fuer E38, E39, E46, E85 - 1990s/2000s 5-speed units. They decode cleanly but contain zero DataIdentifiers (pre-UDS), so the gs8* naming is a red herring: it is not the 8HP family.",
+   "gsaw01/gsaw02fh.prg": "Aisin-Warner units (ECU:Automatikgetriebe 6/8-Gang Front/Quer and ECU:8-Gang-Wandlerautomatikgetriebe mit E-Schaltung) - wrong supplier and, for gsaw01, wrong layout.",
+   "gsge01qw/gsma02qz.prg": "Dual-clutch gearboxes (7-Gang-Doppelkupplungsgetriebe, Doppelkupplungsgetriebe) - wrong type.",
+   "gsd_f90.prg": "ECU:Geregeltes Sperrdifferential - the F90 M5 active differential, not a gearbox.",
+   "gs1912.prg": "ECU:6L45 Transmission controller GS19.12 for E83, E87, E9x - GM 6-speed.",
+   "gsf21a.prg": "ECU:EGS_AISIN_AW."
+  }
+ },
+ "chassis_variant": {
+  "primary": "dsc_g20.prg",
+  "why": "The G20 3-series is the closest G-series relative of the A90 by platform generation and model year (2019-), and dsc_g20 is where the wheel-speed, pressure and pedal-travel reads were taken from.",
+  "secondary": "dsc_g11.prg",
+  "why_secondary": "dsc_g20 and dsc_g30n define NO DataIdentifier for yaw rate, lateral acceleration, longitudinal acceleration or steering angle - in dsc_g20 those quantities appear only inside fault-memory texts (for example \"DOBD - VIP - QDM-SBS - Gierratensensor Modellfehler Sensor 1\" and \"Botschaft (Querbeschleunigung Schwerpunkt, ID: ACLNY_MASSCNTR) fehlt\"). dsc_g11 (G11/G12 7-series) does define them, so the inertial channels below come from dsc_g11 and are a second-order proxy: the right generation of signal, from the wrong car. Whether a G20/G29-generation DSC answers 0xDBD9, 0xDBDA or 0xDBDB is UNTESTED and must not be assumed.",
+  "also_checked": "dsc_g30n, dsc_01, dsc_10, dsc_25 (all have 0xDBE4 and 0xDBE5, none has yaw/lateral/longitudinal); dsc_60, dsc_60pp, dsc_85, dsc_87 (older job-based SGBDs with no SG_FUNKTIONEN table - they expose LENKWINKEL_DSC_ABGLEICHEN, QUERBESCHLEUNIGUNG_DSC_ABGLEICHEN and similar, which are sensor-calibration routines, not measurement reads)."
+ },
+ "steering_variant": {
+  "primary": "eps_g01.prg",
+  "why": "There is no eps_g20 or eps_g29 in the folder. eps_g01, eps_g05 and eps_g11 all define the same pinion-angle, rack and torque DIDs with the same scaling, which makes the set generation-stable across G-series EPS; eps_g01 is the richest of the three (46 entries).",
+  "note": "sas_g05.prg and sas_g11.prg were also decoded and are NOT steering-angle sensors - they are Spurwechselassistent (lane-change assist) radar ECUs and contain nothing relevant."
+ },
+ "gearbox_dids": [
+  {
+   "did": "0x6000",
+   "uds_service": "0x22",
+   "ediabas_arg": "_GETRIEBEOELTEMPERATUR",
+   "german_source_string": "GETRIEBEOELTEMPERATUR",
+   "english_reading": "transmission oil (ATF) temperature",
+   "results": [
+    {
+     "result_name": "STAT_GETRIEBEOELTEMPERATUR_WERT",
+     "unit": "°C",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "GETRIEBEOELTEMPERATUR",
+     "english_reading": "transmission oil temperature"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Single byte, 1 degC resolution, offset -40. No invalid sentinel written in the SGBD. gszfb1.prg carries the same DID and ARG name but leaves EINHEIT/DATENTYP/MUL/DIV/ADD as \"-\", i.e. unscaled there."
+  },
+  {
+   "did": "0xD9D0",
+   "uds_service": "0x22",
+   "ediabas_arg": "EGS_SENSOREN",
+   "german_source_string": "Sensorwerte vom Getriebe",
+   "english_reading": "sensor values from the gearbox (one read returns shaft speeds + two temperatures + parklock)",
+   "results": [
+    {
+     "result_name": "STAT_EINGANGSDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "32.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 32.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Eingangsdrehzahlsensor",
+     "english_reading": "input (turbine) shaft speed sensor"
+    },
+    {
+     "result_name": "STAT_AUSGANGSDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "32.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 32.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Ausgangsdrehzahlsensor",
+     "english_reading": "output shaft speed sensor"
+    },
+    {
+     "result_name": "STAT_OEL_TEMP_WERT",
+     "unit": "°C",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Öltemperatursensor",
+     "english_reading": "oil temperature sensor"
+    },
+    {
+     "result_name": "STAT_EGS_TEMP_WERT",
+     "unit": "°C",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "EGS-Temperatursensor",
+     "english_reading": "gearbox-ECU temperature sensor"
+    },
+    {
+     "result_name": "STAT_PARKSPERRE",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Parksperrenposition",
+     "english_reading": "park lock position",
+     "enum": {
+      "0x00": "Parksperre ausgelegt / park lock released",
+      "0x01": "Parksperre eingelegt / park lock engaged",
+      "0x11": "Position ungültig / position invalid",
+      "0xFF": "Wert ungültig / value invalid"
+     },
+     "invalid_sentinel": "0xFF (and 0x11 for position), per TAB_PARKLOCK"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Best single-request gearbox block: ATF temperature, EGS temperature and both shaft speeds in one 0x22 read."
+  },
+  {
+   "did": "0xDA2A",
+   "uds_service": "0x22",
+   "ediabas_arg": "EINAUSGANG_DREHZAHL",
+   "german_source_string": "Getriebe Eingangs- und Ausgangsdrehzahl",
+   "english_reading": "gearbox input and output shaft speed",
+   "results": [
+    {
+     "result_name": "STAT_EINGANGSDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Getriebeeingangsdrehzahl der ersten Welle Bereich von 0 [1/min] bis 10000 [1/min]",
+     "english_reading": "gearbox input speed of the first shaft, range 0..10000 rpm"
+    },
+    {
+     "result_name": "STAT_AUSGANGSDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Getriebeausgangsdrehzahl Bereich von 0 [1/min] bis 10000 [1/min]",
+     "english_reading": "gearbox output speed, range 0..10000 rpm"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Present with identical scaling in gszfbce, gszfb1 and gsb231 - the generation-independent BMW-standard read. 1 rpm resolution, unlike 0xD9D0 whose raw units are 32 rpm."
+  },
+  {
+   "did": "0x6009",
+   "uds_service": "0x22",
+   "ediabas_arg": "_TURBINENDREHZAHL",
+   "german_source_string": "TURBINENDREHZAHL",
+   "english_reading": "turbine (torque-converter output) speed",
+   "results": [
+    {
+     "result_name": "STAT_TURBINENDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "32.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 32.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "TURBINENDREHZAHL",
+     "english_reading": "turbine speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Single byte at 32 rpm per count, so max 8160 rpm and coarse resolution."
+  },
+  {
+   "did": "0x6008",
+   "uds_service": "0x22",
+   "ediabas_arg": "_ABTRIEBSDREHZAHL",
+   "german_source_string": "ABTRIEBSDREHZAHL",
+   "english_reading": "output-shaft (driveline) speed",
+   "results": [
+    {
+     "result_name": "STAT_ABTRIEBSDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "32.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 32.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "ABTRIEBSDREHZAHL",
+     "english_reading": "output speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x600A",
+   "uds_service": "0x22",
+   "ediabas_arg": "_MOTORDREHZAHL_ZF",
+   "german_source_string": "MOTORDREHZAHL",
+   "english_reading": "engine speed as the gearbox ECU sees it",
+   "results": [
+    {
+     "result_name": "STAT_MOTORDREHZAHL_WERT",
+     "unit": "1/min",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "32.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 32.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "MOTORDREHZAHL",
+     "english_reading": "engine speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0xDA34",
+   "uds_service": "0x22",
+   "ediabas_arg": "MOTORDREHZAHL",
+   "german_source_string": "Die über CAN von der Motorsteuerung empfangenen Motordrehzahl (Ist_Drehzahl_Motor_Kurbelwelle). Bereich von 0 [U/min] bis 12000 [U/min]",
+   "english_reading": "engine speed received over CAN from the DME (crankshaft actual speed), range 0..12000 rpm",
+   "results": [
+    {
+     "result_name": "STAT_BUS_IN_MOTORDREHZAHL_WERT",
+     "unit": "U/min",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Die über CAN von der Motorsteuerung empfangenen Motordrehzahl",
+     "english_reading": "engine speed received over CAN from the DME"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0xDA2E",
+   "uds_service": "0x22",
+   "ediabas_arg": "ISTGANG",
+   "german_source_string": "Aktuell eingelegter Gang",
+   "english_reading": "gear currently engaged",
+   "results": [
+    {
+     "result_name": "STAT_ISTGANG",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Eingelegter Gang im Getriebe: P, R, N, 0-8",
+     "english_reading": "engaged gear in the gearbox: P, R, N, 1-8",
+     "enum": {
+      "0x00": "P - parken / park",
+      "0x01": "R - rückwärts / reverse",
+      "0x02": "N - neutral",
+      "0x03": "Gang 1",
+      "0x04": "Gang 2",
+      "0x05": "Gang 3",
+      "0x06": "Gang 4",
+      "0x07": "Gang 5",
+      "0x08": "Gang 6",
+      "0x09": "Gang 7",
+      "0x10": "Gang 8",
+      "0xFF": "ungültiger Wert / invalid value"
+     },
+     "invalid_sentinel": "0xFF, per TAB_ISTGANG"
+    },
+    {
+     "result_name": "STAT_FAHRSTUFE",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Eingelegte Fahrstufe: P, R, N, D, M",
+     "english_reading": "selected range: P, R, N, D, M",
+     "enum": {
+      "0x00": "P",
+      "0x01": "R",
+      "0x02": "N",
+      "0x03": "D - dauer",
+      "0x04": "M - manuelle Schaltgasse / manual gate",
+      "0xFF": "ungültiger Wert / invalid value"
+     },
+     "invalid_sentinel": "0xFF, per TAB_FAHRSTUFE"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Note the gap in TAB_ISTGANG: 8th gear is 0x10, not 0x0A. Present with the same tables in gszfbce, gszfb1 and gsb231."
+  },
+  {
+   "did": "0x600C",
+   "uds_service": "0x22",
+   "ediabas_arg": "_AKTUELLER_GANG",
+   "german_source_string": "AKTUELLER_GANG",
+   "english_reading": "current gear (ZF-internal coding, different from 0xDA2E)",
+   "results": [
+    {
+     "result_name": "STAT_AKTUELLER_GANG",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "AKTUELLER_GANG",
+     "english_reading": "current gear",
+     "enum": {
+      "0x01": "Gang: 1",
+      "0x02": "Gang: 2",
+      "0x03": "Gang: 3",
+      "0x04": "Gang: 4",
+      "0x05": "Gang: 5",
+      "0x06": "Gang: 6",
+      "0x07": "Gang: 7",
+      "0x08": "Gang: 8",
+      "0xFE": "ungültig / invalid",
+      "0xFF": "Rückwärtsgang / reverse"
+     },
+     "invalid_sentinel": "0xFE, per UWB_TAB_600C"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Coding differs from 0xDA2E - here 0xFF means reverse, not invalid."
+  },
+  {
+   "did": "0x602E",
+   "uds_service": "0x22",
+   "ediabas_arg": "_ANZEIGE_IST_UND_ZIELGANG",
+   "german_source_string": "Anzeige von Ist und Zielgang",
+   "english_reading": "display of actual and target gear (one byte, two nibbles)",
+   "results": [
+    {
+     "result_name": "STAT_TAB_ISTGANG",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Istgang",
+     "english_reading": "actual gear",
+     "bit_mask": "0x0F",
+     "enum": {
+      "0x00": "R-Gang",
+      "0x01": "1.Gang",
+      "0x02": "2.Gang",
+      "0x03": "3.Gang",
+      "0x04": "4.Gang",
+      "0x05": "5.Gang",
+      "0x06": "6.Gang",
+      "0x07": "7.Gang",
+      "0x08": "8.Gang",
+      "0x09": "9.Gang",
+      "0x0A": "kein Gang / no gear",
+      "0x0F": "undefiniert"
+     },
+     "invalid_sentinel": "0x0F undefiniert, per UWB_TAB_ISTGANG"
+    },
+    {
+     "result_name": "STAT_TAB_ZIELGANG",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Zielgang",
+     "english_reading": "target gear",
+     "bit_mask": "0xF0",
+     "enum": {
+      "0x00": "R-Gang",
+      "0x10": "1.Gang",
+      "0x20": "2.Gang",
+      "0x30": "3.Gang",
+      "0x40": "4.Gang",
+      "0x50": "5.Gang",
+      "0x60": "6.Gang",
+      "0x70": "7.Gang",
+      "0x80": "8.Gang",
+      "0x90": "9.Gang",
+      "0xA0": "kein Gang",
+      "0xF0": "undefiniert"
+     },
+     "invalid_sentinel": "0xF0 undefiniert, per UWB_TAB_ZIELGANG"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "The actual/target pair is what a shift-indicator display needs. Bitfield BF_ISTGANG_ZIELGANG."
+  },
+  {
+   "did": "0xDA22",
+   "uds_service": "0x22",
+   "ediabas_arg": "WANDLERKUPPLUNG",
+   "german_source_string": "Status der Wandlerkupplung  Siehe Tabelle TAB_WANDLERKUPPLUNG",
+   "english_reading": "torque-converter lock-up clutch state",
+   "results": [
+    {
+     "result_name": "STAT_WANDLERKUPPLUNG",
+     "unit": "enum",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Status der Wandlerkupplung",
+     "english_reading": "torque-converter clutch status",
+     "enum": {
+      "0x0000": "Wandlerkupplung geöffnet / open",
+      "0x0001": "geregelt low / slipping-controlled low",
+      "0x0002": "geregelt high / slipping-controlled high",
+      "0x0003": "geschlossen low / locked low",
+      "0x0004": "geschlossen high / locked high",
+      "0x0008": "Übergang nach auf / transition to open",
+      "0x0009": "Übergang nach geregelt low",
+      "0x000A": "Übergang nach geregelt high",
+      "0x000B": "Übergang nach zu low / transition to locked low",
+      "0x000C": "Übergang nach zu high",
+      "0xFFFF": "Signal ungültig / signal invalid"
+     },
+     "invalid_sentinel": "0xFFFF, per TAB_WANDLERKUPPLUNG"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Identical DID, name and table in gszfbce, gszfb1 and gsb231."
+  },
+  {
+   "did": "0x6030",
+   "uds_service": "0x22",
+   "ediabas_arg": "_KRAFTSCHLUSSINFORMATION_UND_DREHRICHTUNGSINFORMATION",
+   "german_source_string": "Kraftschlussinformation und Drehrichtungsinformation",
+   "english_reading": "power-flow (torque transmission) and rotation-direction information",
+   "results": [
+    {
+     "result_name": "STAT_KRAFTSCHLUSSINFO",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Kraftschlussinfo",
+     "english_reading": "power-flow info",
+     "bit_mask": "0x0F",
+     "enum": {
+      "0x00": "kein Kraftschluss / no power flow",
+      "0x01": "Kraftschluss vorwärts aufbauend/abbauend / forward building or releasing",
+      "0x02": "Kraftschluss vorwärts / forward",
+      "0x03": "rückwärts aufbauend/abbauend",
+      "0x04": "Kraftschluss rückwärts / reverse",
+      "0x05": "schlupfendes Schaltelement (8HP/8P: Bremse B) vorwärts / slipping element (8HP brake B) forward",
+      "0x06": "schlupfendes Schaltelement (8HP/8P: Bremse B) rückwärts (SAB)",
+      "0x0F": "undefiniert"
+     },
+     "invalid_sentinel": "0x0F, per UWB_TAB_KRAFTSCHLUSS"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_ABTRIEB",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Drehrichtung Abtrieb",
+     "english_reading": "output rotation direction",
+     "bit_mask": "0x20"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_TURBINE",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Drehrichtung Turbine",
+     "english_reading": "turbine rotation direction",
+     "bit_mask": "0x40"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Bitfield BF_KRAFT_DREH_INFO. The 8HP/8P mention inside UWB_TAB_KRAFTSCHLUSS is direct textual evidence that this SGBD family describes an 8HP."
+  },
+  {
+   "did": "0x6210",
+   "uds_service": "0x22",
+   "ediabas_arg": "_CLUTCHOVERHEAT_BETROFFENE_KUPPLUNG_UND_ZUGEHOERIGE_TEMPERATUR",
+   "german_source_string": "Ausgabe der Kupplung, welche den KFCx_CLUTCHOVERHEAT erzeugt hat und der zugehörigen Temperatur",
+   "english_reading": "reports which clutch raised the CLUTCHOVERHEAT fault and that clutch temperature",
+   "results": [
+    {
+     "result_name": "STAT_KUPPLUNG_BIT0_2",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Bit 0-2: Kupplung, welche den Eintrag erzeugt hat",
+     "english_reading": "bits 0-2: the clutch that produced the entry",
+     "bit_mask": "0x07",
+     "enum": {
+      "0x00": "Default (keine Kupplung über Schwelle) / no clutch above threshold",
+      "0x01": "Kupplung A",
+      "0x02": "Kupplung B",
+      "0x03": "Kupplung C",
+      "0x04": "Kupplung D",
+      "0x05": "Kupplung E",
+      "0x06": "Kupplung F",
+      "0x07": "WK/K0 (torque-converter clutch)",
+      "0xFF": "Wert ungültig"
+     },
+     "invalid_sentinel": "0xFF, per TAB_UWB_6210_KUPPLUNG"
+    },
+    {
+     "result_name": "STAT_TEMPERATUR_BIT3_7",
+     "unit": "0-n as written in the SGBD; the degrees-C values come from the enum texts of TAB_UWB_6210_TEMPERATUR, not from the EINHEIT field",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "none - datatype is BITFIELD and MUL/DIV/ADD are all written \"-\". Decode by masking 0xF8 and looking the result up in TAB_UWB_6210_TEMPERATUR. Verified blank in the source, not a parse artifact."
+     },
+     "byte_order": "high",
+     "german_source_string": "Bit 3-7: Temperatur der Kupplung, welche den Eintrag erzeugt hat",
+     "english_reading": "bits 3-7: temperature of the clutch that produced the entry",
+     "bit_mask": "0xF8",
+     "enum": {
+      "0x00": "0 °C",
+      "0x08": "16 °C",
+      "0x10": "32 °C",
+      "0x28": "80 °C",
+      "0x40": "128 °C",
+      "0x58": "176 °C",
+      "0x70": "224 °C",
+      "0x98": "304 °C",
+      "0xC8": "400 °C",
+      "0xF8": "496 °C",
+      "0xFF": "Wert ungültig"
+     },
+     "invalid_sentinel": "0xFF, per TAB_UWB_6210_TEMPERATUR"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "This is the ONLY clutch temperature readable on demand, and it is a 16 degC-band value that only populates when a clutch crosses the overheat threshold. It is not a live per-clutch temperature channel."
+  },
+  {
+   "did": "0xDA1C",
+   "uds_service": "0x22",
+   "ediabas_arg": "GESCHWINDIGKEIT",
+   "german_source_string": "Fahrzeuggeschwindigkeit M-Fahrzeug: Bereich von -305 [km/h] bis 305 [km/h]",
+   "english_reading": "vehicle road speed (M-vehicle signal), range -305..305 km/h",
+   "results": [
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_WERT",
+     "unit": "km/h",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "16.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 16.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Fahrzeuggeschwindigkeit M-Fahrzeug",
+     "english_reading": "vehicle speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Identical DID and scaling in gszfbce, gszfb1 and gsb231. 1/16 km/h resolution."
+  },
+  {
+   "did": "0xDA1D",
+   "uds_service": "0x22",
+   "ediabas_arg": "RADGESCHWINDIGKEIT",
+   "german_source_string": "Status der Radgeschwindigkeit",
+   "english_reading": "wheel speeds as received by the gearbox ECU",
+   "results": [
+    {
+     "result_name": "STAT_RADGESCHWINDIGKEIT_VL_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "64.0",
+      "add": "-512.0",
+      "formula": "physical = raw * 1.0 / 64.0 + -512.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit vorne links M-Fahrzeug: Bereich von -512 [rad/s] bis 512 [rad/s]",
+     "english_reading": "front-left wheel speed"
+    },
+    {
+     "result_name": "STAT_RADGESCHWINDIGKEIT_VR_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "64.0",
+      "add": "-512.0",
+      "formula": "physical = raw * 1.0 / 64.0 + -512.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit vorne rechts",
+     "english_reading": "front-right wheel speed"
+    },
+    {
+     "result_name": "STAT_RADGESCHWINDIGKEIT_HL_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "64.0",
+      "add": "-512.0",
+      "formula": "physical = raw * 1.0 / 64.0 + -512.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit hinten links",
+     "english_reading": "rear-left wheel speed"
+    },
+    {
+     "result_name": "STAT_RADGESCHWINDIGKEIT_HR_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "64.0",
+      "add": "-512.0",
+      "formula": "physical = raw * 1.0 / 64.0 + -512.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit hinten rechts",
+     "english_reading": "rear-right wheel speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "All four wheels in one read, from the gearbox ECU rather than the DSC. Identical in gszfbce, gszfb1 and gsb231."
+  },
+  {
+   "did": "0x6021",
+   "uds_service": "0x22",
+   "ediabas_arg": "_RADDREHZAHL_VORNE_LINKS",
+   "german_source_string": "Raddrehzahl vorne links",
+   "english_reading": "front-left wheel speed",
+   "results": [
+    {
+     "result_name": "STAT_Raddrehzahl_vorn_links_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehzahl vorne links",
+     "english_reading": "front-left wheel speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "0x6021/0x6022/0x6023/0x6024 are front-left, front-right, rear-left, rear-right. Single byte, so 1 rad/s resolution; prefer 0xDA1D (1/64 rad/s) for anything quantitative."
+  },
+  {
+   "did": "0x6022",
+   "uds_service": "0x22",
+   "ediabas_arg": "_RADDREHZAHL_VORNE_RECHTS",
+   "german_source_string": "Raddrehzahl vorne rechts",
+   "english_reading": "front-right wheel speed",
+   "results": [
+    {
+     "result_name": "STAT_Raddrehzahl_vorn_rechts_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehzahl vorne rechts",
+     "english_reading": "front-right wheel speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x6023",
+   "uds_service": "0x22",
+   "ediabas_arg": "_RADDREHZAHL_HINTEN_LINKS",
+   "german_source_string": "Raddrehzahl hinten links",
+   "english_reading": "rear-left wheel speed",
+   "results": [
+    {
+     "result_name": "STAT_Raddrehzahl_hinten_links_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehzahl hinten links",
+     "english_reading": "rear-left wheel speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x6024",
+   "uds_service": "0x22",
+   "ediabas_arg": "_RADDREHZAHL_HINTEN_RECHTS",
+   "german_source_string": "Raddrehzahl hinten rechts",
+   "english_reading": "rear-right wheel speed",
+   "results": [
+    {
+     "result_name": "STAT_Raddrehzahl_hinten_rechts_WERT",
+     "unit": "rad/s",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehzahl hinten rechts",
+     "english_reading": "rear-right wheel speed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x6007",
+   "uds_service": "0x22",
+   "ediabas_arg": "_FAHRPEDALWINKEL",
+   "german_source_string": "Fahrpedalwinkel",
+   "english_reading": "accelerator pedal angle",
+   "results": [
+    {
+     "result_name": "STAT_FAHRPEDALWINKEL_WERT",
+     "unit": "%",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "39.21",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 39.21 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Fahrpedalwinkel",
+     "english_reading": "accelerator pedal angle"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg",
+   "note": "mul/div as written is 39.21/100, i.e. raw * 0.3921 %."
+  },
+  {
+   "did": "0xDA2C",
+   "uds_service": "0x22",
+   "ediabas_arg": "FAHRPEDAL_WERT",
+   "german_source_string": "Fahrpedalwert (von 0% bis 100%)",
+   "english_reading": "accelerator pedal value, 0..100 %",
+   "results": [
+    {
+     "result_name": "STAT_FAHRPEDAL_WERT",
+     "unit": "%",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Fahrpedalwert (von 0% bis 100%)",
+     "english_reading": "accelerator pedal value"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x6031",
+   "uds_service": "0x22",
+   "ediabas_arg": "_MOTORMOMENT",
+   "german_source_string": "Motormoment",
+   "english_reading": "engine torque",
+   "results": [],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Scaling not inspected in detail; listed for completeness."
+  },
+  {
+   "did": "0xDA28",
+   "uds_service": "0x22",
+   "ediabas_arg": "BREMSLICHTSCHALTER_EIN",
+   "german_source_string": "Status Bremslichschalter",
+   "english_reading": "brake light switch status",
+   "results": [
+    {
+     "result_name": "STAT_BREMSLICHTSCHALTER_EIN",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "0 = Bremslichtschalter nicht betätigt 1 = Bremslichtschalter betätigt",
+     "english_reading": "0 = brake light switch not pressed, 1 = pressed"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x65DF",
+   "uds_service": "0x22",
+   "ediabas_arg": "_HEISSABSCHALTUNG_SUBSTRATTEMPERATUR_LM71",
+   "german_source_string": "Heißabschaltung:_Substrattemperatur_(LM71)",
+   "english_reading": "hot-shutdown protection: substrate temperature (LM71 sensor)",
+   "results": [
+    {
+     "result_name": "STAT_UEBERHITZUNGSSCHUTZ_LM71_WERT",
+     "unit": "°C",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "-40.0",
+      "formula": "physical = raw * 1.0 / 1.0 + -40.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Heißabschaltung: Substrattemperatur (LM71)",
+     "english_reading": "substrate temperature"
+    }
+   ],
+   "source_sgbd": "gszfbce.prg"
+  },
+  {
+   "did": "0x6001",
+   "uds_service": "0x22",
+   "ediabas_arg": "_BATTERIESPANNUNG",
+   "german_source_string": "Batteriespannung",
+   "english_reading": "battery voltage at the gearbox ECU",
+   "results": [],
+   "source_sgbd": "gszfbce.prg",
+   "note": "Listed for completeness."
+  }
+ ],
+ "chassis_dids": [
+  {
+   "did": "0xDBE4",
+   "uds_service": "0x22",
+   "ediabas_arg": "GESCHWINDIGKEIT_RAD",
+   "german_source_string": "Auslesen Raddrehzahlfühler",
+   "english_reading": "read the wheel speed sensors",
+   "results": [
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_RAD_VL_WERT",
+     "unit": "km/h",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit vorne links",
+     "english_reading": "front-left wheel speed"
+    },
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_RAD_VR_WERT",
+     "unit": "km/h",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit vorne rechts",
+     "english_reading": "front-right wheel speed"
+    },
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_RAD_HL_WERT",
+     "unit": "km/h",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit hinten links",
+     "english_reading": "rear-left wheel speed"
+    },
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_RAD_HR_WERT",
+     "unit": "km/h",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Radgeschwindigkeit hinten rechts",
+     "english_reading": "rear-right wheel speed"
+    },
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_FZG_WERT",
+     "unit": "km/h",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Fahrzeuggeschwindigkeit",
+     "english_reading": "vehicle road speed"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_VL",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehrichtung vorne links",
+     "english_reading": "front-left wheel rotation direction",
+     "enum": {
+      "0x00": "Stand / standstill",
+      "0x01": "Vorwaerts / forward",
+      "0x02": "Rueckwaerts / reverse",
+      "0x03": "nicht definiert / undefined"
+     },
+     "invalid_sentinel": "0x03 nicht definiert, per TAB_DREHRICHTUNG"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_VR",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehrichtung vorne rechts",
+     "english_reading": "front-right wheel rotation direction"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_HL",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehrichtung hinten links",
+     "english_reading": "rear-left wheel rotation direction"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_HR",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Raddrehrichtung hinten rechts",
+     "english_reading": "rear-right wheel rotation direction"
+    },
+    {
+     "result_name": "STAT_DREHRICHTUNG_REF",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Fahrrichtung",
+     "english_reading": "vehicle travel direction"
+    },
+    {
+     "result_name": "STAT_SIGNALQUALITAET_VL_WERT",
+     "unit": "%",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Signalqualität vorne links x < 10 % = kein Signal;  10 % <= x <= 50 % schwaches Signal;  x > 50 % Signal in Ordnung",
+     "english_reading": "front-left signal quality: <10 % no signal, 10-50 % weak, >50 % good"
+    },
+    {
+     "result_name": "STAT_SIGNALQUALITAET_VR_WERT",
+     "unit": "%",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Signalqualität vorne rechts",
+     "english_reading": "front-right signal quality"
+    },
+    {
+     "result_name": "STAT_SIGNALQUALITAET_HL_WERT",
+     "unit": "%",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Signalqualität hinten links",
+     "english_reading": "rear-left signal quality"
+    },
+    {
+     "result_name": "STAT_SIGNALQUALITAET_HR_WERT",
+     "unit": "%",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Signalqualität hinten rechts",
+     "english_reading": "rear-right signal quality"
+    }
+   ],
+   "source_sgbd": "dsc_g20.prg",
+   "note": "The single most valuable chassis read: four wheel speeds plus road speed plus direction plus per-sensor signal quality, at 0.01 km/h resolution, in one 0x22 request. Present with identical name and scaling in dsc_g20, dsc_g30n, dsc_g11, dsc_01, dsc_10 and dsc_25."
+  },
+  {
+   "did": "0xDBE5",
+   "uds_service": "0x22",
+   "ediabas_arg": "DSC_DRUCKSENSOREN",
+   "german_source_string": "Auslesen Drucksensoren",
+   "english_reading": "read the brake pressure sensors",
+   "results": [
+    {
+     "result_name": "STAT_DRUCK_KREIS1_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck Kreis 1 LG, 35up, LG-X: Bremsvordruck;  LU/LI: Bremsvordruck (THZ-Tandem-Hauptbremszylinder)",
+     "english_reading": "circuit 1 pressure; on LG/35up/LG-X platforms this is brake pre-pressure, on LU/LI the master-cylinder pre-pressure"
+    },
+    {
+     "result_name": "STAT_DRUCK_KREIS2_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck Kreis 2",
+     "english_reading": "circuit 2 pressure"
+    },
+    {
+     "result_name": "STAT_DRUCK_VL_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck vorne links LG, 35up, LG-X: Kreis1 (VA);  I12/F4xPHEV Kreis1 (VL/HR);  UKL/I01 unbelegt",
+     "english_reading": "front-left pressure; on LG/35up/LG-X this slot carries circuit 1 (front axle), on UKL/I01 it is unused"
+    },
+    {
+     "result_name": "STAT_DRUCK_VR_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck vorne rechts LG, 35up, LG-X, LU/LI: unbelegt",
+     "english_reading": "front-right pressure; unused on LG/35up/LG-X/LU/LI"
+    },
+    {
+     "result_name": "STAT_DRUCK_HL_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck hinten links LG, 35up, LG-X: Kreis2 (HA);  I12/F4xPHEV Kreis2 (VR/HL);  UKL/I01 unbelegt",
+     "english_reading": "rear-left pressure; on LG/35up/LG-X this slot carries circuit 2 (rear axle)"
+    },
+    {
+     "result_name": "STAT_DRUCK_HR_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck hinten rechts LG, 35up, LG-X, LU/LI: unbelegt",
+     "english_reading": "rear-right pressure; unused on LG/35up/LG-X/LU/LI"
+    }
+   ],
+   "source_sgbd": "dsc_g20.prg",
+   "note": "The SGBD itself warns that which slot is populated depends on the platform, so treat the per-corner names as slots, not as corners, until measured. 0.1 bar resolution. Same DID in dsc_g20, dsc_g30n, dsc_g11, dsc_01, dsc_10, dsc_25."
+  },
+  {
+   "did": "0xE2FE",
+   "uds_service": "0x22",
+   "ediabas_arg": "DSC_DRUCKSENSOREN_ROHWERTE",
+   "german_source_string": "Auslesen der Drucksensoren-Rohwerte",
+   "english_reading": "read the raw values of the brake pressure sensors",
+   "results": [
+    {
+     "result_name": "STAT_DRUCK_KREIS1_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck Kreis 1",
+     "english_reading": "circuit 1 pressure (raw)"
+    },
+    {
+     "result_name": "STAT_DRUCK_KREIS2_WERT",
+     "unit": "bar",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Druck Kreis 2",
+     "english_reading": "circuit 2 pressure (raw)"
+    }
+   ],
+   "source_sgbd": "dsc_g20.prg",
+   "note": "Same six slots and scaling as 0xDBE5 but uncompensated. Present in dsc_g20; not present in dsc_g11."
+  },
+  {
+   "did": "0xDBF5",
+   "uds_service": "0x22",
+   "ediabas_arg": "BREMSPEDALWEGSENSOR",
+   "german_source_string": "Auslesen Bremspedalwegsensor",
+   "english_reading": "read the brake pedal travel sensor",
+   "results": [
+    {
+     "result_name": "STAT_WEG_IST_WERT",
+     "unit": "mm",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "aktueller Pedalweg (bezogen auf WEG_NULLPUNKT_IST)",
+     "english_reading": "current pedal travel, referenced to the current zero point"
+    },
+    {
+     "result_name": "STAT_WEG_NULLPUNKT_INIT_WERT",
+     "unit": "mm",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Initialisierung Pedal Nullpunkt",
+     "english_reading": "pedal zero point at initialisation"
+    },
+    {
+     "result_name": "STAT_WEG_NULLPUNKT_IST_WERT",
+     "unit": "mm",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "aktueller Pedal Nullpunkt",
+     "english_reading": "current pedal zero point"
+    },
+    {
+     "result_name": "STAT_WEG_LEERWEG_IST_WERT",
+     "unit": "mm",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "aktueller Pedal Leerweg (Einsatz Hydraulik bezogen auf WEG_NULLPUNKT_IST)",
+     "english_reading": "current pedal free travel before hydraulics engage"
+    }
+   ],
+   "source_sgbd": "dsc_g20.prg",
+   "note": "A usable brake-application trace at 0.01 mm resolution when pressure slots turn out to be unpopulated."
+  },
+  {
+   "did": "0xDC1E",
+   "uds_service": "0x22",
+   "ediabas_arg": "DSC_BREMSLICHTSCHALTER",
+   "german_source_string": "Auslesen Bremslichtschalter 1= ein (leuchtet); 0= aus",
+   "english_reading": "read the brake light switch, 1 = on (lit), 0 = off",
+   "results": [
+    {
+     "result_name": "STAT_SCHALTER_BREMSLICHT_EIN",
+     "unit": "0/1",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Auslesen Bremslichtschalter 1= ein (leuchtet); 0= aus",
+     "english_reading": "brake light switch"
+    }
+   ],
+   "source_sgbd": "dsc_g20.prg",
+   "note": "In dsc_g20 only; dsc_g11 has no 0xDC1E."
+  },
+  {
+   "did": "0xDBDF",
+   "uds_service": "0x22",
+   "ediabas_arg": "BREMSBELAGSSENSOR",
+   "german_source_string": "Auslesen Bremsbelagssensor",
+   "english_reading": "read the brake pad wear sensor",
+   "results": [
+    {
+     "result_name": "STAT_PILLE_VA",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Bremsbelagspille Vorderachse",
+     "english_reading": "front-axle pad wear sensor"
+    },
+    {
+     "result_name": "STAT_PILLE_HA",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Bremsbelagspille Hinterachse",
+     "english_reading": "rear-axle pad wear sensor"
+    }
+   ],
+   "source_sgbd": "dsc_g20.prg"
+  },
+  {
+   "did": "0xDBD9",
+   "uds_service": "0x22",
+   "ediabas_arg": "STATUS_GIERRATE",
+   "german_source_string": "Auslesen Gierrate",
+   "english_reading": "read the yaw rate",
+   "results": [
+    {
+     "result_name": "STAT_GIERRATE_SENSOR_WERT",
+     "unit": "°/s",
+     "datatype": "motorola float",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Gierrate. Gemittelter Wert aus SBS für Sensor 1 und 2.",
+     "english_reading": "yaw rate, averaged from sensors 1 and 2 in the signal-provision layer"
+    },
+    {
+     "result_name": "STAT_GIERRATE_SENSOR_NR",
+     "unit": "enum",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Plausibilisierung Sensor",
+     "english_reading": "sensor plausibility qualifier",
+     "enum": {
+      "0": "Initialisierung",
+      "1": "Signalwert ist gültig und abgesichert / valid and secured",
+      "2": "Signalwert ist gültig / valid",
+      "3": "Signalwert ist nicht vertrauenswürdig / not trustworthy",
+      "4": "Ersatzwert ist im Nutzsignal gesetzt / substitute value set",
+      "5": "Signal zu oft entprließt / debounced too often",
+      "6": "Signalwert ist ungültig / invalid"
+     },
+     "invalid_sentinel": "qualifier 6 (invalid), 4 (substitute value), 3 (not trustworthy), per TAB_SBS_GUELTIGKEIT_UINT"
+    }
+   ],
+   "source_sgbd": "dsc_g11.prg",
+   "note": "IEEE float in Motorola byte order, so no integer scaling is applied. NOT present in dsc_g20.prg or dsc_g30n.prg - in dsc_g20 the yaw rate appears only in fault texts. Whether a G20/G29-generation DSC answers 0xDBD9 is untested."
+  },
+  {
+   "did": "0xDBDA",
+   "uds_service": "0x22",
+   "ediabas_arg": "STATUS_QUERBESCHLEUNIGUNG",
+   "german_source_string": "Auslesen Querbeschleunigung",
+   "english_reading": "read the lateral acceleration",
+   "results": [
+    {
+     "result_name": "STAT_QUERBESCHLEUNIGUNG_SENSOR_WERT",
+     "unit": "m/s²",
+     "datatype": "motorola float",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Querbeschleunigung (Gemittelter Wert Sensor 1 und 2)",
+     "english_reading": "lateral acceleration, averaged from sensors 1 and 2"
+    },
+    {
+     "result_name": "STAT_QUERBESCHLEUNIGUNG_SENSOR_NR",
+     "unit": "enum",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Plausibilisierung Sensor",
+     "english_reading": "sensor plausibility qualifier",
+     "invalid_sentinel": "qualifier 3, 4 or 6, per TAB_SBS_GUELTIGKEIT_UINT"
+    }
+   ],
+   "source_sgbd": "dsc_g11.prg",
+   "note": "Float, m/s squared (divide by 9.80665 for g). NOT present in dsc_g20.prg or dsc_g30n.prg."
+  },
+  {
+   "did": "0xDBDB",
+   "uds_service": "0x22",
+   "ediabas_arg": "STATUS_LAENGSBESCHLEUNIGUNG",
+   "german_source_string": "Auslesen Laengsbeschleunigung",
+   "english_reading": "read the longitudinal acceleration",
+   "results": [
+    {
+     "result_name": "STAT_LAENGSBESCHLEUNIGUNG_SENSOR1_WERT",
+     "unit": "m/s²",
+     "datatype": "motorola float",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Längsbeschleunigung Sensor 1",
+     "english_reading": "longitudinal acceleration, sensor 1"
+    },
+    {
+     "result_name": "STAT_LAENGSBESCHLEUNIGUNG_SENSOR1_NR",
+     "unit": "enum",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Plausibilisierung Sensor 1",
+     "english_reading": "sensor 1 plausibility qualifier",
+     "invalid_sentinel": "qualifier 3, 4 or 6, per TAB_SBS_GUELTIGKEIT_UINT"
+    }
+   ],
+   "source_sgbd": "dsc_g11.prg",
+   "note": "NOT present in dsc_g20.prg or dsc_g30n.prg."
+  },
+  {
+   "did": "0xDC2A",
+   "uds_service": "0x22",
+   "ediabas_arg": "STATUS_NICKRATE",
+   "german_source_string": "Auslesen Nickrate",
+   "english_reading": "read the pitch rate",
+   "results": [
+    {
+     "result_name": "STAT_NICKRATE_WERT",
+     "unit": "°/s",
+     "datatype": "motorola float",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Nickrate",
+     "english_reading": "pitch rate"
+    },
+    {
+     "result_name": "STAT_NICKRATE_NR",
+     "unit": "enum",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Plausibilisierung",
+     "english_reading": "plausibility qualifier",
+     "invalid_sentinel": "qualifier 3, 4 or 6, per TAB_SBS_GUELTIGKEIT_UINT"
+    }
+   ],
+   "source_sgbd": "dsc_g11.prg",
+   "note": "Not on the wanted list but a genuine extra channel for a chassis-tuning log. dsc_g11 only."
+  },
+  {
+   "did": "0xDC33",
+   "uds_service": "0x22",
+   "ediabas_arg": "STATUS_WANKRATE",
+   "german_source_string": "Auslesen Wankrate",
+   "english_reading": "read the roll rate",
+   "results": [
+    {
+     "result_name": "STAT_WANKRATE_WERT",
+     "unit": "°/s",
+     "datatype": "motorola float",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "high",
+     "german_source_string": "Wankrate",
+     "english_reading": "roll rate"
+    },
+    {
+     "result_name": "STAT_WANKRATE_NR",
+     "unit": "enum",
+     "datatype": "unsigned int",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Plausibilisierung",
+     "english_reading": "plausibility qualifier",
+     "invalid_sentinel": "qualifier 3, 4 or 6, per TAB_SBS_GUELTIGKEIT_UINT"
+    }
+   ],
+   "source_sgbd": "dsc_g11.prg",
+   "note": "dsc_g11 only."
+  }
+ ],
+ "steering_dids": [
+  {
+   "did": "0xDB57",
+   "uds_service": "0x22",
+   "ediabas_arg": "EPS_RITZELWINKELSENSOR",
+   "german_source_string": "Auslesen Daten EPS Ritzelwinkel",
+   "english_reading": "read the EPS pinion angle data",
+   "results": [
+    {
+     "result_name": "STAT_RITZELWINKEL_WERT",
+     "unit": "°",
+     "datatype": "signed long",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Ritzelwinkel",
+     "english_reading": "pinion angle"
+    },
+    {
+     "result_name": "STAT_RITZELWINKELGESCHWINDIGKEIT_WERT",
+     "unit": "°/s",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "1.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 1.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Ritzelwinkel Winkelgeschwindigkeit",
+     "english_reading": "pinion angular velocity"
+    },
+    {
+     "result_name": "STAT_SENSOR_ZUSTAND_NR",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Zustand Sensor Ritzelwinkelsensor",
+     "english_reading": "pinion angle sensor state",
+     "enum": {
+      "0x00": "Geradeausfahrt-Position nicht bekannt und Lenkgetriebemitte nicht gefunden / straight-ahead position unknown, rack centre not found",
+      "0x01": "Geradeausfahrt-Position nicht bekannt, Lenkgetriebemitte gefunden",
+      "0x02": "Geradeausfahrt-Position bekannt, Lenkgetriebemitte nicht gefunden",
+      "0x03": "Geradeausfahrt-Position bekannt und Lenkgetriebemitte gefunden / both known",
+      "0x04": "Kalibrierung EPS-Position abgeschlossen, Multiturnverlust liegt vor",
+      "0xFF": "Wert ungültig / value invalid"
+     },
+     "invalid_sentinel": "0xFF, per TAB_EPS_SENSOR_ZUSTAND"
+    }
+   ],
+   "source_sgbd": "eps_g01.prg",
+   "note": "This is the closest thing to a steering-angle channel in the SGBDs read. BMW calls the quantity Ritzelwinkel (pinion angle), not Lenkwinkel; pinion angle relates to steering-wheel angle through the fixed steering-box ratio, which this SGBD does not state. The result is only meaningful when STAT_SENSOR_ZUSTAND_NR is 0x03. Present with the same name and scaling in eps_g01, eps_g05 and eps_g11."
+  },
+  {
+   "did": "0xDB9A",
+   "uds_service": "0x22",
+   "ediabas_arg": "EPS_GESAMTRITZELWINKEL",
+   "german_source_string": "Gesamtritzelwinkel",
+   "english_reading": "total (multi-turn) pinion angle",
+   "results": [
+    {
+     "result_name": "STAT_GESAMTRITZELWINKEL_WERT",
+     "unit": "°",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "32.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 32.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Gesamtritzelwinkel",
+     "english_reading": "total pinion angle"
+    }
+   ],
+   "source_sgbd": "eps_g01.prg",
+   "note": "Coarser than 0xDB57 (1/32 degree vs 1/100 degree) but multi-turn. In eps_g01 and eps_g11; not in eps_g05."
+  },
+  {
+   "did": "0xDB99",
+   "uds_service": "0x22",
+   "ediabas_arg": "EPS_MOMENTENSENSOR",
+   "german_source_string": "Auslesen Daten Sensor Lenkmoment",
+   "english_reading": "read the steering torque sensor",
+   "results": [
+    {
+     "result_name": "STAT_MOMENT_WERT",
+     "unit": "Nm",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "128.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 128.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Aktuelles Moment",
+     "english_reading": "current steering torque"
+    },
+    {
+     "result_name": "STAT_SENSOR_ZUSTAND_NR",
+     "unit": "enum",
+     "datatype": "signed char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Zustand Sensor Lenkmoment",
+     "english_reading": "steering torque sensor state",
+     "enum": {
+      "0x00": "OK",
+      "0x01": "NOK"
+     },
+     "invalid_sentinel": "0x01 NOK, per TAB_EPS_MOMENTENSENSOR"
+    }
+   ],
+   "source_sgbd": "eps_g01.prg",
+   "note": "Driver steering torque at 1/128 Nm. In eps_g01, eps_g05 and eps_g11."
+  },
+  {
+   "did": "0xDB6E",
+   "uds_service": "0x22",
+   "ediabas_arg": "EPS_ZAHNSTANGENHUB",
+   "german_source_string": "Auslesen Daten EPS Zahnstangenhub",
+   "english_reading": "read the EPS rack travel data",
+   "results": [
+    {
+     "result_name": "STAT_HUB_ZAHNSTANGE_WERT",
+     "unit": "mm",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Zahnstangenhub",
+     "english_reading": "rack travel"
+    },
+    {
+     "result_name": "STAT_GESCHWINDIGKEIT_ZAHNSTANGE_WERT",
+     "unit": "m/s",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "10000.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 10000.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Zahnstangengeschwindigkeit",
+     "english_reading": "rack velocity"
+    },
+    {
+     "result_name": "STAT_SENSOR_ZUSTAND_NR",
+     "unit": "enum",
+     "datatype": "unsigned char",
+     "scaling": {
+      "mul": "-",
+      "div": "-",
+      "add": "-",
+      "formula": "physical = raw * - / - + -"
+     },
+     "byte_order": "high",
+     "german_source_string": "Zustand Sensor",
+     "english_reading": "sensor state",
+     "invalid_sentinel": "0xFF, per TAB_EPS_SENSOR_ZUSTAND"
+    }
+   ],
+   "source_sgbd": "eps_g01.prg",
+   "note": "In eps_g01 and eps_g11; not in eps_g05."
+  },
+  {
+   "did": "0xDB5A",
+   "uds_service": "0x22 / 0x2E",
+   "ediabas_arg": "EPS_LENKWINKELSENSOR_KALIBRIERUNG",
+   "german_source_string": "Auslesen bzw. Vorgeben Offset Lenkwinkel",
+   "english_reading": "read or write the steering angle offset",
+   "results": [
+    {
+     "result_name": "STAT_LW_OFFSET_WERT",
+     "unit": "°",
+     "datatype": "signed int",
+     "scaling": {
+      "mul": "1.0",
+      "div": "100.0",
+      "add": "0.0",
+      "formula": "physical = raw * 1.0 / 100.0 + 0.0"
+     },
+     "byte_order": "not stated",
+     "german_source_string": "Offset Lenkwinkel",
+     "english_reading": "steering angle offset"
+    }
+   ],
+   "source_sgbd": "eps_g01.prg",
+   "note": "A calibration constant, not a live angle. It is also writable (0x2E) - read-only use is strongly advised. This is the only DID in the EPS SGBDs whose name contains Lenkwinkel."
+  }
+ ],
+ "did_0x4650_crosscheck": {
+  "claim_under_test": "BoostDeck reads DataIdentifier 0x4650 from the DME and treats it as a transmission temperature; observed value 24.75 at the same moment coolant read 86.35.",
+  "result": "AGREEMENT on both meaning and scaling.",
+  "evidence": {
+   "did": "0x4650",
+   "uds_service": "0x22 (also 0x2C)",
+   "ediabas_arg": "TEMP_GETRIEBE",
+   "german_source_string": "Getriebetemperatur",
+   "english_reading": "transmission temperature",
+   "result_name": "STAT_TEMP_GETRIEBE_WERT",
+   "unit": "°C",
+   "datatype": "unsigned char",
+   "scaling": {
+    "mul": "0.75",
+    "div": "1.0",
+    "add": "-48.0",
+    "formula": "degC = raw * 0.75 - 48"
+   },
+   "found_in": [
+    "dme8ff_l.prg",
+    "dme8ff_r.prg",
+    "dme_bx8.prg"
+   ],
+   "note_dme_bx8": "dme_bx8.prg carries the same DID, the same German comment and the same 0.75 / -48 scaling, but names the result generically as STAT_0X4650_WERT."
+  },
+  "arithmetic_check": "Inverting the stated scaling on the observed 24.75 gives raw = (24.75 + 48) / 0.75 = 97 exactly, an integer that fits an unsigned char. A wrong scaling would not normally land on an integer, so this is independent support for both the 0.75 factor and the -48 offset.",
+  "open_question": "The scaling is confirmed; what the DME means by \"Getriebetemperatur\" is not. No gearbox SGBD in this extraction defines 0x4650 at all (the 0x46xx DIDs they do define are 0x4600-0x4647, none of them a temperature), so 0x4650 is a DME-side DID and cannot be cross-checked against the EGS. Separately worth flagging, as an observation and not a reading: 24.75 degC gearbox against 86.35 degC coolant at the same moment is not what a warmed-up car should show, which is consistent with the DME holding a bus-relayed or default value rather than a live ATF measurement. The EGS-side ATF channels (0x6000 and 0xD9D0 on the gearbox ECU) are the way to settle that.",
+  "relayed_confirmation": "The DME agent reached the same conclusion independently from the DME side: 0x4650 = \"Getriebetemperatur\" in degrees C, factor 0.75, offset -48. This extraction read the same three fields from dme8ff_l.prg, dme8ff_r.prg and dme_bx8.prg and agrees. No gearbox SGBD names 0x4650 at all, so there is no conflict to report from the gearbox side - the DIDs the gearbox SGBDs define in that range are 0x4600-0x4647 and none of them is a temperature."
+ },
+ "not_found": [
+  {
+   "channel": "Yaw rate from a G20/G29-generation DSC",
+   "status": "No source. dsc_g20.prg and dsc_g30n.prg define no yaw-rate DataIdentifier. 0xDBD9 exists only in dsc_g11.prg."
+  },
+  {
+   "channel": "Lateral acceleration from a G20/G29-generation DSC",
+   "status": "No source. Same as yaw: 0xDBDA exists only in dsc_g11.prg."
+  },
+  {
+   "channel": "Longitudinal acceleration from a G20/G29-generation DSC",
+   "status": "No source. Same as yaw: 0xDBDB exists only in dsc_g11.prg."
+  },
+  {
+   "channel": "Steering wheel angle as such (Lenkwinkel)",
+   "status": "No source in any file read. The DSC SGBDs mention Lenkwinkel only in fault texts and calibration routines. The EPS SGBDs offer Ritzelwinkel (pinion angle) and Zahnstangenhub (rack travel) instead; the steering-box ratio needed to convert either into a steering-wheel angle is not stated in these files. 0xDB5A (EPS_LENKWINKELSENSOR_KALIBRIERUNG) is an offset constant, not an angle."
+  },
+  {
+   "channel": "Live per-clutch temperature (clutches A-E)",
+   "status": "No source. The gearbox SGBD exposes clutch temperature only two ways, neither of them live: 0x6210, which reports in 16 degC bands and only for whichever clutch crossed the overheat threshold, and the histogram job STATUS_KUPPLTEMPAE_WKTEMPBELAG_PARKSPERRENANSTEUERUNG (service 0x22, identifier 0x48 0x0D), which returns cumulative dwell times per temperature band, not a current value."
+  },
+  {
+   "channel": "Live torque-converter (Wandler) temperature",
+   "status": "No source. Converter temperature appears only in the histogram job STATUS_WKBELASTUNG_WANDLERTEMP_SUMPFTEMP (service 0x22, identifier 0x48 0x09) as dwell times (STAT_WANDLERTEMPERATUR_C_WANDLER1..8, unit s), not as an instantaneous reading."
+  },
+  {
+   "channel": "Brake pressure per corner, confirmed",
+   "status": "Partial. 0xDBE5 has six pressure slots, but the SGBD text itself says the per-corner slots are unused on several platforms and reassigned on others, and does not say which applies here. Circuit 1 and circuit 2 (front and rear axle on the LG/35up family) are the dependable pair; the four corner slots must be measured before being trusted."
+  },
+  {
+   "channel": "Suspension position or damper state",
+   "status": "No source; not searched for beyond the files listed, and no VDM/EDC SGBD was examined."
+  }
+ ],
+ "controls": {
+  "control_a_readable_string_count": {
+   "requirement": "readable-string count must rise from a handful to thousands per file",
+   "result": "PASS",
+   "detail": "Every file examined went from single digits before the XOR to thousands or tens of thousands after. gszfbce.prg 2 -> 60354, gszfb1.prg 2 -> 46164, gsb231.prg 2 -> 37842, dsc_g20.prg 2 -> 24279, dsc_g11.prg 2 -> 29494, dsc_g30n.prg 2 -> 24924, eps_g01.prg 2 -> 14930, dme8ff_l.prg 2 -> 153314. The one group that stayed small - gs832/gs836/gs851/gs855/gs870 at roughly 1500 strings - are 70-80 KB files, so their counts are proportionate and not a decode failure."
+  },
+  "control_b_german_terms": {
+   "requirement": "German terms such as GETRIEBE or RADDREHZAHL must be findable in the relevant files",
+   "result": "PASS",
+   "detail": "Grepping GETRIEBE|RADDREHZAHL|GIERRATE|QUERBESCHL|LENKWINKEL|BREMSDRUCK|OELTEMPERATUR|WANDLER|KUPPLUNG returned 626 hits in gszfbce.prg, 344 in gszfb1.prg, 245 in dsc_g11.prg, 113 in dsc_g20.prg, 30 in eps_g01.prg and 23 in sas_g05.prg. Fully formed strings were read back, including \"ECU:Getriebesteuergerät 8HP TÜ 2018\" and \"Radgeschwindigkeit vorne links M-Fahrzeug: Bereich von -512 [rad/s] bis 512 [rad/s]\"."
+  },
+  "control_c_structural": {
+   "requirement": "self-imposed: the table parse must be internally consistent, not just plausible",
+   "result": "PASS",
+   "detail": "Each SG_FUNKTIONEN row read back exactly 16 fields matching the 16-column header, with SERVICE values that are valid UDS services (0x22, 0x2E, 0x2F, 0x31) and ID values that are well-formed 4-hex-digit DataIdentifiers. Every RES_TABELLE name referenced from SG_FUNKTIONEN resolved in the table directory. The 0xDAxx bus DIDs came back with identical names and identical MUL/DIV/ADD from three independently authored gearbox SGBDs (gszfbce, gszfb1, gsb231), and 0xDBE4/0xDBE5 likewise from six DSC SGBDs."
+  },
+  "negatives_are_reportable": "The two negatives in this report - no yaw/lateral/longitudinal DID in dsc_g20, and no live clutch or converter temperature in gszfbce - were produced by a decoder that passed all three controls on those same files, and in dsc_g20 the same quantities were found in fault text by the same grep. They are absences of a written DataIdentifier, not instrument failures. Per the decoder docstring, a missing DID means \"not written down\", never \"does not exist\"."
+ },
+ "sources": {
+  "root": "C:\\EC-APPS\\ISTA\\Ecu (1637 entries, 1243 of them .prg)",
+  "decoder": "/home/claude/fork/source/tools/decode_sgbd.py, XOR key 0xF7",
+  "files_decoded": [
+   "gszfbce.prg",
+   "gszfb1.prg",
+   "gszfbhy1.prg",
+   "gsb231.prg",
+   "gsb233.prg",
+   "gsd_f90.prg",
+   "gsaw01.prg",
+   "gsaw02fh.prg",
+   "gsge01qw.prg",
+   "gsma02qz.prg",
+   "gs8600.prg",
+   "gs8602.prg",
+   "gs8603.prg",
+   "gs8604.prg",
+   "gs832.prg",
+   "gs832_m.prg",
+   "gs834.prg",
+   "gs836.prg",
+   "gs851.prg",
+   "gs855.prg",
+   "gs870.prg",
+   "gs100a.prg",
+   "gs1912.prg",
+   "gs19d.prg",
+   "gsf21a.prg",
+   "dsc_g20.prg",
+   "dsc_g11.prg",
+   "dsc_g30n.prg",
+   "dsc_01.prg",
+   "dsc_10.prg",
+   "dsc_25.prg",
+   "dsc_60.prg",
+   "dsc_60pp.prg",
+   "dsc_85.prg",
+   "dsc_87.prg",
+   "eps_g01.prg",
+   "eps_g05.prg",
+   "eps_g11.prg",
+   "sas_g05.prg",
+   "sas_g11.prg",
+   "dme8ff_l.prg",
+   "dme8ff_r.prg",
+   "dme_bx8.prg"
+  ]
+ },
+ "method_note_structured_table": {
+  "confirms": "A note relayed from the DME agent describes a structured nine-field NUL-terminated DID row (\"0xDID\", name_de, unit, byte_order, ctype, unused, mul, div, offset) with physical = raw * (mul/div) + offset. That is the same structure this extraction used, reached independently and parsed one level up: these rows are rows of named EDIABAS tables, and the table names and column headers come from the PRG table directory.",
+  "tables_used": {
+   "SG_FUNKTIONEN": "16 columns: ARG, ID, RESULTNAME, INFO, EINHEIT, LABEL, L/H, DATENTYP, NAME, MUL, DIV, ADD, SG_ADR, SERVICE, ARG_TABELLE, RES_TABELLE. One row per diagnostic function. ID is the DataIdentifier and SERVICE the UDS service.",
+   "RES_<DID>_D / _R": "10 columns: RESULTNAME, EINHEIT, L/H, DATENTYP, MASKE, NAME, MUL, DIV, ADD, INFO. One row per result inside a multi-value DID. This is the nine-field shape the note describes, plus the MASKE column.",
+   "TAB_* / UWB_* / BF_*": "enum value-to-text tables and bitfield definitions, which is where the invalid-value sentinels live."
+  },
+  "decoder_caveat_confirmed": "The note is correct that tools/decode_sgbd.py is unsafe for this purpose: its PRINTABLE regex requires runs of 4+ characters, so \"1.0\", \"0.0\", \"32.0\", \"high\", \"0x0F\" and every empty field are dropped or misaligned, and MUL/DIV/ADD come back silently blank. This extraction therefore used decode_sgbd.py only for the XOR and for the two controls, and read every scaling from the raw decoded bytes split on NUL, preserving empty fields. The helper that does this is at /tmp/work/tbl.py and /tmp/work/flat.py (scratch, not committed).",
+  "blank_scaling_audit": "Every result committed to this map was re-checked for blank MUL/DIV. Exactly one has them: STAT_TEMPERATUR_BIT3_7 under 0x6210, whose SG_FUNKTIONEN row has DATENTYP BITFIELD and points at BF_CLUTCHOVERHEAT_BETROFFENE_KUPPLUNG; that table supplies MASKE 0xF8 and the enum table name, and leaves MUL/DIV/ADD as \"-\" by design because the value is a lookup, not an arithmetic conversion. Confirmed by re-reading both tables from the directory. No scaling in this map came out blank through a row-layout mismatch."
+ },
+ "divergent_scaling_warnings": {
+  "why": "Relayed warning from the DME agent: the same physical quantity can appear at two DataIdentifiers with different scalings. A scan for this was run over every result in every file decoded here. It found real collisions, including two inside a single file and two for a single DID across SGBD variants. Any decoder that keys its scaling by result NAME rather than by (file, DID, result) will be wrong by the factors below.",
+  "collisions": [
+   {
+    "severity": "HIGH - same file, same result name, 32x apart",
+    "quantity": "gearbox input and output shaft speed",
+    "detail": "In gszfbce.prg, STAT_EINGANGSDREHZAHL_WERT and STAT_AUSGANGSDREHZAHL_WERT each appear at two DIDs. At 0xD9D0 (EGS_SENSOREN) they are unsigned int with MUL 32.0, i.e. 32 rpm per count. At 0xDA2A (EINAUSGANG_DREHZAHL) they are signed int with MUL 1.0, i.e. 1 rpm per count. Same names, same unit string \"1/min\", 32x apart.",
+    "action": "Key the scaling on the DID. Prefer 0xDA2A for resolution; prefer 0xD9D0 when you also want the two temperatures in the same request."
+   },
+   {
+    "severity": "HIGH - same quantity, four scalings across the gearbox and chassis ECUs",
+    "quantity": "wheel speed",
+    "detail": "gszfbce/gszfb1/gsb231 0xDA1D: rad/s, unsigned int, 1/64 rad/s per count, offset -512. gszfbce 0x6021-0x6024: rad/s, unsigned char, 1 rad/s per count, offset -40. gsb231 0x4419: rad/s, 1/16 rad/s per count - a further 4x divergence from 0xDA1D in the same ECU family. dsc_g20/dsc_g11 0xDBE4: km/h, signed int, 0.01 km/h per count, no offset.",
+    "action": "Use DSC 0xDBE4 as the reference (finest resolution, already in km/h, and it carries per-sensor signal quality). Never mix a rad/s channel and a km/h channel without the rolling radius."
+   },
+   {
+    "severity": "MEDIUM - same quantity, three scalings, and one case with no unit stated",
+    "quantity": "road speed",
+    "detail": "gszfbce/gszfb1/gsb231 0xDA1C: km/h, signed int, 1/16 km/h. dsc_g20/dsc_g11 0xDBE4 STAT_GESCHWINDIGKEIT_FZG_WERT: km/h, 1/100 km/h. gszfbce 0x63EE (_FAHRGESCHWINDIGKEIT): EINHEIT is \"-\", i.e. the SGBD states NO unit, with DIV 16.0 - most likely km/h by analogy with 0xDA1C, but that is an inference and is not written down.",
+    "action": "Use 0xDBE4 or 0xDA1C. Do not assume 0x63EE is km/h."
+   },
+   {
+    "severity": "MEDIUM - same quantity, 32x, across the DIDs of one gearbox ECU",
+    "quantity": "engine speed as seen by the gearbox",
+    "detail": "gszfbce 0x600A (_MOTORDREHZAHL_ZF): unsigned char, 32 rpm per count. gszfbce/gszfb1 0xDA34 (MOTORDREHZAHL): unsigned int, 1 rpm per count, unit written as \"U/min\" rather than \"1/min\".",
+    "action": "Use 0xDA34."
+   },
+   {
+    "severity": "HIGH - SAME DID, different scaling in different DME SGBD variants",
+    "quantity": "engine speed and road speed from the DME",
+    "detail": "DID 0x4807 (INMOT, \"Motordrehzahl\") is MUL 1.0 / DIV 2.0 (0.5 rpm per count) in dme8ff_l.prg and dme8ff_r.prg, but MUL 0.25 in dme_bx8.prg - a factor of 2. DID 0x4AB1 (IVKMH, \"Fahrzeuggeschwindigkeit\") is MUL 0.01 in dme8ff_l/r but 512.0/65536.0 = 0.0078125 in dme_bx8 - a factor of 1.28.",
+    "action": "This is the most dangerous class, because the DID alone does not disambiguate it: which DME SGBD matches the ECU software in the car decides the scaling. Establish which DME variant the car answers as before trusting any DME scaling, and record the variant alongside every DME channel in BoostDeck."
+   },
+   {
+    "severity": "INFORMATIONAL - no collision, and this is why the 0x4650 check is trustworthy",
+    "quantity": "gearbox temperature from the DME, DID 0x4650",
+    "detail": "0x4650 carries the identical scaling (unsigned char, MUL 0.75, ADD -48.0, unit °C) and the identical German comment \"Getriebetemperatur\" in all three DME SGBDs that define it: dme8ff_l.prg, dme8ff_r.prg and dme_bx8.prg. Unlike 0x4807 and 0x4AB1 it does NOT diverge between variants, so the arithmetic check on the observed 24.75 (raw 97 exactly) holds whichever of those three the car matches.",
+    "action": "None. Noted so the agreement is not mistaken for luck."
+   },
+   {
+    "severity": "INFORMATIONAL - different quantity, different offset, easy to confuse by name",
+    "quantity": "transmission temperature, DME vs gearbox ECU",
+    "detail": "The DME 0x4650 offset is -48 with a 0.75 step. Both gearbox-ECU ATF channels (gszfbce 0x6000 and the STAT_OEL_TEMP_WERT result of 0xD9D0) use offset -40 with a 1.0 step. Applying the DME scaling to a gearbox-ECU byte, or the reverse, produces a plausible-looking but wrong temperature: a raw 97 reads 24.75 degC under the DME rule and 57 degC under the gearbox rule.",
+    "action": "Tag each temperature channel in BoostDeck with its source ECU, not just its DID."
+   },
+   {
+    "severity": "LOW - gear enums, not scalings, but the same class of hazard",
+    "quantity": "engaged gear",
+    "detail": "Three different encodings in gszfbce: 0xDA2E TAB_ISTGANG puts 8th gear at 0x10 and uses 0xFF for invalid; 0x600C UWB_TAB_600C puts 8th at 0x08 and uses 0xFF for REVERSE and 0xFE for invalid; 0x602E packs actual gear in the low nibble (0x00 = reverse, 0x08 = 8th, 0x0F = undefined) and target gear in the high nibble.",
+    "action": "Pick one and hard-code its table. Reading 0xFF as \"invalid\" when the source is 0x600C would silently hide reverse."
+   }
+  ],
+  "clean_duplicates": "Checked and found consistent, so safe to treat as interchangeable: 0xDBE5 and 0xE2FE in dsc_g20 (brake pressure, both 0.1 bar on all six slots); 0xDA1C, 0xDA1D, 0xDA22, 0xDA2E and 0xDA34 across gszfbce, gszfb1 and gsb231 (identical names and identical MUL/DIV/ADD in all three, except that gsb231 leaves 0xDA2A and 0xDA34 unscaled); 0xDB57, 0xDB99 and 0xDB5A across eps_g01, eps_g05 and eps_g11.",
+  "scan_coverage": "The by-name scan over whole files reported 12 divergent-scaling duplicate result names in gszfbce.prg, 0 in gszfb1.prg, 1 in dsc_g20.prg, 3 in dsc_g11.prg, 0 in eps_g01.prg and 30 in dme8ff_l.prg. The ones outside the wanted channels are mostly adaptation counters and battery statistics and are not listed here."
+ }
+}
