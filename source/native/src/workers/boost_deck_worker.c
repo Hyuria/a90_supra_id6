@@ -63,6 +63,17 @@ static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *
                             diag_link_on_most(link) ? 64 : sizeof reply,500,&negative);
     if (n==-2) {
         fprintf(stderr,"ECU %02X DID %04X NRC %02X\n",ecu,did,negative);
+        /* 0x21 busyRepeatRequest and 0x78 responsePending are the module saying "ask again",
+           not "I do not have this". Returning 0 for them told the caller the value was
+           unavailable, and rc==0 is the one path that never restores the tile's valid bit --
+           f.valid &= ~kept happens before the read and is only put back on rc==-3. So ONE
+           transient busy blanked the tile, and with an OBD dongle making the gateway busy
+           that is most reads. Measured on the car 2026-11-28: adding a single DME DID to the
+           scan turned a gearbox read that answered 3/3 on its own into "ECU 18 DID 6000
+           NRC 21", and every DID-backed tile went blank while the two CDS-fed ones stayed.
+           0x25 noResponseFromSubnetComponent gets the same treatment, for the reason in
+           most_link.c: on this car the target is intermittent, not absent. */
+        if (negative == 0x21 || negative == 0x25 || negative == 0x78) return -3;
         return 0;
     }
     if (n==-3) return -3;

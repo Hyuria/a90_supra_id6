@@ -55,6 +55,7 @@ class TransportTest(unittest.TestCase):
         paced_delays = []
 
         def gateway():
+            seen = {}          # per-DID request count, for the busy_trans mode below
             try:
                 conn, _ = server.accept()
                 with conn:
@@ -116,7 +117,17 @@ class TransportTest(unittest.TestCase):
                         # Wrong source with a valid-looking payload must be ignored.
                         conn.sendall(frame(1, bytes([0x99, 0xF4, 0x62]) + req[3:] + b"\0\0"))
                         conn.sendall(frame(1, bytes([ecu, 0xF4, 0x7F, 0x22, 0x78])))
-                        if ((mode == "rail_fallback" and did == 0x56D7) or
+                        seen[did] = seen.get(did, 0) + 1
+                        if mode == "busy_trans" and did == 0x6000 and seen[did] > 1:
+                            # Answers once, then busyRepeatRequest forever. 0x21 means "ask
+                            # again", not "I do not have this": read_did used to return 0 for
+                            # it, and rc==0 is the one path that never restores the tile's
+                            # valid bit, so a single transient busy blanked the tile. With an
+                            # OBD dongle keeping the gateway busy that was most reads, which
+                            # is why every DID tile went blank on the car while the two
+                            # CDS-fed ones survived.
+                            result = bytes([ecu, 0xF4, 0x7F, 0x22, 0x21])
+                        elif ((mode == "rail_fallback" and did == 0x56D7) or
                                 (mode == "no_trans" and did == 0x6000) or
                                 (mode == "no_afr" and did == 0x5889)):
                             result = bytes([ecu, 0xF4, 0x7F, 0x22, 0x31])
@@ -197,6 +208,36 @@ class TransportTest(unittest.TestCase):
             gaps = [int(b)-int(a) for a,b in zip(samples[1:], samples[2:])]
             self.assertTrue(gaps)
             self.assertTrue(all(1700 < gap < 2300 for gap in gaps), (did,gaps))
+
+    def test_busy_repeat_request_keeps_the_last_value(self):
+        """NRC 0x21 is "ask again", not "I do not have this".
+
+        read_did used to return 0 for a negative response whatever the code, and rc==0 is the
+        one path in the gauge loop that never restores a tile's valid bit -- f.valid &= ~kept
+        runs before the read and is only put back on rc==-3. So a single transient busy blanked
+        the tile until the next successful read, and with an OBD dongle keeping the gateway busy
+        that was most reads. Measured on the car on 2026-11-28: adding one DME DID to a scan
+        turned a gearbox read that answered 3 of 3 alone into "ECU 18 DID 6000 NRC 21", and
+        every DID-backed tile went blank while the two CDS-fed ones kept working.
+
+        0x6000 here answers once and is busy from then on, so the transmission bit must stay set
+        on the strength of that first value rather than being cleared by the refusals after it.
+        """
+        trans = 1 << 4
+        # Enough cycles for the transmission slot's 2 s period to come round again: the first
+        # read answers, every later one is busy. One cycle would never reach the busy branch.
+        packet, requests, err = self.run_collector("busy_trans", cycles=90,
+                                                   extra=("--signals", "16"))
+        reads = [r for r in requests if len(r) == 5 and r[1] == 0x18 and r[3:5] == b"\x60\x00"]
+        self.assertGreater(len(reads), 1,
+                           "need a second 0x6000 read to exercise the busy path: %s" % (requests,))
+        self.assertIn("NRC 21", err)
+        # The last frame, published after many busy refusals, must still carry the value the
+        # first read produced. Before the fix the tile was cleared on the first NRC 21 and the
+        # valid bit never came back, which is what the car showed as a blank tile.
+        self.assertTrue(int(packet[3]) & trans,
+                        "a busy module must not blank the tile; mask=%s" % packet[3])
+        self.assertAlmostEqual(float(packet[13]), 69.0)   # 0x6d -> 109 - 40
 
     def test_rejected_transmission_is_missing(self):
         p, _, _ = self.run_collector("no_trans")

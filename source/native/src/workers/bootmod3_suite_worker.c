@@ -24,12 +24,36 @@ static unsigned number(const char *s, unsigned lo, unsigned hi) {
 
 
 typedef struct diag_link *control_link;
+/* Retries a module that answered "ask again" rather than reporting failure.
+ *
+ * 0x21 busyRepeatRequest and 0x78 responsePending mean the request was understood and the
+ * module could not serve it yet; 0x25 noResponseFromSubnetComponent is the gateway saying the
+ * target stayed silent, which on this car is intermittent rather than absent. All three used
+ * to fall straight through to the caller, which prints "could not be confirmed" -- so with an
+ * OBD dongle keeping the gateway busy the exhaust flap simply did not respond, with nothing to
+ * say why. Measured on the car 2026-11-28: one DME DID added to a gauge scan was enough to turn
+ * an otherwise reliable read into NRC 21.
+ *
+ * Retrying is safe for every caller here: the flap and sound writes are idempotent (they set a
+ * value, they do not toggle), and the map reads are reads. A bounded 4 attempts at 120 ms keeps
+ * the worst case under a second, well inside the 1600 ms the callers already allow per request. */
+enum { CONTROL_BUSY_RETRIES = 4, CONTROL_BUSY_PAUSE_MS = 120 };
 static int exchange(control_link link, unsigned ecu, const unsigned char *uds, unsigned uds_size,
                     const unsigned char *prefix, unsigned prefix_size,
                     unsigned char *reply, unsigned reply_size, unsigned timeout_ms,
                     unsigned *negative) {
-    return diag_link_request(link, ecu, uds, uds_size, prefix, prefix_size, reply, reply_size,
-                             timeout_ms, negative);
+    unsigned attempt;
+    int n = 0;
+    for (attempt = 0; attempt <= CONTROL_BUSY_RETRIES; ++attempt) {
+        if (attempt) poll(0, 0, CONTROL_BUSY_PAUSE_MS);   /* same primitive diag_link.c's pause_until uses */
+        n = diag_link_request(link, ecu, uds, uds_size, prefix, prefix_size, reply, reply_size,
+                              timeout_ms, negative);
+        if (n != -2) return n;
+        if (*negative != 0x21 && *negative != 0x25 && *negative != 0x78) return n;
+        fprintf(stderr, "ECU %02X busy (NRC %02X), retrying %u/%u\n",
+                ecu, *negative, attempt + 1, (unsigned)CONTROL_BUSY_RETRIES);
+    }
+    return n;
 }
 #include <ctype.h>
 #include "bm3_profiles.h"
