@@ -23,7 +23,36 @@ fact learned and not written down is a fact that will cost the same work twice.
 
 ## 1. The open problem
 
-**Current state, 2026-11-29 ~14:15, build `4a2e7c9` installed.** After `deploy-all.ps1` and a full
+**Design goal: BoostDeck should work with the Zestek connected.** Henry prefers to drive with the
+Zestek plugged in (2026-11-29). He can disconnect it while driving, so running without the dongle
+remains a valid fallback and test condition, but a result that only holds with the dongle removed
+does not meet the goal.
+
+**Drive report, 2026-11-29 ~18:50, build `4a2e7c9`, Zestek connected** (Henry; a symptom report,
+not instrumented; after a long break, so the head unit had restarted since 14:20). IAT and Trans
+temp showed for about 2–3 minutes and then disappeared. IAT and the other non-CDS tiles then
+flickered with occasional values. Trans temp never came back during the drive.
+
+- **The DME is answering tunnel requests again**, at least intermittently — the flickering
+  DME-sourced tiles need decoded reads. The DME silence measured 13:48–14:20, which survived an
+  ignition cycle, has cleared. Its cause is still unknown.
+- **Why Trans temp did not come back is not established.** Two mechanisms fit, both visible in
+  the collector log, neither yet observed:
+  (a) **Per-ECU parking penalising the gearbox.** With the Zestek connected the gateway mostly
+  answers `7F 31 21` busy (128 of 157 replies in the 13:48 trace). A DME that answers now and then
+  is never parked and keeps the gateway busy; gearbox requests landing in busy windows return
+  `-3`, three in a row park `0x18` for 10 s, and each probe is likely to land in another busy
+  window, so trans gets no fresh read and the tile expires after its 45 s hold. A tunnel-level busy
+  does not identify which ECU was at fault, so counting it toward parking the gearbox would be a
+  design flaw if confirmed. Log signature: `ECU 18 parked`.
+  (b) **The EGS refusing `0x6000` while driving** — a conditions-dependent DID, consistent with
+  "fine for the first minutes, then gone". Log signature: `ECU 18 DID 6000 NRC xx`.
+- **The collector log is lost on every head-unit restart**: it lives in RAM at `/fs/ram5`. Henry
+  was asked to copy it to flash at his next stop, before shutting off:
+  `on -f hu-omap sh -c "cat /fs/ram5/boostdeck-collector.log > $B/collector-drive.log"`. A
+  persistent, size-capped log is a candidate change.
+
+**Earlier state, 2026-11-29 ~14:15, build `4a2e7c9` installed.** After `deploy-all.ps1` and a full
 ignition cycle (engine off, car asleep, restart; the head unit rebooted), steering wheel and
 Zestek unplugged, `transport.txt` absent (`auto`): **Oil temp, Trans temp and Coolant show values;
 the other six tiles show `--`** — as first seen after the restart. By 14:20 the Trans temp value
@@ -566,6 +595,9 @@ name ring functions.
 
 ## 8. Zestek dongle
 
+**Henry prefers to drive with the Zestek connected** (2026-11-29); he can remove it, so dongle-out
+remains a valid fallback and test condition. BoostDeck's goal is to work alongside it (section 1).
+
 **Recorded firmware analysis** (earlier session, not re-measured): eight OBD mode 01 PIDs in two
 scheduling groups, `0C 0D 11` and `04 05 0B 5C 0F`, requested to CAN ID `0x7DF` at 30 and
 125 ms, 41.3 requests/s in aggregate; frames `02 01 <PID> 55 55 55 55 55`; no session, keepalive
@@ -915,10 +947,15 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   3. If (1) shows the DME answering and (2) still fails, the variable is the head unit and
      gateway route. Compare after restoring the Bootmod3Suite and EngineCodes plugins from their
      `.base` copies on the unit.
-- **With the Zestek back in, whether the gearbox tile still holds under parking.** Unverified;
-  parking was confirmed on the car with the Zestek unplugged.
-- **Trans temp tile blanking, two readings, not distinguished.** After the restart with `4a2e7c9`
-  the tile showed a value; by 14:20 it was gone. (a) A blanking defect that parking did not fix.
+- **With the Zestek in, whether the gearbox tile holds under parking — the 18:50 drive says it
+  did not.** Trans temp showed for 2–3 minutes and never came back (section 1). Which of the two
+  mechanisms there applies is unread: the drive log (`collector-drive.log`, if Henry saved it
+  before shutting off) shows either `ECU 18 parked` or `ECU 18 DID 6000 NRC xx`. No code change
+  until it is read.
+- **Trans temp tile blanking, two readings at 14:20, not distinguished.** After the restart with
+  `4a2e7c9` the tile showed a value; by 14:20 it was gone. The 18:50 drive report shows a sustained
+  loss over a whole drive, so a pure restart-window explanation does not cover the drive, whatever
+  it explains at 14:20. (a) A blanking defect that parking did not fix.
   (b) The collector restart window: leaving the BoostDeck screen for the hand probes made the
   plugin stop its collector and clear its frame, and re-entering costs about 5 s of HSFZ detour
   plus up to about 7 s of DME reads before parking, before the gearbox read comes round.
