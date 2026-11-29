@@ -100,7 +100,7 @@ reads them yet** (see section 6 for why).
 | `C02` | tyre pressure ×4 | `psi = raw / 10` | `0154 0168 0168 0154` → 34.0/36.0/36.0/34.0 psi, same moment, exact. 2026-11-27 |
 | `CFA` | target tyre pressure ×4 | `psi = raw / 10` | `0172` ×4 → 37.0 psi on all corners. 2026-11-27 |
 | `CD0` | engine RPM | `rpm = raw / 4`, unsigned big-endian | 672–689 rpm at idle across 31 reports returned from a single Get; to 2982 rpm revving. 2026-11-27 |
-| `CD1` | torque | `Nm = (raw − 2048) × 0.5` | +147 Nm at 1725 rpm, +4.5 Nm idle, −49 Nm overrun. **Offset measured; the 0.5 Nm/bit scale is inherited from CAN frame `0x0A5` and is not confirmed on this car** |
+| `CD1` | torque, units unestablished | `raw − 2048`, signed | raw `2342` at 1725 rpm, `2057` at idle, `1950` on overrun. The 2048 zero point and the sign are measured — load positive, overrun negative, idle just above zero. **The per-bit unit is not established**: reading it as 0.5 Nm/bit gives +147 / +4.5 / −49 Nm, but that scale is carried over from CAN frame `0x0A5` and has never been checked against a torque reference on this car, so the Nm figures are arithmetic, not measurements |
 | `52.00.440` | GPS position and UTC | `deg = int32 / (2³²/360)`, then u16 year, u8 month/day/hour/min/sec | the timestamp matched the capture window to the second |
 | `40.01.C2D` | tuner | ASCII station URL | — |
 
@@ -124,13 +124,32 @@ extraction table has 241 rows covering those 230 ids, 11 of them duplicates.
 
 `ring/ring_map.json` is the ring dump, interrupted at 12.6 minutes. It holds **111 FBlock
 registry entries** and **50 probed functions on `05.00`**, each with its reply. `CD0`, `CD1`,
-`C02` and `CFA` are not in it: they were measured in later sessions.
+`C02` and `CFA` are not among those 50: they were measured in later sessions.
 
-**How many functions `05.00` advertises is unresolved.** The count comes from one reply,
-`05.00|000`, and that reply has been read two different ways — 113 and 438 — neither of which
-reproduces from the stored bytes. Until the reply's encoding is pinned down, no advertised
-count and no claim that a given function is or is not advertised is usable. The `000` reply is
-preserved in `ring_map.json`.
+**There is no advertised function count for `05.00`, and the two figures that have been quoted
+are both arithmetic on data that does not support either.** `run_scan` decodes a `FktID 000`
+reply as 12-bit ids packed three nibbles each, zero-padded to a byte boundary, with
+`count = bytes × 2 / 3` and a hard `ids[340]` cap. Applying that decoder to what is stored
+under `05.00|000`:
+
+- the key holds **25 separate reports**, not one segmented reply;
+- 24 of the 25 decode as well-formed strictly ascending id lists, so the decoding is not in
+  doubt;
+- one of them is 170 bytes — exactly **113 ids**. That is the number `run_scan` printed;
+- the union of all 25 is **438 distinct ids**, which is where that figure came from;
+- the reports are not truncations of a common list. Only 1 of 25 is a subset of the largest,
+  mean pairwise overlap is 0.245, and the 113-id report holds 58 ids that appear in no other
+  report while missing 325 that do;
+- 438 ids could not arrive in one reply regardless: at 1.5 bytes each that is 657 bytes against
+  a 512-byte reply limit, and the decoder would cap at 340.
+
+So 113 is the content of one report and 438 is the union of 25 mutually inconsistent ones.
+Neither is what the block advertises, and the stored capture cannot settle it — `--scan 05.00`
+repeated on the car, reading the printed count, is what would.
+
+**Membership in those lists predicts nothing, and this is measured, not argued:** `CFA` appears
+in none of the 25 reports, and it answered on demand with a correct target pressure on all four
+corners. A function missing from every `000` reply can still be read.
 
 ---
 
@@ -145,7 +164,9 @@ Measured 2026-11-28, engine running, dongle fitted:
 | `18:D9D0` | 0 of 3 |
 
 The gateway routes correctly; it reaches the gearbox in under 60 ms. The DME is what refuses.
-This is consistent with the dongle polling 8 engine PIDs at 41.3 requests/sec.
+The dongle's own measured output is 8 OBD mode 01 PIDs at 41.3 requests/sec, five of the eight
+on the engine (section 8). Whether that traffic is what the DME is refusing over has not been
+tested; the refusal pattern above is what was measured.
 
 Consequence: **additional DME DIDs cannot serve as alternates for a DME signal.** The module
 refuses all of them together.
@@ -423,14 +444,20 @@ and `0x23` read-by-address both came back refused.
 Everything above is measured or read from source. These are not, and are listed separately so
 they are not mistaken for findings.
 
-**Two untested explanations for section 1**, in the order worth testing:
+**Section 1's cause is unknown, and no candidate cause has evidence for or against it.** The
+reason is itself a fact from section 1: the collector's stdout and stderr go to `/dev/null`
+under the plugin, so no run of it under the plugin has ever been observed. There is nothing to
+reason from, and nothing here fills that gap by guessing.
 
-1. The collector cannot reach MOST in the environment the plugin gives it. The spawn passes only
-   `LD_LIBRARY_PATH`, and the DSI libraries the MOST fallback opens are loaded at runtime from
-   `/opt/sys/lib`. Untested command, with the plugin's environment reproduced exactly:
+Two steps produce evidence. Neither predicts a result:
+
+1. Give the worker a log file instead of `/dev/null`, so a run under the plugin can be read at
+   all. This is a one-line change in `launch()`.
+2. Run the collector by hand with the plugin's environment reproduced exactly, which differs
+   from the shell runs in section 1 only in the environment:
    `on -f hu-omap env -i LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib $B/boostdeck-collector-qnx --host 169.254.1.1 --transport auto --session --signals 16 --trace --cycles 200`
-2. Something else, visible only in output currently sent to `/dev/null`. Giving the worker a log
-   file is cheap and is worth doing regardless of (1).
+   A shell run already succeeds (section 1), so this isolates the environment as a variable
+   rather than testing a theory about it.
 
 **Open questions with a known way to settle them:**
 
@@ -445,13 +472,12 @@ they are not mistaken for findings.
   Method: read a known-good reference and the candidate in one window and compare **raw bytes**,
   then change the quantity and confirm the candidate tracks it.
 - `C7B`'s field count and scale: needs a logged WOT pull.
-- The function ids adjacent to the confirmed engine signals are unprobed and unnamed in the
-  extraction, which makes them the cheapest place to look next: `CB6` `CB7` `CB9` `CBE` `CC1`
-  `CC7` `CC9` `CCB` `CCD` `CCE` `CD2` `CF4`. `CD2` sits between `CD1` `CActualValueTorque2` and
-  `CD3` `CAngleAcceleratorPedal2`. Adjacency is the only reason to try them; it predicts
-  nothing about what they carry.
-- How the `05.00|000` function-list reply is encoded, which is what blocks the advertised
-  count above.
+- What these twelve ids carry. Each one appears in a stored `05.00` report, none was probed,
+  and none is named in the extraction: `CB6` `CB7` `CB9` `CBE` `CC1` `CC7` `CC9` `CCB` `CCD`
+  `CCE` `CD2` `CF4`. `CD2` sits numerically between `CD1` `CActualValueTorque2` and `CD3`
+  `CAngleAcceleratorPedal2`. Numeric adjacency is the only reason they are listed together and
+  says nothing about their contents.
+- Whether a repeated `--scan 05.00` returns a stable list, which is what the count above needs.
 - **This car's firmware code and both framework SHA-256 hashes have never been captured.**
   Verifying them against an approved pair is the precondition for installing the dashboard
   package, and the field has sat unfilled while builds were deployed anyway. Read
@@ -460,8 +486,9 @@ they are not mistaken for findings.
   this car matches no installer profile, and whether its pair is an approved one is unknown
   rather than confirmed. Display geometry comes from
   `/opt/sys/bin/LayerManagerControl get screen 0` on the OMAP.
-- `CD1`'s 0.5 Nm/bit scale: inherited from CAN `0x0A5`, never confirmed here. The sign and shape
-  are measured; the magnitude could be wrong by a constant factor.
+- `CD1`'s per-bit unit. The zero point, sign and direction are measured; the 0.5 Nm/bit scale
+  is carried from CAN `0x0A5` and unchecked here, so any Nm figure derived from it could be
+  wrong by a constant factor. Settled by comparing one raw reading against a known torque.
 
 **Ruled out by measurement, so not worth re-deriving:**
 

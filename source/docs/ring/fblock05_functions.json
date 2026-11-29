@@ -1,7 +1,9 @@
 {
- "_advertised_unconfirmed": "advertised_on_this_car[] and unprobed[] are a DECODE of the single 05.00|000 reply that has NOT been reproduced: the same reply has also been read as 113 functions. Do not cite a count or treat membership here as evidence that this car advertises a function. probed_in_dump[] IS confirmed -- those 50 functions each returned a reply, stored in ring_map.json.",
- "_source": "FBlock 05 instance 00 function names, from an NBT Evo HmiMain3D symbol extraction. Names only -- the firmware does not give scalings. 230 distinct ids over 241 table rows (11 duplicates).",
- "advertised_on_this_car": [
+ "_confirmed": "probed_in_dump[] is the confirmed set: 50 functions on 05.00 that each returned a reply, stored in ring_map.json. The dump was interrupted at 12.6 minutes.",
+ "_how_the_id_lists_were_built": "ids_seen_in_000_reports[] is the UNION of the 25 separate reports stored under 05.00|000 in ring_map.json, decoded the way run_scan decodes them: 12-bit ids, three nibbles each, packed, zero-padded to a byte boundary. 24 of the 25 reports decode as strictly ascending lists, so the decoding is sound, but the reports are NOT truncations of one list: only 1 of 25 is a subset of the largest, mean pairwise overlap is 0.245, and the 170-byte report that yields 113 ids holds 58 ids no other report has while missing 325 that appear elsewhere.",
+ "_source": "FBlock 05 instance 00. names[] is 230 distinct function names from an NBT Evo HmiMain3D symbol extraction (241 table rows, 11 duplicates); names only, the firmware carries no scalings.",
+ "_this_is_not_an_advertised_list": "Neither 113 (one report) nor 438 (this union) is the count of functions 05.00 advertises, and neither should be cited as one. 438 ids cannot arrive in a single reply: at 1.5 bytes each that is 657 bytes against a 512-byte reply limit, and run_scan caps at ids[340]. Membership here is also not a precondition for reading a function: CFA appears in none of the 25 reports and answered correctly with target tyre pressure on all four corners. Settle the count with a repeated --scan 05.00 on the car.",
+ "ids_seen_in_000_reports": [
   "001",
   "002",
   "003",
@@ -1415,7 +1417,7 @@
   "D10",
   "D12"
  ],
- "unprobed": [
+ "seen_but_never_probed": [
   "001",
   "002",
   "003",
