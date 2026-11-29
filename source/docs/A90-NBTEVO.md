@@ -248,6 +248,10 @@ the gateway is not busy.
   always used **3500 ms**, and this branch raised it to **45000 ms** in `e15ff2e`, because oil
   temp moved to a staggered 2-second read and a 3.5-second window cannot survive the gap
   between samples on a channel that slow. Quote the number with its branch or not at all.
+  Either limit counts the sample's own age, not just time since receipt: the test is
+  `elapsed < limit && age_ms[i] < limit - elapsed`, so a frame that arrives already 2 s old
+  expires 2 s sooner. A tile therefore blanks on a slow collector even when packets keep
+  arriving.
 - **Transport selection.** With `--host` set the collector tries HSFZ first and reaches MOST only
   after `LOOP_FAILS_TO_MOST` = 5 failed attempts, each gated by `DIAGNOSTIC_RETRY_MS` = 300 ms,
   then up to `MOST_OPEN_MS` = 2000 ms to open. A failed MOST open sets `MOST_RETRY_MS` = 30000 ms.
@@ -353,6 +357,11 @@ circular mode.
 Caption models `370–378` are `imageIdModel`, matching the `bmw::ImageID` the plugin writes. The
 generator reads `kCaptionFirst`, `kCaptionVerticalFirst` and `kVerticalSlot` from
 `boost_deck.cpp` rather than restating them.
+
+The freshness behaviour alone can be checked without the full suite:
+`make -C source/native build/test-core` then `./source/native/build/test-core`. The RPM fixture
+carries 100 ms of age before receipt and checks both sides of the expiry boundary, which is the
+case the age-inclusion rule above gets wrong if it regresses.
 
 `make test` exits 0: 33 + 28 + 27 C tests, captions, CDS probe, and 40 in `test_did_scan.py` and
 `test_survey.py`, two suites that were not in the target until 2026-11-28.
@@ -536,10 +545,14 @@ It also keeps upstream's `BD_TEMP_STALE_MS = 3500` while taking the unit-based `
 temperature tiles there expire 3.5 seconds after the sample was taken. Combined with the missing
 busy fix, that branch will still blank tiles under contention.
 
-`A90-SUPRA.md` on that branch is a second knowledge base covering the same ground as this file.
-Its statement that temperatures use "the upstream 3.5-second limit" is correct for that branch
-and wrong for this one. Two files describing one car is how the stale-data problem starts; they
-should be one.
+`A90-SUPRA.md` on that branch was a second knowledge base covering the same ground as this
+file, and its statement that temperatures use "the upstream 3.5-second limit" is right for that
+branch and wrong for this one. **It has been collapsed into this file and should be deleted when
+the branches unify.** Everything in it that was not already here is now recorded: the
+age-inclusion rule and the `test-core` reproduce command, both in the sections above. Its
+account of the blank gauges is superseded by section 1 — the collector never runs, so the CDS
+fallback was not masking a diagnostic fault, it was the only thing left working. The RPM age
+fixture from `8a0f43c` is worth keeping and should be carried over with the merge.
 
 ## 13. Not confirmed
 
