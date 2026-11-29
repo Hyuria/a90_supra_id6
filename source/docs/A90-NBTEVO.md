@@ -27,9 +27,24 @@ Oil temp and coolant are the only two tiles fed by CDS, the in-process push API 
 `bmw::PluginApp`; they do not cross the diagnostic gateway. So the failing set is exactly "reads
 that go through the gateway", not a particular pair of signals.
 
+**The collector process is not running while the gauges are visible.** Observed 2026-11-29 with
+BoostDeck open: `on -f hu-omap pidin ar | grep -i collector` returned nothing. So nothing in the
+diagnostic path — the gateway, the dongle, the NRCs, the transport — is reached at all, and no
+explanation that depends on them can be the cause. Whether the collector never launches or
+launches and dies inside the 2-second retry window is not yet distinguished; a single snapshot
+cannot tell those apart.
+
+`startVisibleCollector()` returns without launching anything when `gauges_visible_` is false,
+when a collector is already recorded, when `fd_ < 0`, or inside the retry back-off. The `fd_ < 0`
+path is the one that produces silence with the plugin otherwise healthy.
+
 Confirmed about it:
 
 - The plugin runs and renders — the CDS values prove it.
+- The collector's arguments are well-formed. `gateway-ip.txt` holds `169.254.34.18`, which is
+  the gateway. `transport.txt` is absent, and that is harmless: `DiagnosticTransport` seeds
+  `mode_` with `"auto"` and only overwrites it when a settings file reads, so `mode()` cannot
+  return null and the argv cannot be truncated by it. Do not chase the missing file.
 - The collector binary works. Run from a shell with the plugin's own arguments it reaches MOST
   and reads correctly: `transport: MOST`, then
   `RAW ecu=18 did=6000 payload=74 decoded=76.000000`. 2026-11-28.
@@ -366,6 +381,10 @@ wrong.
 
 The DSI client registers as device `0x2061`/`0x2076`; the tunnel target is device `0x1002`.
 
+**Display: 1280 x 480**, read 2026-11-29 from
+`on -f hu-omap /opt/sys/bin/LayerManagerControl get screen 0`, which reports screen 0 with
+`resolution: x=1280, y=480` and a hardware layer count of 0.
+
 **Firmware pair: `NBTevo_X20511I`, confirmed 2026-11-28.** The two framework libraries read off
 this unit hash to
 
@@ -532,15 +551,20 @@ reason is itself a fact from section 1: the collector's stdout and stderr go to 
 under the plugin, so no run of it under the plugin has ever been observed. There is nothing to
 reason from, and nothing here fills that gap by guessing.
 
-Two steps produce evidence. Neither predicts a result:
+Three steps produce evidence. None predicts a result:
 
-1. Give the worker a log file instead of `/dev/null`, so a run under the plugin can be read at
-   all. This is a one-line change in `launch()`.
-2. Run the collector by hand with the plugin's environment reproduced exactly, which differs
-   from the shell runs in section 1 only in the environment:
-   `on -f hu-omap env -i LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib $B/boostdeck-collector-qnx --host 169.254.1.1 --transport auto --session --signals 16 --trace --cycles 200`
-   A shell run already succeeds (section 1), so this isolates the environment as a variable
-   rather than testing a theory about it.
+1. Sample `pidin` repeatedly across more than one 2-second retry window, to separate "never
+   launches" from "launches and dies". One snapshot cannot.
+2. Run the collector by hand with the plugin's environment reproduced exactly — the only
+   remaining difference from the shell runs that succeed:
+   `on -f hu-omap env -i LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib $B/boostdeck-collector-qnx --host 169.254.34.18 --transport auto --session --signals 255 --trace --cycles 20`
+   `--signals 255` is the collector's own default, bits 0-7, the eight DID-backed tiles.
+3. Confirm the deployed files are the current build: `libBoostDeck.so` 101,266 bytes and
+   `boostdeck-collector-qnx` 85,933 bytes as built 2026-11-28. A stale plugin on the unit would
+   explain the silence without any fault in this branch.
+
+Giving the worker a log file instead of `/dev/null` is worth doing regardless, since no run of
+it under the plugin has ever been readable, but it cannot report a process that never starts.
 
 **Open questions with a known way to settle them:**
 
@@ -561,12 +585,10 @@ Two steps produce evidence. Neither predicts a result:
   `CAngleAcceleratorPedal2`. Numeric adjacency is the only reason they are listed together and
   says nothing about their contents.
 - Whether a repeated `--scan 05.00` returns a stable list, which is what the count above needs.
-- The display geometry has never been captured. The framework pair is now confirmed as
-  X20511I (section 10), so the compatibility precondition is met on the part that decides
-  eligibility, but the resolution is still unread. It comes from
-  `/opt/sys/bin/LayerManagerControl get screen 0` on the OMAP. The firmware code string in
-  `/opt/sys/etc/nbt_version.txt` is also unread; `COMPATIBILITY.md` states the label can differ
-  while the pair matches, and it is the pair that governs, so this is a label, not a gate.
+- The firmware code string in `/opt/sys/etc/nbt_version.txt` is unread. `COMPATIBILITY.md`
+  states the label can differ while the framework pair matches, and it is the pair that governs,
+  so this is a label rather than a gate. The pair and the display geometry are both confirmed in
+  section 10.
 - `CD1`'s per-bit unit. The zero point, sign and direction are measured; the 0.5 Nm/bit scale
   is carried from CAN `0x0A5` and unchecked here, so any Nm figure derived from it could be
   wrong by a constant factor. Settled by comparing one raw reading against a known torque.
