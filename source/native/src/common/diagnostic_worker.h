@@ -8,6 +8,14 @@
 #include <string.h>
 #include <unistd.h>
 
+/* The worker's stderr went to /dev/null, so no run of it under the HMI was ever readable and
+   every failure to start looked identical to a failure to read. It now goes to a file in RAM --
+   nothing is written to flash and it is cleared by a restart -- and falls back to /dev/null when
+   that path is not writable, which is the case on the host test build. */
+#ifndef DIAGNOSTIC_LOG_PATH
+#define DIAGNOSTIC_LOG_PATH "/fs/ram5/boostdeck-collector.log"
+#endif
+
 static inline pid_t launch(const char *const *args,int output) {
     pid_t child=-1;
     // /opt/sys/lib holds the DSI libraries the workers' MOST fallback opens.
@@ -19,7 +27,8 @@ static inline pid_t launch(const char *const *args,int output) {
     int null = open("/dev/null", O_RDWR);
     error = null < 0 ? errno : 0;
     if (!error) {
-        int descriptors[] = {null, output < 0 ? null : output, null};
+        int log = open(DIAGNOSTIC_LOG_PATH, O_WRONLY|O_CREAT|O_TRUNC, 0644);
+        int descriptors[] = {null, output < 0 ? null : output, log < 0 ? null : log};
         struct inheritance flags;
         memset(&flags, 0, sizeof flags);
         flags.flags = SPAWN_SETSIGDEF | SPAWN_SETSIGMASK;
@@ -28,6 +37,7 @@ static inline pid_t launch(const char *const *args,int output) {
         child = spawn(args[0], 3, descriptors, &flags,
                            const_cast<char *const *>(args), environment);
         if (child < 0) error = errno;
+        if (log >= 0) close(log);
         close(null);
     }
 #else
@@ -39,7 +49,10 @@ static inline pid_t launch(const char *const *args,int output) {
             if (output < 0) error=posix_spawn_file_actions_addopen(&actions,1,"/dev/null",O_WRONLY,0);
             else error=posix_spawn_file_actions_adddup2(&actions,output,1);
         }
-        if (!error) error = posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0);
+        if (!error) error = posix_spawn_file_actions_addopen(&actions,2,DIAGNOSTIC_LOG_PATH,
+                                                            O_WRONLY|O_CREAT|O_TRUNC,0644);
+        if (error == ENOENT || error == EACCES || error == EROFS) /* host build: no /fs/ram5 */
+            error = posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0);
         if (!error)
             error = posix_spawn(&child, args[0], &actions, 0,
                                 const_cast<char *const *>(args), environment);

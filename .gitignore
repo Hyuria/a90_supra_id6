@@ -1,3 +1,6 @@
 .idea
 .obsidian
 .DS_Store
+
+# Shared cross-agent coordination log; lives on the build machine, never published.
+/AGENT-LOG.md

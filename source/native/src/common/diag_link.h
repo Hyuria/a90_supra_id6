@@ -14,8 +14,11 @@ struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
     int on_most, most_usable, lost, gauge_most_lock;
-    int hsfz_seen;                    /* HSFZ has connected: never switch to MOST */
+    int hsfz_seen;                    /* HSFZ has ANSWERED a request: only then never switch to MOST.
+                                         Latching this on connect alone stranded the gauges on a
+                                         gateway that accepted the socket and returned nothing. */
     unsigned hsfz_fails;              /* failed HSFZ connects in a row */
+    unsigned hsfz_mute;               /* consecutive HSFZ requests that drew no reply at all */
     uint64_t retry_at, lease_until, most_retry_at;
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */
     uint64_t busy_quiet_until;        /* contention is sustained: skip retries until then */

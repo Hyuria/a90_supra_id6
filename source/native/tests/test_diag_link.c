@@ -589,21 +589,81 @@ static void test_link_sigterm_during_request(void)
     close(err[0]); close(up[0]);
 }
 
-/* Once HSFZ has connected, losing it never moves the process to MOST. */
+/* Once HSFZ has ANSWERED, losing it never moves the process to MOST. The qualifier matters: this
+   used to latch on the connect, and on the A90 the gateway accepts the socket and answers
+   nothing, which stranded every gauge on a transport that returned no data. */
 static void test_hsfz_seen_never_most(void)
 {
+    static const unsigned char rq[] = {0x22,0x42,0x05}, pfx[] = {0x62,0x42,0x05};
+    static const unsigned char rsp[] = {0x62,0x42,0x05,0x12,0x34};
     struct diag_link l;
-    unsigned port;
+    unsigned char reply[64];
+    unsigned negative, port;
     int i;
-    pid_t server = hsfz_server(&port, 0, 0, 0, 0);
+    pid_t server = hsfz_server(&port, rq, 3, rsp, 5);
     start(&l, "up", "127.0.0.1", port, DIAG_AUTO, DIAG_LOOP, 0);
     CHECK(diag_link_up(&l) == 1);
+    CHECK(!l.hsfz_seen);                 /* a connected socket is not a working link */
+    CHECK(diag_link_request(&l, 0x12, rq, 3, pfx, 3, reply, sizeof reply, 1800, &negative) >= 0);
+    CHECK(l.hsfz_seen);                  /* the reply is what proves it */
     diag_link_drop(&l);
     CHECK(exited_ok(server));
     for (i = 0; i < 12; ++i) CHECK(diag_link_up(&l) == 0);
     CHECK(l.hsfz_fails >= 10);
     CHECK(!diag_link_on_most(&l));
     CHECK(fake_most_binds == 0);
+    finish(&l);
+}
+
+/* A gateway that accepts every connection and reads requests without ever answering. This is
+   the A90's HSFZ gateway as observed on the car: the connect succeeds, nothing comes back. */
+static pid_t mute_server(unsigned *port, int connections)
+{
+    int fd = listener(port);
+    pid_t pid;
+    listen(fd, 4);
+    fflush(NULL);
+    pid = fork();
+    if (pid == 0) {
+        unsigned char rq[64];
+        int i;
+        for (i = 0; i < connections; ++i) {
+            int c = accept(fd, 0, 0);
+            if (c < 0) break;
+            while (recv(c, rq, sizeof rq, 0) > 0) {}   /* swallow it, never answer */
+            close(c);
+        }
+        _exit(0);
+    }
+    close(fd);
+    return pid;
+}
+
+/* The car's sequence, end to end, as the gauge loop drives it: up, request, no reply (-1), drop,
+   up again -- and every reconnect succeeds. The old code latched hsfz_seen on that connect and
+   reset hsfz_fails on it, so MOST was unreachable for the life of the process and every DID tile
+   stayed blank. An earlier version of this fix also passed a test that injected the mute state
+   with the socket still open, while failing this sequence; that is why this test drives the
+   real loop rather than setting fields. */
+static void test_mute_gateway_reaches_most(void)
+{
+    static const unsigned char rq[] = {0x22,0x42,0x05}, pfx[] = {0x62,0x42,0x05};
+    struct diag_link l;
+    unsigned char reply[64];
+    unsigned negative, port;
+    int i;
+    pid_t server = mute_server(&port, 32);
+    start(&l, "up", "127.0.0.1", port, DIAG_AUTO, DIAG_LOOP, 0);
+    for (i = 0; i < 24 && !diag_link_on_most(&l); ++i) {
+        if (diag_link_up(&l) != 1 || diag_link_on_most(&l)) continue;
+        if (diag_link_request(&l, 0x12, rq, 3, pfx, 3, reply, sizeof reply, 100, &negative) == -1)
+            diag_link_drop(&l);
+    }
+    CHECK(diag_link_on_most(&l));
+    CHECK(!l.hsfz_seen);
+    CHECK(fake_most_binds == 1);
+    kill(server, SIGKILL);
+    waitpid(server, 0, 0);
     finish(&l);
 }
 
@@ -736,6 +796,7 @@ int main(void)
     RUN(test_reply_over_cap);
     RUN(test_link_sigterm_during_request);
     RUN(test_hsfz_seen_never_most);
+    RUN(test_mute_gateway_reaches_most);
     RUN(test_loop_yields_to_waiter);
     RUN(test_sigterm_during_open);
     printf("test-diag-link: %d tests, %d failures\n", tests, bad);

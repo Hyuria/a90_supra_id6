@@ -158,7 +158,7 @@ int diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned 
 
 /* A DSI send has no timeout, so once MOST is in use SIGALRM's default action bounds every loop and the
  * shutdown. */
-enum { LOOP_FAILS_TO_MOST = 5, MOST_OPEN_MS = 2000, MOST_RETRY_MS = 30000, MOST_GAUGE_RETRY_MS = 250, MOST_WAIT_MIN_MS = 2000,
+enum { LOOP_FAILS_TO_MOST = 5, HSFZ_MUTE_LIMIT = 5, MOST_OPEN_MS = 2000, MOST_RETRY_MS = 30000, MOST_GAUGE_RETRY_MS = 250, MOST_WAIT_MIN_MS = 2000,
        LOOP_WATCHDOG_S = 60, STOP_WATCHDOG_S = 15, LOOP_LEASE_WAIT_MS = 300, ONESHOT_LEASE_WAIT_MS = 3000,
        LEASE_POLL_MS = 20, MOST_YIELD_MS = 100,
        /* An OBD dongle on the K-CAN makes the gateway answer 7F 31 21 to most requests. A
@@ -311,14 +311,29 @@ int diag_link_reopen(struct diag_link *l) {
 int diag_link_up(struct diag_link *l) {
     int oneshot = l->cfg.kind == DIAG_ONESHOT, session = l->cfg.session && !oneshot;
     uint64_t now = bd_mono_ms();
+    /* A gateway that accepts the socket and never answers has not proven HSFZ. On the A90 it does
+       exactly that: every connect succeeds and no request is answered. Once it has swallowed
+       HSFZ_MUTE_LIMIT requests, stop reconnecting to it and let the MOST fallback below run.
+       This must not depend on the socket still being open -- the gauge loop drops the link after
+       every silent request, so by the time this runs the socket is usually already closed, and
+       the reconnect that follows would reset hsfz_fails and hide the failure. */
+    int hsfz_mute = !l->hsfz_seen && l->hsfz_mute >= (unsigned)HSFZ_MUTE_LIMIT &&
+                    l->cfg.transport != DIAG_HSFZ && l->most_usable;
     if (l->on_most) return !l->lost;
+    if (hsfz_mute && l->hsfz_mute == (unsigned)HSFZ_MUTE_LIMIT) {
+        fprintf(stderr, "transport: HSFZ accepted the connection but answered none of %u requests;"
+                        " trying MOST\n", (unsigned)HSFZ_MUTE_LIMIT);
+        ++l->hsfz_mute;                    /* report once */
+    }
+    if (hsfz_mute && l->fd >= 0) release_gateway(&l->fd, &l->lock);
     if (l->fd >= 0) return 1;
-    if (l->cfg.host && now >= l->retry_at) {
+    if (l->cfg.host && !hsfz_mute && now >= l->retry_at) {
         if (session) l->lock = reserve_gateway();
         if (!session || l->lock >= 0) {
             l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
             l->hsfz_fails = l->fd < 0 ? l->hsfz_fails+1 : 0;
-            if (l->fd >= 0) l->hsfz_seen = 1;
+            if (l->fd >= 0 && !l->hsfz_seen && !l->hsfz_mute)
+                fprintf(stderr, "transport: HSFZ connected to %s, not yet answered\n", l->cfg.host);
             if (l->fd < 0 && session) {
                 release_gateway(&l->fd, &l->lock);
                 l->retry_at = bd_mono_ms()+DIAGNOSTIC_RETRY_MS;
@@ -326,10 +341,11 @@ int diag_link_up(struct diag_link *l) {
         }
     }
     if (l->fd >= 0) return 1;
-    /* Once HSFZ has connected, this process stays on it. */
+    /* Once HSFZ has answered a request, this process stays on it. */
     if (l->most_usable && !l->hsfz_seen && l->cfg.transport != DIAG_HSFZ && diag_running &&
         now >= l->most_retry_at &&
-        (!l->cfg.host || l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
+        (!l->cfg.host || hsfz_mute ||
+         l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
         int opened = open_most(l);
         if (opened == 1) { l->on_most = 1; return 1; }
         if (opened < 0) {
@@ -339,6 +355,7 @@ int diag_link_up(struct diag_link *l) {
         if (oneshot) l->most_usable = 0;
         l->most_retry_at = bd_mono_ms()+MOST_RETRY_MS;
         l->hsfz_fails = 0;
+        l->hsfz_mute = 0;    /* MOST would not open: give HSFZ another chance meanwhile */
     }
     return 0;
 }
@@ -419,7 +436,12 @@ int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *ud
     *negative = 0;
     if (l->on_most) return most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
     if (l->fd < 0) return -1;
-    return diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    {   /* A reply, positive or negative, is what proves HSFZ usable -- not the connect. */
+        int rc = diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+        if (rc >= 0 || rc == -2) { l->hsfz_seen = 1; l->hsfz_mute = 0; }
+        else if (rc == -1) ++l->hsfz_mute;
+        return rc;
+    }
 }
 
 /* A one-shot worker keeps its lease for the run. */

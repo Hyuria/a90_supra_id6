@@ -47,10 +47,34 @@ runbook instructs the tester to confirm that opening the screen launches no coll
 collector process" and "only oil and coolant" is that build meeting its specification, and says
 nothing about this branch.
 
-It does **not** account for the 2026-11-28 report of the same symptom, when the installed plugin
-was this branch's 101,266-byte build. Those are two separate states and the earlier one is still
-unexplained. The collector binary on the unit is this branch's (85,933 bytes, 2026-11-28), so
-the two halves installed on the car are from different builds.
+It does not account for the 2026-11-28 report of the same symptom, when the installed plugin was
+this branch's 101,266-byte build and did launch the collector. **That one is explained by a defect
+in the transport fallback, fixed in this branch on 2026-11-29.**
+
+The plugin passes `--host` from `gateway-ip.txt` (`169.254.34.18`) and `--transport auto`
+(`transport.txt` is absent, so `auto` is the default). With those arguments the collector tries
+HSFZ before MOST. Before the fix, `diag_link_up` set `hsfz_seen` the moment the HSFZ socket
+connected, and the MOST fallback is gated on `!hsfz_seen`. The gauge loop drops the link after
+any request that gets no reply, and every reconnect that succeeds resets `hsfz_fails` to 0. So a
+gateway that accepts the socket and answers nothing keeps the collector on HSFZ for the life of
+the process: no read ever decodes, MOST is never tried, and every DID tile dashes while the CDS
+tiles keep working.
+
+Evidence, on the car 2026-11-29, same collector binary (85,933 bytes):
+- `--host 169.254.34.18 --transport auto --signals 255 --trace --cycles 200` printed the banner
+  and nothing else — no decoded read, no `NRC` line, no `[dsi]` line.
+- `--transport most --signals 255 --trace --cycles 60` printed `[dsi] connected`,
+  `[dsi] target up, device 0x1002`, `transport: MOST`, and decoded reads, among them
+  `ecu=12 did=4402 payload=00D1 decoded=108.75`.
+
+The only difference between the two runs is the transport. The absence of `[dsi]` lines in the
+first rules out the connect-failure path, because five failed connects would have opened MOST
+well inside 200 cycles; the absence of `NRC` lines rules out the gateway answering negatively.
+**The one link not directly observed is the HSFZ connect itself** — the old code did not report
+it. The fixed build does (section 6), so the next run under the plugin shows it in the log.
+
+The collector on the unit is this branch's 85,933-byte build of 2026-11-28 and the plugin is the
+native candidate, so the two installed halves come from different builds.
 
 **The CDS-only candidate also blanks its two working tiles, measured.** It expires an unchanged
 value after 10 s, and on this car the CDS change intervals exceed that routinely: coolant
@@ -283,20 +307,25 @@ the gateway is not busy.
 - **Transport selection.** With `--host` set the collector tries HSFZ first and reaches MOST only
   after `LOOP_FAILS_TO_MOST` = 5 failed attempts, each gated by `DIAGNOSTIC_RETRY_MS` = 300 ms,
   then up to `MOST_OPEN_MS` = 2000 ms to open. A failed MOST open sets `MOST_RETRY_MS` = 30000 ms.
-  Once HSFZ connects, that process stays on it. A cycle is 55 ms while the link is down in session
-  mode, so about 64 cycles pass before MOST can appear. The HSFZ attempt itself is bounded and
+  Once HSFZ has **answered a request** — positive or negative — that process stays on it. Before
+  2026-11-29 this latched on the connect instead, which is the section 1 defect. A gateway that
+  accepts the socket and answers none of `HSFZ_MUTE_LIMIT` = 5 requests is now written off: the
+  collector stops reconnecting to it and opens MOST, and prints
+  `transport: HSFZ accepted the connection but answered none of 5 requests; trying MOST`. It also
+  prints `transport: HSFZ connected to <host>, not yet answered` on the first connect. If MOST then
+  fails to open, the mute count resets so HSFZ is retried during the 30 s MOST back-off. Pinned by
+  `test_mute_gateway_reaches_most`, which drives the real loop sequence against a fake gateway that
+  accepts every connection and never replies; it fails on the pre-fix code. A cycle is 55 ms while
+  the link is down in session mode, so about 64 cycles pass before MOST can appear after connect
+  failures. The HSFZ attempt itself is bounded and
   cannot hang: `connect_ipv4` arms a 1-second deadline with
   `ready(fd, POLLOUT, bd_mono_ms() + 1000)`, so a stalled gateway costs about 1 s per attempt,
   not an indefinite block.
-- **`--session` makes a hand-run exit before its first cycle, and this has wasted time twice.**
-  The loop is
-  `while (diag_running && (!cycles || count < cycles) && (!session || getppid() == parent))`
-  with `parent` captured at startup. Run as `on -f hu-omap sh -c "... --session ..."`, the shell
-  exits as soon as it has spawned the binary, the collector is reparented, `getppid() != parent`,
-  and the loop body never executes. The banner prints, because it is emitted just before the
-  loop, and nothing follows. A run of 6 cycles and a run of 200 cycles produce byte-identical
-  output. **Omit `--session` for any manual run**; it is correct only under the plugin, whose
-  process persists, and exists so the collector dies with it.
+- **`--session` does not break a hand-run** under `on -f hu-omap sh -c`. The loop does test
+  `getppid() == parent`, and an earlier revision of this file claimed the shell's exit reparents
+  the collector and skips the loop. That was refuted on the car 2026-11-29: a run with
+  `--transport most --session ... --cycles 60` under exactly that wrapper looped and decoded
+  normally. The banner-only runs were the section 1 HSFZ defect, not the parent check.
 - **Reply frames carry the target ECU** at `p[4]`, the byte `most_tunnel_build` writes at
   `out[6]`. It is reported and logged, not enforced: every frame captured from this car carries
   `0x12` and every request captured went to `0x12`, so an echo and a constant are
@@ -397,6 +426,12 @@ circular mode.
 Caption models `370–378` are `imageIdModel`, matching the `bmw::ImageID` the plugin writes. The
 generator reads `kCaptionFirst`, `kCaptionVerticalFirst` and `kVerticalSlot` from
 `boost_deck.cpp` rather than restating them.
+
+**The collector's stderr goes to `/fs/ram5/boostdeck-collector.log` on the OMAP**, truncated at
+each launch, in RAM so it is lost on restart and never touches flash. Before 2026-11-29 it went
+to `/dev/null` and no run under the plugin had ever been readable. Read it with
+`on -f hu-omap cat /fs/ram5/boostdeck-collector.log`. The host build falls back to `/dev/null`
+because the path does not exist there.
 
 The freshness behaviour alone can be checked without the full suite:
 `make -C source/native build/test-core` then `./source/native/build/test-core`. The RPM fixture
@@ -600,26 +635,15 @@ fixture from `8a0f43c` is worth keeping and should be carried over with the merg
 Everything above is measured or read from source. These are not, and are listed separately so
 they are not mistaken for findings.
 
-**Section 1's cause is unknown, and no candidate cause has evidence for or against it.** The
-reason is itself a fact from section 1: the collector's stdout and stderr go to `/dev/null`
-under the plugin, so no run of it under the plugin has ever been observed. There is nothing to
-reason from, and nothing here fills that gap by guessing.
+**Section 1's 2026-11-28 cause is identified but its last link is unobserved** — that the HSFZ
+gateway accepts the TCP connection. The fixed build reports both the connect and the mute
+write-off, and routes the collector's stderr to `/fs/ram5/boostdeck-collector.log` instead of
+`/dev/null`, so the first run under the plugin settles it: read that file after opening
+BoostDeck. Expect either the two `transport: HSFZ` lines followed by `transport: MOST`, which
+confirms the account in section 1, or something else, which refutes it.
 
-Three steps produce evidence. None predicts a result:
-
-1. Sample `pidin` repeatedly across more than one 2-second retry window, to separate "never
-   launches" from "launches and dies". One snapshot cannot.
-2. Run the collector by hand with the plugin's environment reproduced exactly — the only
-   remaining difference from the shell runs that succeed:
-   `on -f hu-omap sh -c "LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib $B/boostdeck-collector-qnx --host 169.254.34.18 --transport auto --signals 255 --trace --cycles 200"`
-   `--signals 255` is the collector's own default, bits 0-7, the eight DID-backed tiles. No
-   `--session` and no `env`: see section 6 and section 10 for why each breaks a hand-run.
-3. Confirm the deployed files are the current build: `libBoostDeck.so` 101,266 bytes and
-   `boostdeck-collector-qnx` 85,933 bytes as built 2026-11-28. A stale plugin on the unit would
-   explain the silence without any fault in this branch.
-
-Giving the worker a log file instead of `/dev/null` is worth doing regardless, since no run of
-it under the plugin has ever been readable, but it cannot report a process that never starts.
+`transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
+`boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
 
 **Open questions with a known way to settle them:**
 
