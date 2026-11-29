@@ -1,7 +1,11 @@
 # A90 / NBT Evo — confirmed facts
 
-Single reference for this fork. Every statement here is either measured on this car, read out of
-this tree's source, or computed from data in `docs/`. Each carries its evidence. Where something
+Single reference for this fork, shared by every agent working on it. Every statement here is
+either measured on this car, read out of this tree's source, or computed from data in `docs/`.
+Findings apply to the named build, vehicle, profile and test conditions; source line numbers refer
+to `a90-track` unless another revision is named, and the Windows checkout and the public branches
+carry different code and settings. This file is canonical on `a90-track` at
+`source/docs/A90-NBTEVO.md`; the copy at the root of the Windows checkout is a mirror of it. Each carries its evidence. Where something
 is **not** confirmed it is marked so explicitly and is confined to section 13.
 
 Measurements are dated because several were taken on different days and one stale document
@@ -143,6 +147,11 @@ Two reference DIDs from the 340i profile do not work here. `0x4A49` ignition tim
 `0x4402` instead, which is why the stored tile order still resolves. `0xDA12`, the reference
 EGS transmission temperature, is refused by this car's EGS over HSFZ.
 
+**`0x5889` traces as lambda, not AFR.** The `RAW` line prints the DID's own decode,
+`raw × 16 / 65535`, valid `0.5–2`; the worker multiplies index 2 by 14.7 before the tile
+(`boost_deck_worker.c:1523`). So `payload=0FEA decoded=0.994644` on 2026-11-29 is a 14.62 AFR tile
+reading, inside the tile's `9–19` range, and nothing is wrong with it.
+
 `bd_decode_did` is keyed by DID alone; BMW's scaling is keyed by (ECU, DID).** 2,353 of the
 5,279 DIDs in `sgbd/catalogue_by_did.json` are claimed by more than one ECU and 78 disagree on
 scaling. `0x6000` is the live case: transmission oil temp on `gszfbce` (0x18), steering rack
@@ -156,13 +165,29 @@ Not available on this DME: `0xF400–0xF4FF` (`OBDDataIdentifier` in ISO 14229-1
 
 ## 3. Measured decodes — MOST ring, FBlock `05.00`
 
-The head unit republishes the vehicle bus on FBlock 05 instance 00, so these reads do not cross
-the diagnostic gateway. Decoders are in `gauge_core.c` with unit tests; **no production caller
-reads them yet** (see section 6 for why).
+FBlock 05 instance 00 is read with a direct MOST Get, which does not use the `06.F0` UDS tunnel
+or the diagnostic gateway. Decoders are in `gauge_core.c` with unit tests; **no production caller
+reads them yet** (see section 6 for why). An earlier revision said the head unit "republishes the
+vehicle bus" here; that is a model, not an observation, and is withdrawn as a statement of fact.
+
+Toyota's J29 European service documentation puts the ECM, instrument cluster and Main Body ECU
+(BDC) on PT-CAN, and the transmission ECU and ECM on PT-CAN2. The head unit (Radio Receiver
+Assembly) shares K-CAN4 with the BDC, and an Ethernet path between the BDC and the head unit is also
+documented. D-CAN at the diagnostic connector is a separate segment. These establish the reference
+topology but not which link carries any given temperature to this head unit.
+[CAN topology](https://jdmfsm.info/Auto/Japan/Toyota/Supra/A90%20Supra%20(2019-)/2019-2021%20Supra%20DB01%20DB02%20DB21%20DB22%20DB41%20DB42%20Service%20Manual%20Europe%20(N00353)/N00353/manual/ncf/contents/NM100000001J2KR.html) ·
+[Ethernet topology](https://jdmfsm.info/Auto/Japan/Toyota/Supra/A90%20Supra%20(2019-)/2019-2021%20Supra%20DB01%20DB02%20DB21%20DB22%20DB41%20DB42%20Service%20Manual%20Europe%20(N00353)/N00353/manual/ncf/contents/NM100000001J2KO.html)
+(recorded by Codex, 2026-11-29).
+
+Oil and coolant are exposed on this car through both CDS `engine.temperature` and `05.00:CB8`,
+with matching values. That establishes the application-level data, not the originating CAN frame
+or the routing: whether the BDC forwards a frame, republishes a signal, or another producer
+supplies the value is unverified. Finding a signal on PT-CAN alone would not establish that it is
+available through the head unit.
 
 | fkt | quantity | formula | evidence |
 |---|---|---|---|
-| `CB8` | coolant then oil temp, 1 byte each | `°C = raw − 48` | `999f` → 105/111 °C, matching a CDS reading of `{"engine":105,"oil":111}` byte for byte. 2026-11-25. Re-confirmed on the car 2026-11-29 across many Gets: `767b` `777b` `777c` → 70/75, 71/75, 71/76 °C; `8087` → 80/87; `838b` → 83/91; `848b` → 84/91. Ten consecutive Gets from fresh MOST clients each returned exactly one Status report (op `C`, len 2), so the service answers every Get reliably |
+| `CB8` | coolant then oil temp, 1 byte each | `°C = raw − 48` | `999f` → 105/111 °C, matching a CDS reading of `{"engine":105,"oil":111}` byte for byte. 2026-11-25. Re-confirmed on the car 2026-11-29 across many Gets: `767b` `777b` `777c` → 70/75, 71/75, 71/76 °C; `8087` → 80/87; `838b` → 83/91; `848b` → 84/91. Ten consecutive Gets from fresh MOST clients each returned exactly one Status report (op `C`, len 2), so the service answers every Get reliably. In one 30 s survey, two further CB8 Status reports arrived between explicit Gets; that shows delivery between requests in that run, not a push cadence. `838b` then `848b` inside one 3 s probe shows the property updating during the check. CDS logged 71/75 and 71/76 at the same transitions seen in adjacent CB8 windows, which corroborates the decode. **Neither the ECU sample age of an unchanged reply nor cached-value behaviour is established** — a prompt reply proves the service is alive, not that the value is fresh (Codex, 2026-11-29) |
 | `C09` | tyre temp ×4, FL/FR/RL/RR | `°C = raw − 40` | `0063 005e 005c 0058` → 59/54/52/48 °C, four of four against the HMI tyre page, all values distinct. 2026-11-25 |
 | `C02` | tyre pressure ×4 | `psi = raw / 10` | `0154 0168 0168 0154` → 34.0/36.0/36.0/34.0 psi, same moment, exact. 2026-11-27 |
 | `CFA` | target tyre pressure ×4 | `psi = raw / 10` | `0172` ×4 → 37.0 psi on all corners. 2026-11-27 |
@@ -228,7 +253,7 @@ corners. A function missing from every `000` reply can still be read.
 
 ---
 
-## 4. The dongle saturates the DME, not the gateway
+## 4. Diagnostic reads with the dongle fitted
 
 Measured 2026-11-28, engine running, dongle fitted:
 
@@ -238,16 +263,22 @@ Measured 2026-11-28, engine running, dongle fitted:
 | `18:6000` | 3 of 3, 48–57 ms |
 | `18:D9D0` | 0 of 3 |
 
-The gateway routes correctly; it reaches the gearbox in under 60 ms. The DME is what refuses.
-The dongle's own measured output is 8 OBD mode 01 PIDs at 41.3 requests/sec, five of the eight
-on the engine (section 8). Whether that traffic is what the DME is refusing over has not been
-tested; the refusal pattern above is what was measured.
+This establishes that the gearbox answered while four DME identifiers failed in the same window.
+It does **not** identify which component refused: the collector folds several retryable
+conditions into `-3` — busy, response pending, no response from the subnet, a refused route. An
+earlier revision titled this section "the dongle saturates the DME, not the gateway" and
+concluded that further DME DIDs could not serve as alternates and that `18:D9D0` is unsupported;
+none of those follows from `-3` and all three are withdrawn (correction by Codex, 2026-11-29).
+`18:D9D0` remains unvalidated rather than unsupported.
 
-Consequence: **additional DME DIDs cannot serve as alternates for a DME signal.** The module
-refuses all of them together.
-
-`18:D9D0` is not supported on this car, despite `0x18` answering `0x6000` instantly in the same
-session.
+The tunnel-level replies on 2026-11-29 point the same way. In a `--transport most` run with the
+Zestek connected, the first 60 lines of trace held 37 × `7F 31 21` (busyRepeatRequest),
+8 × `7F 31 78` (responsePending) and 5 × `7F 31 25` (noResponseFromSubnetComponent), all as
+negative responses to the tunnel's RoutineControl `0x31`, against 3 positive replies — `5889`,
+`4402` and `4201`. `0x21` and `0x78` are the gateway declining the routine; `0x25` is the
+gateway reporting the target silent. So refusals come from more than one place, and what drives
+them, the dongle's traffic included, is unresolved. `_install_work/fixed.txt:5–14` holds an
+earlier raw capture with the same mixture of successful reads and outer busy replies.
 
 ---
 
@@ -325,7 +356,10 @@ the gateway is not busy.
   `getppid() == parent`, and an earlier revision of this file claimed the shell's exit reparents
   the collector and skips the loop. That was refuted on the car 2026-11-29: a run with
   `--transport most --session ... --cycles 60` under exactly that wrapper looped and decoded
-  normally. The banner-only runs were the section 1 HSFZ defect, not the parent check.
+  normally. The banner-only runs were the section 1 HSFZ defect, not the parent check. Codex had
+  flagged the claim beforehand as unproven, and noted that the worker also switches session mode
+  on by itself when the HUD sharing port is already bound (`boost_deck_worker.c:1400`), so the
+  flags on a command line are not the whole story — record the actual invocation and trace.
 - **Reply frames carry the target ECU** at `p[4]`, the byte `most_tunnel_build` writes at
   `out[6]`. It is reported and logged, not enforced: every frame captured from this car carries
   `0x12` and every request captured went to `0x12`, so an echo and a constant are
@@ -385,13 +419,59 @@ name ring functions.
 
 ## 8. Zestek dongle
 
-8 OBD-II mode 01 PIDs on two FreeRTOS tasks: 30 ms for `0C`, `0D`, `11`; 125 ms for `04`, `05`,
-`0B`, `5C`, `0F`. Frames `02 01 <PID> 55 55 55 55 55` to `0x7DF`. 41.3 requests/sec, about 0.7%
-bus load. No session, no keepalive, no retry. v1.22 adds an ignition gate on CAN `0x130` bit 2.
-Profiles 8 and 12 are CAN-silent. The wheel buttons bypass the dongle entirely (hub → OEM
-adapter → car), so removing the dongle does not disable them.
+**Recorded firmware analysis** (earlier session, not re-measured): eight OBD mode 01 PIDs in two
+scheduling groups, `0C 0D 11` and `04 05 0B 5C 0F`, requested to CAN ID `0x7DF` at 30 and
+125 ms, 41.3 requests/s in aggregate; frames `02 01 <PID> 55 55 55 55 55`; no session, keepalive
+or retry; a v1.22 ignition gate on CAN `0x130` bit 2; and a wheel-button path that runs hub → OEM
+adapter → car, independent of the dongle. This does not establish per-PID intervals on this car
+or the traffic the installed profile actually produces.
 
-`0x0F` is intake air temperature: the dongle reads it every 125 ms.
+**Verified in the installed Windows files, 2026-11-29 (Codex).** Under
+`Zestek Workstation/resources/OemAdapterConfig`, `1080/1/4/car.json:1` maps GR SUPRA to obdID 14,
+and `obd-list.json:1` names 14 Supra, 8 Pass mode and 12 Extended Pass Mode. These are catalogue
+entries: the profile selected on the device and its firmware revision are unknown.
+
+**Independent telemetry coverage, 2026-11-29.** Oil and coolant have corroborating values from
+CDS `engine.temperature` and `05.00:CB8` (section 3). RPM at `CD0` has Get-triggered reports.
+Speed (`221`/`621`), accelerator pedal (`CD3`), fuel level and outside temperature (CDS) are
+candidates pending payload and cadence checks; `_install_work/cds-probe.txt:5` records a
+`speedactual` error and `_install_work/listen05.txt:1` records zero reports over ten seconds of
+passive listening. No source independent of diagnostics has been verified for intake air,
+transmission temperature, boost, AFR, rail or oil pressure; `18:6000` is still a diagnostic read,
+and no G29 broadcast mapping has been validated on this car. The practical test of independence is
+a fresh value with the Zestek connected and the diagnostic worker stopped, followed by expiry on
+loss of source.
+
+### Owner priorities and validation plan (2026-11-29, recorded by Codex)
+
+First deliver engine oil temperature, intake-air temperature, coolant temperature and transmission
+oil temperature. Next deliver gauge boost, gasoline-equivalent AFR from measured lambda, actual
+engine oil pressure and actual fuel rail pressure. RPM and steering-hub shift-light behaviour are
+outside the requested BoostDeck scope.
+
+1. Give these tiles an acquisition mode independent of the diagnostic worker, its UDP frames and
+   its lease: CDS `engine.temperature` first for oil and coolant, `05.00:CB8` as a cross-check
+   with its delivery and freshness evaluated separately. Invalidate explicit no-data
+   immediately. Test cached callbacks, stopped sources, transport loss and HMI restarts with
+   recorded and synthetic fixtures.
+2. Search archived CDS and MOST payloads and J29/G29 catalogues for the six missing quantities,
+   IAT and gearbox oil first. Record identifier, measurement point, raw bytes, timestamps, units,
+   sentinel behaviour and cadence, and check the right ECU and sensor against section 2. A named
+   field, a matching stationary value or a quantity that warms with the engine is not enough.
+3. In a parked session, collect synchronized reference and candidate readings through cold
+   start, warm-up and heat soak, under conditions that separate competing sensors. Choose
+   per-signal error and expiry limits from instrument uncertainty and required response time
+   before judging acceptance.
+4. Qualify the production path with the Zestek connected in its normal configuration, BoostDeck
+   diagnostic acquisition disabled and the reference logger disconnected: cadence, expiry and
+   reacquisition.
+5. Where the head unit exposes no qualified source, consider a listen-only receiver for verified
+   vehicle broadcasts with a timestamped feed into QNX, after proving bus visibility, encoding and
+   a route. Leave each unqualified tile blank.
+
+**Owner direction, 2026-11-29 13:01.** Rather than restore an earlier library, the owner directed
+a new collector-launching build carrying the section 1 transport fix ("fix it and deploy new").
+That build serves the diagnostic path in parallel with the plan above; it does not replace it.
 
 ---
 
@@ -426,6 +506,22 @@ circular mode.
 Caption models `370–378` are `imageIdModel`, matching the `bmw::ImageID` the plugin writes. The
 generator reads `kCaptionFirst`, `kCaptionVerticalFirst` and `kVerticalSlot` from
 `boost_deck.cpp` rather than restating them.
+
+**Build identities, 2026-11-29, before the `58cd926` build (Codex).** The staged A90 plugin in
+`_install_work` had SHA-256 beginning `1981ee6242f099e1` and the collector `8ac9210a13154146`.
+Rebuilding the local tarball reproduced the plugin byte for byte and the collector after
+normalising its embedded build date and time. The dashboard ZIP, the restore snapshot and the
+staged directory hold distinct payloads. These identify local artifacts only and are superseded
+by whatever `build-a90.sh` stages next.
+
+**`deploy-all.ps1` can continue past a failed file.** It replaces files one at a time and its
+final check only lists sizes, so a missing file or failed transfer does not stop the run
+(`_install_work/deploy-all.ps1:54–79`). Verify installed hashes afterwards rather than trusting
+the run.
+
+**Owner deployment preference, 2026-11-29.** This car is a development target. For an approved
+BoostDeck trial: verify the intended payload, deploy, capture the result and iterate with a new
+build. Rollback is optional, useful for recovery or comparison, and not a prerequisite.
 
 **The collector's stderr goes to `/fs/ram5/boostdeck-collector.log` on the OMAP**, truncated at
 each launch, in RAM so it is lost on restart and never touches flash. Before 2026-11-29 it went
@@ -525,6 +621,7 @@ The image is stripped. What is missing, and what to use instead:
 | `head` | `sed -n '1,20p'` |
 | `chmod` on Jacinto | `on -f hu-omap chmod ...`; OMAP has `/bin/{cat,chmod,ls,mkdir,mv,sh}`. Same for `mv` and `mkdir` |
 | Writable `/tmp` | `/dev/shmem` on Jacinto, `/fs/ram5` on OMAP — both RAM, nothing survives a restart |
+| a console command wrapped in `cmd.exe /c` | fails locally on the nested quoting. For a console-only run call Windows `ssh.exe` directly with separate option arguments and one remote-command argument; keep `cmd /c` only for binary transfers that need its byte redirection (Codex, 2026-11-29) |
 | `env` on OMAP | there is none. `on -f hu-omap env -i VAR=x prog` fails with `on: No such file or directory (env)`. Set the variable inside the shell instead: `on -f hu-omap sh -c "VAR=x prog ..."` |
 
 Cross-node commands run as `on -f hu-omap <cmd>`. `/dev/shmem` is per-node. The plugin
@@ -612,7 +709,7 @@ It does **not** carry:
 | missing from `a90-development` | why it matters |
 |---|---|
 | `df6b148` busyRepeatRequest as retryable | the root-cause fix. Without it one transient NRC `0x21` still discards a tile, which is the blank-gauge symptom in section 5 |
-| the `0x18`/`0x6000` transmission read and the `ecus[]` table | without it transmission temp still comes from the DME, which the dongle saturates (section 4) |
+| the `0x18`/`0x6000` transmission read and the `ecus[]` table | without it transmission temp still comes from the DME, where four DIDs failed with the dongle fitted (section 4) |
 | `alt_dids[]` rotation | no intake-air fallback to `0x580F` |
 | `7dff9c5` caption packaging | the generated archive lacks every caption id |
 | `7d0d13f`, `50e664c` the consolidated findings and the framework pair | — |
@@ -630,6 +727,24 @@ account of the blank gauges is superseded by section 1 — the collector never r
 fallback was not masking a diagnostic fault, it was the only thing left working. The RPM age
 fixture from `8a0f43c` is worth keeping and should be carried over with the merge.
 
+**The CDS-only native candidate (Codex).** Source in the sibling `a90-native-telemetry` checkout,
+branch `codex/native-telemetry`, checkpoint `fa743c6bedd88edff132295060a28d059a1dcab6` based on
+`795c6d2`; incremental bundle `_install_work/a90-native-telemetry-fa743c6.bundle`, SHA-256
+`373543e0d4beef2ff1a43f6ac2b0729ac8a2f40d4b4e8e028c0e3c77f3f67c57`, which requires `795c6d2`.
+Built with `A90_NATIVE_ONLY=1`: it consumes CDS change events for oil and coolant, skips the
+collector and its socket, invalidates malformed or sentinel samples, needs a change after the first
+value before showing a number, and does not let repeated identical callbacks extend its 10 s
+window. Its `--native-survey` sends only MOST Gets on `05.00` and never turns replies into gauge
+data. The ARM QNX 6.5 cross-build passed with the X20511I framework pair, its BMW dynamic imports
+matched the baseline, and the host suites passed. Payload, SHA-256 manifest and runbook are in
+`_install_work/native-candidate`; its plugin is `621520ec…`. Line references for it
+(`boost_deck.cpp:680`, `cds_temperatures.h:19–25`, `boost_deck_worker.c:1240`) are on that branch.
+
+**The public `a90-track` carries historical material.** Its older snapshot history includes the
+research catalogues — the owner chose to keep the 20 MB `catalogue_by_did.json` — and commit
+messages carry agent session references. Both are recorded here so they are a known property of
+the published branch; neither has been rewritten.
+
 ## 13. Not confirmed
 
 Everything above is measured or read from source. These are not, and are listed separately so
@@ -644,6 +759,23 @@ confirms the account in section 1, or something else, which refutes it.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
+
+**A second way to strand the collector, demonstrated on the host, not yet on the car (Codex,
+2026-11-29).** With the host worker, fake MOST up, an unreachable loopback HSFZ endpoint and
+`--transport auto --session --signals 16 --cycles 60`, holding loopback UDP 42861 (the diagnostic
+lease) produced 60 frames, all with mask 0; releasing the lease and repeating produced 62 frames
+with masks 0 and 16. The source agrees and the `58cd926` fix does **not** cover this path: in
+session mode a failed `reserve_gateway()` skips the HSFZ connect entirely, so neither `hsfz_fails`
+nor `hsfz_mute` advances and the MOST gate never opens while a host is set. Any other process
+holding the lease — another worker, a stale collector — therefore blanks the tiles even with the
+fix installed. `transport.txt` set to `most` avoids it. On the car, a held lease would show as no
+`transport:` lines at all in `/fs/ram5/boostdeck-collector.log`.
+
+**CDS replay (Codex, 2026-11-29).** Replaying oil 111 followed by the invalid reading 0 through the
+A90 plugin's CDS methods kept 111 until the 10 s cache expired, and an identical valid callback
+renewed its receipt timestamp (`_install_work/cds-probe.txt:19–22`; `boost_deck.cpp:682–714` at
+`795c6d2`). So an invalid reading does not blank the tile at once, and a repeated cached callback
+looks fresh. The sensor's own sample time is unknown for repeated callbacks.
 
 **Open questions with a known way to settle them:**
 
@@ -684,3 +816,17 @@ confirms the account in section 1, or something else, which refutes it.
   `FAKE_MAX_REQS` cap of 1024, after which `DSIClientSendRequest` returned `-1` and the DSI client
   reported `MOST_CLOSED`. The gauge loop never calls `diag_link_reopen`; its only caller is
   `scan_recover`, used by `--survey`, `--ecu-scan` and `--did-scan`.
+
+## 14. Other projects — reference leads, not findings
+
+Compiled by Codex, 2026-11-29. Nothing here is established for this car.
+
+| Source | Data path and A90 implications |
+| --- | --- |
+| [MGD4096 Engine Data](https://github.com/MGD4096/NBTEVO_GAUGE_APP) and [Gauge App](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) | Native CDS for basic values. The newer app documents in-car EntryNav2/F40 CDS temperature validation while listing its NBT Evo build as unverified. Supports using CDS and checking actual payloads per platform. No evidence here for the six missing A90 tiles. |
+| [BMWConnectedAnalysis](https://bimmergestalt.github.io/BMWConnectedAnalysis/cds/) and [AAIdrive](https://github.com/BimmerGestalt/AAIdrive) | CDS property and Etch subscription references. Property names are discovery leads. A phone client and the head unit can both consume CDS, so switching the renderer does not introduce a new sensor source. |
+| [NBTFoundry Gauges](https://github.com/NBTFoundry/nf-gauges), [FreZZZeR's prototype](https://github.com/FreZZZeR/nbtevo-id6-apps), [iDriveDeck](https://github.com/inotbarnacle/iDriveDeck), and [EntryNav Apps](https://github.com/CallMeLewis/EntryNav-Apps) | The richer readings use vehicle diagnostics through the gateway. They offer reference decodes and profile-selection ideas. NBTFoundry describes a test build for F-series. EntryNav Apps is an iDriveDeck port to a different head unit. |
+| [Wayglass Gauges](https://wayglass.info/dash) and [Tachwire A90](https://tachwire.app/cars/toyota/gr-supra/a90) | Wayglass documents foreground engine/gearbox polling and marks its B58 profiles untested. Tachwire uses a separate OBD adapter and lists no A90 drives. Neither establishes independence from competing diagnostics. |
+| [CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced) and [Supra Android Auto](https://github.com/NBTFoundry/Supra-iDrive6-Android-Auto) | Useful head-unit integration references. Their navigation and projection pipelines do not establish a source for engine or gearbox telemetry. |
+| [Petrel Supra CAN library](https://www.petreldata.com/support/vehicle-can-library/) and [AiM Supra Gen5](https://www.aim-sportline.com/download/ecu/stock/toyota/Toyota_Supra_ECU_100_eng.pdf) | Petrel explicitly lists IAT for the JN29/DB powertrain CAN harness feed. AiM lists oil and engine temperatures on its direct Supra Gen5 profile and IAT on its separate OBD profile. Petrel publishes no frame encoding here. Neither establishes IAT availability at NBT Evo or which intake sensor the Petrel channel represents. PT-CAN is a credible separate IAT route to verify with a listen-only receiver and a timestamped link to QNX. |
+| [Racelogic Supra CAN](https://www.racelogic.co.uk/_downloads/vbox/Vehicles/Other/Docs/Toyota-Supra%20%28Mk5%20J29%20DB%29%202019-.pdf) and [AiM BMW G-series CAN](https://www.aim-sportline.com/download/ecu/stock/bmw/BMW_G_Series_ecu_100.pdf) | Racelogic lists ambiguous Air Pressure and Air Temperature on a passive vehicle profile. AiM's generic BMW F_Series profile lists gearbox temperature, barometric pressure, and rail pressure with variant caveats. These are discovery leads. Do not carry their names, scales, or availability over to this A90. |
