@@ -35,8 +35,28 @@ launches and dies inside the 2-second retry window is not yet distinguished; a s
 cannot tell those apart.
 
 `startVisibleCollector()` returns without launching anything when `gauges_visible_` is false,
-when a collector is already recorded, when `fd_ < 0`, or inside the retry back-off. The `fd_ < 0`
-path is the one that produces silence with the plugin otherwise healthy.
+when a collector is already recorded, when `fd_ < 0`, or inside the retry back-off.
+
+**For the 2026-11-29 observation there is a simpler account: the plugin installed that day does
+not launch a collector by design.** `libBoostDeck.so` on the unit is 100,111 bytes, written
+17:32, SHA-256 `621520ec55c8f893067513dce840e7e3a7a64b48d4cc124345dc73a145b2e483`, and matches
+`_install_work/native-candidate/`. That candidate is a CDS-only telemetry trial built with
+`A90_NATIVE_ONLY=1`: it consumes CDS change events for oil and coolant, skips the diagnostic
+collector and its socket entirely, and leaves the other seven tiles without a source. Its own
+runbook instructs the tester to confirm that opening the screen launches no collector. So "no
+collector process" and "only oil and coolant" is that build meeting its specification, and says
+nothing about this branch.
+
+It does **not** account for the 2026-11-28 report of the same symptom, when the installed plugin
+was this branch's 101,266-byte build. Those are two separate states and the earlier one is still
+unexplained. The collector binary on the unit is this branch's (85,933 bytes, 2026-11-28), so
+the two halves installed on the car are from different builds.
+
+**The CDS-only candidate also blanks its two working tiles, measured.** It expires an unchanged
+value after 10 s, and on this car the CDS change intervals exceed that routinely: coolant
+changed at 35.000 s and 46.297 s apart, oil at 59.997 s and 71.990 s apart. A 35-second coolant
+interval yields 25 s of blank tile. Change frequency is therefore not a usable freshness
+criterion, which is a property of the car's CDS cadence rather than of the implementation.
 
 Confirmed about it:
 
@@ -118,7 +138,7 @@ reads them yet** (see section 6 for why).
 
 | fkt | quantity | formula | evidence |
 |---|---|---|---|
-| `CB8` | coolant then oil temp, 1 byte each | `°C = raw − 48` | `999f` → 105/111 °C, matching a CDS reading of `{"engine":105,"oil":111}` byte for byte. 2026-11-25 |
+| `CB8` | coolant then oil temp, 1 byte each | `°C = raw − 48` | `999f` → 105/111 °C, matching a CDS reading of `{"engine":105,"oil":111}` byte for byte. 2026-11-25. Re-confirmed on the car 2026-11-29 across many Gets: `767b` `777b` `777c` → 70/75, 71/75, 71/76 °C; `8087` → 80/87; `838b` → 83/91; `848b` → 84/91. Ten consecutive Gets from fresh MOST clients each returned exactly one Status report (op `C`, len 2), so the service answers every Get reliably |
 | `C09` | tyre temp ×4, FL/FR/RL/RR | `°C = raw − 40` | `0063 005e 005c 0058` → 59/54/52/48 °C, four of four against the HMI tyre page, all values distinct. 2026-11-25 |
 | `C02` | tyre pressure ×4 | `psi = raw / 10` | `0154 0168 0168 0154` → 34.0/36.0/36.0/34.0 psi, same moment, exact. 2026-11-27 |
 | `CFA` | target tyre pressure ×4 | `psi = raw / 10` | `0172` ×4 → 37.0 psi on all corners. 2026-11-27 |
@@ -140,6 +160,14 @@ Not decoded, and why:
 
 NAK, `op=F p=03`: `CE8` (`COilTemperature`), `CB2`, `627`, `CD5`, `22E`, `C77`. NAK `040c`:
 `C00`, `C03`.
+
+**The twelve ids adjacent to the confirmed engine signals are dead, measured 2026-11-29.** A
+30-second on-car survey Get every one of `CB6` `CB7` `CB9` `CBE` `CC1` `CC7` `CC9` `CCB` `CCD`
+`CCE` `CD2` `CF4`, and all twelve returned `op F` payload `03` to every logged Get. None yielded
+data. They were previously listed here as the cheapest thing to try next, on the strength of
+numeric adjacency to `CB8` and `CD1`; that reasoning produced nothing and the batch is retired
+from the Get sweep. `CB8` was the positive control in the same run and answered normally, so the
+survey method was sound and the result is the functions', not the tool's.
 
 Reference data: `ring/fblock05_functions.json` holds 230 distinct function names from an NBT Evo
 `HmiMain3D` symbol extraction — names only, since the firmware carries no scalings. The
@@ -256,7 +284,19 @@ the gateway is not busy.
   after `LOOP_FAILS_TO_MOST` = 5 failed attempts, each gated by `DIAGNOSTIC_RETRY_MS` = 300 ms,
   then up to `MOST_OPEN_MS` = 2000 ms to open. A failed MOST open sets `MOST_RETRY_MS` = 30000 ms.
   Once HSFZ connects, that process stays on it. A cycle is 55 ms while the link is down in session
-  mode, so **about 64 cycles pass before MOST can appear** — shorter runs prove nothing.
+  mode, so about 64 cycles pass before MOST can appear. The HSFZ attempt itself is bounded and
+  cannot hang: `connect_ipv4` arms a 1-second deadline with
+  `ready(fd, POLLOUT, bd_mono_ms() + 1000)`, so a stalled gateway costs about 1 s per attempt,
+  not an indefinite block.
+- **`--session` makes a hand-run exit before its first cycle, and this has wasted time twice.**
+  The loop is
+  `while (diag_running && (!cycles || count < cycles) && (!session || getppid() == parent))`
+  with `parent` captured at startup. Run as `on -f hu-omap sh -c "... --session ..."`, the shell
+  exits as soon as it has spawned the binary, the collector is reparented, `getppid() != parent`,
+  and the loop body never executes. The banner prints, because it is emitted just before the
+  loop, and nothing follows. A run of 6 cycles and a run of 200 cycles produce byte-identical
+  output. **Omit `--session` for any manual run**; it is correct only under the plugin, whose
+  process persists, and exists so the collector dies with it.
 - **Reply frames carry the target ECU** at `p[4]`, the byte `most_tunnel_build` writes at
   `out[6]`. It is reported and logged, not enforced: every frame captured from this car carries
   `0x12` and every request captured went to `0x12`, so an echo and a constant are
@@ -450,6 +490,7 @@ The image is stripped. What is missing, and what to use instead:
 | `head` | `sed -n '1,20p'` |
 | `chmod` on Jacinto | `on -f hu-omap chmod ...`; OMAP has `/bin/{cat,chmod,ls,mkdir,mv,sh}`. Same for `mv` and `mkdir` |
 | Writable `/tmp` | `/dev/shmem` on Jacinto, `/fs/ram5` on OMAP — both RAM, nothing survives a restart |
+| `env` on OMAP | there is none. `on -f hu-omap env -i VAR=x prog` fails with `on: No such file or directory (env)`. Set the variable inside the shell instead: `on -f hu-omap sh -c "VAR=x prog ..."` |
 
 Cross-node commands run as `on -f hu-omap <cmd>`. `/dev/shmem` is per-node. The plugin
 directory `/var/opt/hmi/data/ID5/Plugins` lives on the OMAP; on a split-node unit stage there
@@ -570,8 +611,9 @@ Three steps produce evidence. None predicts a result:
    launches" from "launches and dies". One snapshot cannot.
 2. Run the collector by hand with the plugin's environment reproduced exactly — the only
    remaining difference from the shell runs that succeed:
-   `on -f hu-omap env -i LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib $B/boostdeck-collector-qnx --host 169.254.34.18 --transport auto --session --signals 255 --trace --cycles 20`
-   `--signals 255` is the collector's own default, bits 0-7, the eight DID-backed tiles.
+   `on -f hu-omap sh -c "LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib $B/boostdeck-collector-qnx --host 169.254.34.18 --transport auto --signals 255 --trace --cycles 200"`
+   `--signals 255` is the collector's own default, bits 0-7, the eight DID-backed tiles. No
+   `--session` and no `env`: see section 6 and section 10 for why each breaks a hand-run.
 3. Confirm the deployed files are the current build: `libBoostDeck.so` 101,266 bytes and
    `boostdeck-collector-qnx` 85,933 bytes as built 2026-11-28. A stale plugin on the unit would
    explain the silence without any fault in this branch.
@@ -592,11 +634,6 @@ it under the plugin has ever been readable, but it cannot report a process that 
   Method: read a known-good reference and the candidate in one window and compare **raw bytes**,
   then change the quantity and confirm the candidate tracks it.
 - `C7B`'s field count and scale: needs a logged WOT pull.
-- What these twelve ids carry. Each one appears in a stored `05.00` report, none was probed,
-  and none is named in the extraction: `CB6` `CB7` `CB9` `CBE` `CC1` `CC7` `CC9` `CCB` `CCD`
-  `CCE` `CD2` `CF4`. `CD2` sits numerically between `CD1` `CActualValueTorque2` and `CD3`
-  `CAngleAcceleratorPedal2`. Numeric adjacency is the only reason they are listed together and
-  says nothing about their contents.
 - Whether a repeated `--scan 05.00` returns a stable list, which is what the count above needs.
 - The firmware code string in `/opt/sys/etc/nbt_version.txt` is unread. `COMPATIBILITY.md`
   states the label can differ while the framework pair matches, and it is the pair that governs,
