@@ -74,11 +74,28 @@ Evidence, on the car 2026-11-29, same collector binary (85,933 bytes):
 The only difference between the two runs is the transport. The absence of `[dsi]` lines in the
 first rules out the connect-failure path, because five failed connects would have opened MOST
 well inside 200 cycles; the absence of `NRC` lines rules out the gateway answering negatively.
-**The one link not directly observed is the HSFZ connect itself** — the old code did not report
-it. The fixed build does (section 6), so the next run under the plugin shows it in the log.
 
-The collector on the unit is this branch's 85,933-byte build of 2026-11-28 and the plugin is the
-native candidate, so the two installed halves come from different builds.
+**Confirmed and fixed on the car, 2026-11-29 ~13:41, Zestek connected.** With `58cd926` deployed
+(tarball sha256 `20822b10…`, iDrive restarted) and the per-app `transport.txt` moved aside, the
+plugin launched `boostdeck-collector-qnx --host 169.254.34.18 --transport auto --session
+--signals 511 --ethanol`, and `/fs/ram5/boostdeck-collector.log` read, verbatim:
+
+```
+READ ONLY / HSFZ: 2016 340i candidate profile; validate against ISTA/logger.
+transport: HSFZ connected to 169.254.34.18, not yet answered
+transport: HSFZ accepted the connection but answered none of 5 requests; trying MOST
+transport: MOST
+```
+
+That observes the link the old code could not report: the HSFZ gateway at `169.254.34.18:6801`
+accepts the TCP connection and answers none of five requests. The fixed `auto` path then falls
+through to MOST, and the **Trans temp tile showed a value** in the same run — the first tile
+value from the collector path with this build, so the gearbox read `0x18`/`0x6000` reaches the
+screen end to end (collector → UDP → plugin → tile). No numeric reading was recorded.
+
+Still open: whether HSFZ is also mute **with the Zestek removed** — this run had it connected, and
+the 2026-11-28 "blank with or without the dongle" is a symptom report, not a transport
+observation. And which of the other eight tiles show values with the Zestek in (section 13).
 
 **The CDS-only candidate also blanks its two working tiles, measured.** It expires an unchanged
 value after 10 s, and on this car the CDS change intervals exceed that routinely: coolant
@@ -90,16 +107,25 @@ Confirmed about it:
 
 - The plugin runs and renders — the CDS values prove it.
 - The collector's arguments are well-formed. `gateway-ip.txt` holds `169.254.34.18`, which is
-  the gateway. `transport.txt` is absent, and that is harmless: `DiagnosticTransport` seeds
-  `mode_` with `"auto"` and only overwrites it when a settings file reads, so `mode()` cannot
-  return null and the argv cannot be truncated by it. Do not chase the missing file.
+  the gateway. An absent `transport.txt` is harmless: `DiagnosticTransport` seeds `mode_` with
+  `"auto"` and only overwrites it when a settings file reads, so `mode()` cannot return null and
+  the argv cannot be truncated by it. Do not chase the missing file. State on the unit at
+  2026-11-29 ~13:41: the per-app file is moved to `transport.txt.off` (absent), so the plugin runs
+  `auto`.
 - The collector binary works. Run from a shell with the plugin's own arguments it reaches MOST
   and reads correctly: `transport: MOST`, then
   `RAW ecu=18 did=6000 payload=74 decoded=76.000000`. 2026-11-28.
-- The collector's stdout and stderr are discarded. `diagnostic_worker.h` `launch()` is called as
-  `launch(args, -1)`, and with `output < 0` the descriptor array is `{null, null, null}`, all
-  three `/dev/null`. No diagnostic output from the collector under the plugin has ever been
-  captured.
+- The collector's stderr is readable under the plugin from `58cd926` onward: it goes to
+  `/fs/ram5/boostdeck-collector.log` (section 9), confirmed working on the unit 2026-11-29. Before
+  that build it went to `/dev/null` and no run under the plugin had ever been observed.
+- The plugin's actual collector argv, observed with `pidin ar`: `--host 169.254.34.18 --transport
+  <auto|most> --session --signals 511 --ethanol`. The mask includes the ethanol bit (bit 8).
+- The plugin relaunches a collector that exits while the gauges are visible (`reapCollector`
+  clears `collector_`, `startVisibleCollector` runs again; `boost_deck.cpp:286-293`, `408-424`),
+  and each launch re-reads `transport.txt`. Observed: killing the running collector with
+  BoostDeck on screen produced a new pid within 20 s carrying the new transport. So
+  `on -f hu-omap sh -c 'kill <pid>'` makes a changed `transport.txt` take effect without an iDrive
+  restart.
 - The collector is spawned with one environment variable:
   `LD_LIBRARY_PATH=/lib:/usr/lib:/boot/lib:/opt/sys/lib`. The comment in `launch()` states
   `/opt/sys/lib` holds the DSI libraries the MOST fallback opens.
@@ -750,18 +776,22 @@ the published branch; neither has been rewritten.
 Everything above is measured or read from source. These are not, and are listed separately so
 they are not mistaken for findings.
 
-**Section 1's 2026-11-28 cause is identified but its last link is unobserved** — that the HSFZ
-gateway accepts the TCP connection. The fixed build reports both the connect and the mute
-write-off, and routes the collector's stderr to `/fs/ram5/boostdeck-collector.log` instead of
-`/dev/null`, so the first run under the plugin settles it: read that file after opening
-BoostDeck. Expect either the two `transport: HSFZ` lines followed by `transport: MOST`, which
-confirms the account in section 1, or something else, which refutes it.
+**Section 1's 2026-11-28 cause is confirmed on the car and fixed in `58cd926`** (2026-11-29,
+Zestek connected; the log lines are in section 1). Two items remain open from it:
+
+- **Tile values for the other eight tiles with this build and the Zestek in.** Observed so far:
+  only Trans temp has been reported showing a value. *Expectation, not observation*, derived from
+  section 4: DME-sourced tiles will be sparse with the dongle in — temperatures (45 s hold on this
+  branch) may appear and hold, the 2.5 s tiles (boost, AFR, rail, oil pressure) likely dash.
+  Settle by reading the tiles, ideally with `--trace` decodes alongside.
+- **Whether the HSFZ gateway is also mute with the Zestek removed.** Settle by repeating the
+  `auto` run with the dongle out and reading the log.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
 
 **A second way to strand the collector, demonstrated on the host, not yet on the car (Codex,
-2026-11-29).** With the host worker, fake MOST up, an unreachable loopback HSFZ endpoint and
+2026-11-29). Still open: `58cd926` does not fix it.** With the host worker, fake MOST up, an unreachable loopback HSFZ endpoint and
 `--transport auto --session --signals 16 --cycles 60`, holding loopback UDP 42861 (the diagnostic
 lease) produced 60 frames, all with mask 0; releasing the lease and repeating produced 62 frames
 with masks 0 and 16. The source agrees and the `58cd926` fix does **not** cover this path: in
