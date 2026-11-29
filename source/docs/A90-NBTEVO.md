@@ -2,10 +2,18 @@
 
 Single reference for this fork. Every statement here is either measured on this car, read out of
 this tree's source, or computed from data in `docs/`. Each carries its evidence. Where something
-is **not** confirmed it is marked so explicitly and is confined to section 12.
+is **not** confirmed it is marked so explicitly and is confined to section 13.
 
 Measurements are dated because several were taken on different days and one stale document
 previously caused a wrong conclusion.
+
+**How this file is maintained.** It is the central knowledge base for this car, and the only
+one. Every new finding lands here. A finding that contradicts something already written
+replaces it in place — the wrong statement is corrected or deleted, never left standing beside
+the right one. A finding that extends existing knowledge is folded into the section that already
+covers it rather than appended as a new note. Nothing stale stays: if a value is version- or
+branch-dependent, it says which. The point is that nothing here has to be rediscovered, so a
+fact learned and not written down is a fact that will cost the same work twice.
 
 ---
 
@@ -220,8 +228,11 @@ the gateway is not busy.
   `signals_[diesel_][i]` over the 9 tiles, and the gauge loop skips anything absent from it.
   `BD_TRANS` is bit 4, so the mask must include 16.
 - **Tile hold windows follow the signal's unit.** The 7 `TEMPERATURE` signals hold
-  `BD_TEMP_STALE_MS` = 45000 ms; ethanol holds 6500 ms; everything else holds `BD_STALE_MS` =
-  2500 ms.
+  `BD_TEMP_STALE_MS`; ethanol holds 6500 ms; everything else holds `BD_STALE_MS` = 2500 ms.
+  `BD_TEMP_STALE_MS` is **branch-dependent and a frequent source of confusion**: upstream has
+  always used **3500 ms**, and this branch raised it to **45000 ms** in `e15ff2e`, because oil
+  temp moved to a staggered 2-second read and a 3.5-second window cannot survive the gap
+  between samples on a channel that slow. Quote the number with its branch or not at all.
 - **Transport selection.** With `--host` set the collector tries HSFZ first and reaches MOST only
   after `LOOP_FAILS_TO_MOST` = 5 failed attempts, each gated by `DIAGNOSTIC_RETRY_MS` = 300 ms,
   then up to `MOST_OPEN_MS` = 2000 ms to open. A failed MOST open sets `MOST_RETRY_MS` = 30000 ms.
@@ -454,7 +465,55 @@ nothing: a window keeps an old value and cannot manufacture a first one.
 **Services this gateway refuses, so do not build on them:** `0x2C` dynamically-defined DIDs
 and `0x23` read-by-address both came back refused.
 
-## 12. Not confirmed
+## 12. Where the work lives
+
+**The fork is `https://github.com/Hyuria/a90_supra_id6`** — public, a fork of
+`inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
+path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
+
+**On the build machine (`zepherus`, Windows):**
+
+- `C:\Users\Henry\Documents\ID6_apps_prerelease` is the working git repo — source under
+  `source/native/src/`, plus `_install_work` with the deploy scripts and the head-unit
+  restore points.
+- `C:\Users\Henry\id6-a90` held nothing but two empty directories and has been removed. The
+  WSL trees (`~/id6-a90`, `~/id6-a90track`) are build scratch and are not reachable from a
+  Claude session; `build-a90.sh` recreates `~/id6-a90track` from a tarball on each run, so
+  nothing there is worth preserving.
+- **`_install_work/*.base` and `BoostDeck_ALL_Images.official-189855.zip` are not copies of the
+  official package and cannot be rebuilt.** `BoostDeck.xml.base` is 9,294 bytes against 66,546
+  in `packages/dashboard.zip`, `libBoostDeck.so.base` is 31,909 against 92,261, and the
+  "official" image archive is 189,855 against 433,188. They came off this head unit and are the
+  only copy. The same goes for `_install_work/restore/` and `id5-plugins-restore.tar`. Never
+  delete these as "old builds".
+- **`device_commit_files` silently fails to overwrite an existing file.** It returns
+  `{"written":[...]}` while the bytes on disk stay unchanged; only the mtime moves. Seen twice,
+  on a tarball and on a git bundle. Always write to a new filename, then verify by hashing the
+  file on the device and comparing — the reported success means nothing.
+
+**Two divergent A90 lines exist, and `a90-development` is the shallower one.** It sits on
+upstream v0.7.19 and carries exactly one A90 commit, `8a0f43c`, which cherry-picks this branch's
+`bd_is_fresh` rewrite verbatim and adds a `test-core` fixture plus `source/docs/A90-SUPRA.md`.
+It does **not** carry:
+
+| missing from `a90-development` | why it matters |
+|---|---|
+| `df6b148` busyRepeatRequest as retryable | the root-cause fix. Without it one transient NRC `0x21` still discards a tile, which is the blank-gauge symptom in section 5 |
+| the `0x18`/`0x6000` transmission read and the `ecus[]` table | without it transmission temp still comes from the DME, which the dongle saturates (section 4) |
+| `alt_dids[]` rotation | no intake-air fallback to `0x580F` |
+| `7dff9c5` caption packaging | the generated archive lacks every caption id |
+| `7d0d13f`, `50e664c` the consolidated findings and the framework pair | — |
+
+It also keeps upstream's `BD_TEMP_STALE_MS = 3500` while taking the unit-based `bd_is_fresh`, so
+temperature tiles there expire 3.5 seconds after the sample was taken. Combined with the missing
+busy fix, that branch will still blank tiles under contention.
+
+`A90-SUPRA.md` on that branch is a second knowledge base covering the same ground as this file.
+Its statement that temperatures use "the upstream 3.5-second limit" is correct for that branch
+and wrong for this one. Two files describing one car is how the stale-data problem starts; they
+should be one.
+
+## 13. Not confirmed
 
 Everything above is measured or read from source. These are not, and are listed separately so
 they are not mistaken for findings.
