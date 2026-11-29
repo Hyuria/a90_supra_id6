@@ -23,6 +23,15 @@ fact learned and not written down is a fact that will cost the same work twice.
 
 ## 1. The open problem
 
+**Current state, 2026-11-29 ~14:15, build `4a2e7c9` installed.** After `deploy-all.ps1` and a full
+ignition cycle (engine off, car asleep, restart; the head unit rebooted), steering wheel and
+Zestek unplugged, `transport.txt` absent (`auto`): **Oil temp, Trans temp and Coolant show values;
+the other six tiles show `--`.** Trans temp comes from the gearbox (`18:6000`) and holds; oil temp
+and coolant come from the CDS fallback, because the DME DIDs are parked. The six dashed tiles are
+all DME-sourced, and **the DME does not answer through the diagnostic tunnel at all** (below).
+Everything from here down to that result is the history of how the two collector faults were
+found and fixed.
+
 Every DID-backed tile reads `--`. Only oil temp and coolant show values. This holds with the OBD
 dongle connected or disconnected, across engine restarts and iDrive restarts. Observed
 2026-11-28.
@@ -156,9 +165,41 @@ waits on it. Henry reports no MHD or bm3 adapter and no logging app connected, a
 aftermarket wheel hub only simulates the airbag resistance — so the diag_link.c comment claiming
 the hub "polls the DME continuously" is unsupported and should not be relied on.
 
-Still open: whether HSFZ is also mute **with the Zestek removed** — the 13:41 run had it
-connected, and the 2026-11-28 "blank with or without the dongle" is a symptom report, not a
-transport observation. And which of the other eight tiles show values (section 13).
+**After a full ignition cycle, Zestek and wheel unplugged — 2026-11-29 ~14:15, build `4a2e7c9`.**
+`/fs/ram5/boostdeck-collector.log`, verbatim:
+
+```
+READ ONLY / HSFZ: 2016 340i candidate profile; validate against ISTA/logger.
+transport: HSFZ connected to 169.254.34.18, not yet answered
+transport: HSFZ accepted the connection but answered none of 5 requests; trying MOST
+transport: MOST
+ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
+```
+
+- **The HSFZ gateway is mute without the Zestek too**: it accepts the TCP connection and answers
+  none of 5 requests, after a full power cycle. The 2026-11-28 account above therefore does not
+  depend on the dongle.
+- **Per-ECU parking works on the car.** The DME is parked after 3 unanswered reads and the
+  gearbox keeps flowing: the Trans temp tile now holds, where before parking it showed a value
+  and blanked within seconds. The most likely account of that earlier blanking is the dead DME
+  taking the gateway away from the gearbox, but its exact mechanism — a `-3` read should have
+  held the temperature for 45 s — was not isolated, and it no longer reproduces.
+- **The DME is unreachable through the tunnel entirely, not just for data DIDs, and a power cycle
+  does not clear it.** `--probe 12:F190:3` — the identity DID every ECU answers — went 0 of 3
+  with the same signature as the data reads (~2064 ms, 680 ms, ~2400 ms: an unanswered request,
+  then busy while the gateway waits on it). The gearbox stays reachable through the same tunnel.
+  No external tester was connected: Zestek out, wheel out, no MHD or bm3 adapter, no logging app.
+- A `pidin ar` sample every 2 s for 20 s showed no `bootmod3-qnx`, `engine-codes-qnx`, exhaust or
+  other transient worker that could be holding the DME.
+
+**A correlation, recorded as such and not as a cause.** The DME last answered at 13:01 (3 of
+~55 tunnel replies, Zestek in), to a hand-run of the 2026-11-28 collector binary (85,933 bytes)
+while the native candidate plugin was installed. Every DME read since was made with the
+`58cd926` / `4a2e7c9` collector, after the ~13:35 `deploy-all.ps1` run that also replaced the
+Bootmod3Suite and EngineCodes plugins and workers. The source changes between those collectors do
+not touch the MOST request path for `0x12` versus `0x18`: `58cd926` changes the HSFZ fallback and
+stderr routing, and `4a2e7c9` adds parking, which only reduces DME requests. So the timing is
+noted and establishes nothing about the deploy.
 
 **The CDS-only candidate also blanks its two working tiles, measured.** It expires an unchanged
 value after 10 s, and on this car the CDS change intervals exceed that routinely: coolant
@@ -853,24 +894,29 @@ the published branch; neither has been rewritten.
 Everything above is measured or read from source. These are not, and are listed separately so
 they are not mistaken for findings.
 
-**Section 1's 2026-11-28 cause is confirmed on the car and fixed in `58cd926`** (2026-11-29,
-Zestek connected; the log lines are in section 1). Two items remain open from it:
+**Section 1's 2026-11-28 cause is confirmed on the car and fixed in `58cd926`**, and the scan
+starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open:
 
-- **Tile values for the other eight tiles with this build and the Zestek in.** Observed so far:
-  only Trans temp has been reported showing a value. *Expectation, not observation*, derived from
-  section 4: DME-sourced tiles will be sparse with the dongle in — temperatures (45 s hold on this
-  branch) may appear and hold, the 2.5 s tiles (boost, AFR, rail, oil pressure) likely dash.
-  Settle by reading the tiles, ideally with `--trace` decodes alongside.
-- **Whether the HSFZ gateway is also mute with the Zestek removed.** Settle by repeating the
-  `auto` run with the dongle out and reading the log.
-- **Why the Trans temp tile blanked after a few seconds** when a `-3` read holds a temperature for
-  45 s (section 1). The collector did not restart and logged no NRC.
-- **What makes the DME unavailable with the Zestek unplugged.** It answered at 13:01 with the
-  Zestek in and refused everything at 13:48–13:56 without it, engine running throughout, no
-  competing worker on the head unit. Candidates to rule in or out on the car side: the
-  steering-wheel hub, an MHD/bm3 adapter, a phone app holding a session. A code comment in
-  `diag_link.c` says the steering-wheel hub polls the DME continuously and cannot be unplugged;
-  that is an earlier unverified note, not a measurement.
+- **Why the DME stopped answering the tunnel**, between 13:01 (answered, Zestek in) and 13:48
+  onward (silent to everything including `F190`, through a full ignition cycle, no external
+  tester). Discriminators for the next session, one variable each, in this order:
+  1. Whether the DME answers diagnostics on its own bus. With the Zestek plugged back in, do its
+     gauges show live DME values such as RPM or boost? Its mode-01 requests go to the DME
+     directly, not through the head unit's tunnel. ProTool or ISTA over ENET would also answer
+     it.
+  2. Rebuild the 2026-11-28 collector from `Downloads\a90track-native.2026-11-28.tar.gz` and
+     repeat `--probe 12:4402:5`. This tests the collector binary as the variable.
+  3. If (1) shows the DME answering and (2) still fails, the variable is the head unit and
+     gateway route. Compare after restoring the Bootmod3Suite and EngineCodes plugins from their
+     `.base` copies on the unit.
+- **With the Zestek back in, whether the gearbox tile still holds under parking.** Unverified;
+  parking was confirmed on the car with the Zestek unplugged.
+- **What blanked the Trans temp tile within seconds before parking**, given that a `-3` read
+  holds a temperature for 45 s. It no longer reproduces; recorded so it is not re-derived.
+
+Unit state left at the end of the 2026-11-29 session: build `4a2e7c9` installed;
+`transport.txt.off`, so the plugin runs `auto` and each collector launch spends about 5 s on the
+mute HSFZ gateway before MOST; Zestek and steering wheel unplugged at the end of the session.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
