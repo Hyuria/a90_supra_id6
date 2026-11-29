@@ -471,11 +471,14 @@ and `0x23` read-by-address both came back refused.
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
 
-A Claude session can read the fork anonymously — `git ls-remote` and `git fetch` over HTTPS both
-work — but cannot push to it unless the repository is added to that session's authorized set.
-Without that the git proxy declines to supply a credential and the push returns 403. So a
-session can always see what is on the fork and compare, and hands commits over by other means
-unless push access has been granted.
+**`a90-track` is on the fork, tip `40dcdcf`**, pushed 2026-11-29. It is the branch carrying this
+car's work; `main` and `a90-development` were not touched.
+
+A Claude session reads the fork anonymously — `git ls-remote` and `git fetch` over HTTPS work
+with no credential. Pushing needs the repository in that session's authorized set: until it is
+added, the git proxy declines to supply a credential and the push returns 403, and once added,
+a normal `git push` works. A full local clone pushes cleanly; the shallow clone the tooling
+suggests can be rejected as too large, so push from a full checkout.
 
 **On the build machine (`zepherus`, Windows):**
 
@@ -497,7 +500,7 @@ unless push access has been granted.
   on a tarball and on a git bundle. Always write to a new filename, then verify by hashing the
   file on the device and comparing — the reported success means nothing.
 
-**Two divergent A90 lines exist, and `a90-development` is the shallower one.** It sits on
+**Two divergent A90 lines exist on the fork, and `a90-development` is the shallower one.** It sits on
 upstream v0.7.19 and carries exactly one A90 commit, `8a0f43c`, which cherry-picks this branch's
 `bd_is_fresh` rewrite verbatim and adds a `test-core` fixture plus `source/docs/A90-SUPRA.md`.
 It does **not** carry:
