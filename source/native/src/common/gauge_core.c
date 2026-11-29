@@ -225,15 +225,6 @@ int bd_parse(const char *data, size_t len, bd_frame *out) {
     return 1;
 }
 
-int bd_is_fresh(const bd_frame *f, unsigned i, uint64_t elapsed) {
-    unsigned limit = i==BD_IAT || i==BD_TRANS || i==BD_COOLANT ? BD_TEMP_STALE_MS
-                   : BD_STALE_MS;
-    if (i == BD_ETHANOL) limit = 6500;
-    if (i >= BD_OIL_TEMP) limit = BD_TEMP_STALE_MS;
-    return i < BD_COUNT && (f->valid & (1u << i)) &&
-        elapsed < limit && f->age_ms[i] < limit - elapsed;
-}
-
 enum signal_unit { NUMBER, PRESSURE_PSI, PRESSURE_BAR, PRESSURE_KPA, DEGREES,
                    TEMPERATURE, PERCENT, VOLTS, RPM, SPEED, MASS_FLOW, FUEL_FLOW };
 static const struct { const char *name; double lo, hi; enum signal_unit unit; } signals[] = {
@@ -241,6 +232,15 @@ static const struct { const char *name; double lo, hi; enum signal_unit unit; } 
 #include "boost_signals.def"
 #undef SIGNAL
 };
+
+int bd_is_fresh(const bd_frame *f, unsigned i, uint64_t elapsed) {
+    unsigned limit;
+    if (!f || i >= BD_COUNT) return 0;
+    limit = signals[i].unit == TEMPERATURE ? BD_TEMP_STALE_MS : BD_STALE_MS;
+    if (i == BD_ETHANOL) limit = 6500;
+    return (f->valid & (1u << i)) &&
+        elapsed < limit && f->age_ms[i] < limit - elapsed;
+}
 
 const char *bd_name(unsigned i) { return i < BD_COUNT ? signals[i].name : ""; }
 

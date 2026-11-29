@@ -112,6 +112,11 @@ int main(void) {
     assert(g.sent_ms==1234567890123ULL);
     assert(bd_is_fresh(&g,0,2499)); assert(!bd_is_fresh(&g,0,2500));
     g.age_ms[0]=2000; assert(bd_is_fresh(&g,0,499)); assert(!bd_is_fresh(&g,0,500));
+    g.valid = 1u << BD_RPM;
+    g.age_ms[BD_RPM] = 100;
+    assert(bd_is_fresh(&g, BD_RPM, BD_STALE_MS - 101));
+    assert(!bd_is_fresh(&g, BD_RPM, BD_STALE_MS - 100));
+    assert(!bd_is_fresh(&g, BD_COUNT, 0));
     g.valid=0; assert(!bd_is_fresh(&g,0,0)); assert(!bd_is_fresh(&g,9,0));
     assert(!bd_parse("NBG2",4,&g)); assert(!bd_parse(packet,BD_MAX_PACKET,&g));
     { const char *bad="NBG2 1 0 31 1 nan 0 14 0 0 0 40 0 90 0";
