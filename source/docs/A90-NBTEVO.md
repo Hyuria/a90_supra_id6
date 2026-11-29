@@ -93,9 +93,52 @@ through to MOST, and the **Trans temp tile showed a value** in the same run — 
 value from the collector path with this build, so the gearbox read `0x18`/`0x6000` reaches the
 screen end to end (collector → UDP → plugin → tile). No numeric reading was recorded.
 
-Still open: whether HSFZ is also mute **with the Zestek removed** — this run had it connected, and
-the 2026-11-28 "blank with or without the dongle" is a symptom report, not a transport
-observation. And which of the other eight tiles show values with the Zestek in (section 13).
+**The Trans temp value then disappeared after a few seconds** (same run, 13:41). The plugin's
+collector did not restart — `pidin` still showed pid 700491 and the log was unchanged, with no
+`NRC` lines. Why it blanked is not established: a read that returns `-3` keeps a temperature for
+45 s on this branch (section 6), so a few seconds is unexplained. Open item.
+
+**What reaches the DME through the tunnel now — measured 2026-11-29 13:48–13:56, engine running
+all day, the plugin's collector stopped** (`pidin ar` showed no collector, Bootmod3, EngineCodes
+or survey worker, only `devb-ram` and `qnxcommd`). Hand-runs of 45 s each:
+
+| run | Zestek | lines | decoded | `7F 31 21` | `7F 31 25` | `7F 31 78` |
+|---|---|---|---|---|---|---|
+| `--transport most --signals 511 --ethanol --trace` | connected | 165 | 0 | 128 | 14 | 15 |
+| same | unplugged | 185 | 0 | 148 | 14 | 15 |
+| `--transport most --session --signals 255 --trace` (the 13:01 arguments) | unplugged | — | 0 | — | — | — |
+
+The first run held 157 tunnel replies and no positive reply at all. The 15 `78` responsePending
+replies were never followed by a reply, and the `25`/`78` counts were identical across the two
+runs. The 13:01 run with these same arguments decoded `5889`, `4402` and `4201` **with** the
+Zestek in; at 13:54 it decoded nothing without it. So neither the dongle nor the arguments
+account for the change between 13:01 and 13:48.
+
+Isolation probes, Zestek unplugged:
+
+| probe | path | result |
+|---|---|---|
+| `--mfn 05.00.CB8.1` | MOST, not the diagnostic tunnel | 3 Status reports `9a9f` → coolant 106 °C, oil 111 °C |
+| `--probe 18:6000:5` | tunnel, gearbox | 5 of 5, 41–50 ms, raw `0x62` → 58 °C |
+| `--probe 12:4402:5` | tunnel, DME | 0 of 5, all `rc=-3`, alternating ~2059–2386 ms and ~680 ms |
+
+MOST and the tunnel are both healthy and the gearbox is reachable. **The DME does not answer
+through the tunnel, even alone and with the Zestek out.** The ~2 s failures are the no-reply path
+(`MOST_WAIT_MIN_MS` = 2000); the ~680 ms ones are busy retries exhausted (4 × 120 ms plus the
+requests). What is occupying or silencing the DME with the Zestek removed is unknown (section 13).
+
+**Why a full scan decodes nothing while the gearbox answers alone — read from source, pending a
+test.** The busy back-off in `most_request_link` is one per process, not one per ECU:
+`busy_streak` and `busy_quiet_until` live in `struct diag_link`. After `MOST_BUSY_STREAK` = 3
+requests exhaust their retries, every request for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero
+retries — whichever ECU it targets. So a DME that refuses everything keeps the whole link in the
+quiet window, and gearbox reads issued inside it fail in about 40 ms without a real attempt.
+Discriminator, pending: `--signals 16 --trace` (trans only, no DME DIDs) for 30 s. If trans
+decodes steadily, the per-link back-off is the mechanism and the fix is a per-ECU back-off.
+
+Still open: whether HSFZ is also mute **with the Zestek removed** — the 13:41 run had it
+connected, and the 2026-11-28 "blank with or without the dongle" is a symptom report, not a
+transport observation. And which of the other eight tiles show values (section 13).
 
 **The CDS-only candidate also blanks its two working tiles, measured.** It expires an unchanged
 value after 10 s, and on this car the CDS change intervals exceed that routinely: coolant
@@ -306,6 +349,12 @@ gateway reporting the target silent. So refusals come from more than one place, 
 them, the dongle's traffic included, is unresolved. `_install_work/fixed.txt:5–14` holds an
 earlier raw capture with the same mixture of successful reads and outer busy replies.
 
+Two later measurements bound the dongle's role (section 1). In a full scan the gearbox is refused
+too — 157 tunnel replies, none positive, in 45 s — so "the gearbox answers while the DME refuses"
+holds only for an isolated gearbox read (`--probe 18:6000:5`: 5 of 5). And at 13:48–13:56 the
+DME refused with the Zestek **unplugged** as well, alone and in a scan, so the dongle is not the
+only thing that makes the DME unavailable.
+
 ---
 
 ## 5. busyRepeatRequest discarded tile values (fixed)
@@ -378,6 +427,11 @@ the gateway is not busy.
   cannot hang: `connect_ipv4` arms a 1-second deadline with
   `ready(fd, POLLOUT, bd_mono_ms() + 1000)`, so a stalled gateway costs about 1 s per attempt,
   not an indefinite block.
+- **The MOST busy back-off is per link, not per ECU.** `busy_streak` and `busy_quiet_until` are
+  fields of `struct diag_link`. After `MOST_BUSY_STREAK` = 3 requests exhaust their
+  `MOST_BUSY_RETRIES` = 4 retries, every request for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero
+  retries regardless of target. One unresponsive ECU therefore suppresses retries for all of them
+  (section 1 has the car result this explains; the test that confirms it is pending).
 - **`--session` does not break a hand-run** under `on -f hu-omap sh -c`. The loop does test
   `getppid() == parent`, and an earlier revision of this file claimed the shell's exit reparents
   the collector and skips the loop. That was refuted on the car 2026-11-29: a run with
@@ -585,7 +639,8 @@ Vehicle: 2020 Toyota GR Supra (A90), B58 Gen 1, Bootmod3 CustomROM, NBT Evo ID6 
 `.119` is a separate node, not the head unit. An earlier revision of these notes had that
 wrong.
 
-The DSI client registers as device `0x2061`/`0x2076`; the tunnel target is device `0x1002`.
+The DSI client's device id is assigned per run — `0x2061`, `0x2076`, `0x206a` and `0x2062` have
+all been seen — so do not treat it as fixed. The tunnel target is device `0x1002`.
 
 **Display: 1280 x 480**, read 2026-11-29 from
 `on -f hu-omap /opt/sys/bin/LayerManagerControl get screen 0`, which reports screen 0 with
@@ -645,6 +700,8 @@ The image is stripped. What is missing, and what to use instead:
 | `scp` | `cmd /c 'ssh <opts> root@HU "cat>/net/hu-omap/PATH" < C:\local'`. Use `cmd`, not PowerShell, which re-encodes bytes on a pipe and corrupts the file |
 | `nohup` | `( trap '' HUP; CMD ) > /dev/shmem/log 2>&1 &` |
 | `head` | `sed -n '1,20p'` |
+| `sort`, `uniq`, `grep -o` | none exist (`ksh: sort: cannot execute`, `grep: illegal option -- o`). Count per pattern instead: `for c in 21 25 78; do echo "$c: $(... \| grep -c "p=f0637f31$c")"; done` |
+| a time limit on a hand-run | `on -f hu-omap sh -c "... > /fs/ram5/x.txt 2>&1 & sleep 45; kill \$!"`, then read the file. Bounds wall time however slow the cycles are. Piping a run through `grep` instead makes it look hung: `grep` mid-pipe buffers until the process exits |
 | `chmod` on Jacinto | `on -f hu-omap chmod ...`; OMAP has `/bin/{cat,chmod,ls,mkdir,mv,sh}`. Same for `mv` and `mkdir` |
 | Writable `/tmp` | `/dev/shmem` on Jacinto, `/fs/ram5` on OMAP — both RAM, nothing survives a restart |
 | a console command wrapped in `cmd.exe /c` | fails locally on the nested quoting. For a console-only run call Windows `ssh.exe` directly with separate option arguments and one remote-command argument; keep `cmd /c` only for binary transfers that need its byte redirection (Codex, 2026-11-29) |
@@ -786,6 +843,17 @@ Zestek connected; the log lines are in section 1). Two items remain open from it
   Settle by reading the tiles, ideally with `--trace` decodes alongside.
 - **Whether the HSFZ gateway is also mute with the Zestek removed.** Settle by repeating the
   `auto` run with the dongle out and reading the log.
+- **Why the Trans temp tile blanked after a few seconds** when a `-3` read holds a temperature for
+  45 s (section 1). The collector did not restart and logged no NRC.
+- **Whether the per-link busy back-off is what starves the gearbox in a full scan.** Discriminator:
+  `--signals 16 --trace` for 30 s (section 1). Fix if confirmed: make the back-off per ECU. Not
+  started until that run.
+- **What makes the DME unavailable with the Zestek unplugged.** It answered at 13:01 with the
+  Zestek in and refused everything at 13:48–13:56 without it, engine running throughout, no
+  competing worker on the head unit. Candidates to rule in or out on the car side: the
+  steering-wheel hub, an MHD/bm3 adapter, a phone app holding a session. A code comment in
+  `diag_link.c` says the steering-wheel hub polls the DME continuously and cannot be unplugged;
+  that is an earlier unverified note, not a measurement.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
@@ -831,13 +899,16 @@ looks fresh. The sensor's own sample time is unknown for repeated callbacks.
 
 **Ruled out by measurement, so not worth re-deriving:**
 
+(An earlier revision listed "HSFZ as the cause of section 1" here, reasoning that driving without
+ENET forces MOST. That was wrong: the collector reaches the HSFZ gateway at `169.254.34.18` from
+inside the head unit whatever is plugged into the OBD port, and the HSFZ latch was the 2026-11-28
+cause. Removed 2026-11-29.)
+
 - `0x2A` ReadDataByPeriodicIdentifier as a push channel — no return path through this tunnel;
   `6A` carries no echo and the periodic frames begin with the periodicDID, which `h_report`
   drops.
 - `F4xx` DIDs on this DME — `nrc=31`.
 - Passive CAN reading from the head unit for the missing signals.
-- HSFZ as the cause of section 1 — the symptom persists while driving without ENET, which forces
-  MOST.
 - Signal reordering as the cause of blank tiles — `boost_signals.def` unchanged since 2026-11-20.
 - The exhaust flap fix being reverted — `FLAP_OPEN_VALUE` is `0x03E8` in this branch, the command
   bytes are `2f 60 fd 03 03 E8` open and `2f 60 fd 03 23 28` closed, and `Bootmod3Suite.xml` is
