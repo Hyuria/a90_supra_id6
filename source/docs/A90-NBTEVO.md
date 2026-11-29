@@ -471,6 +471,12 @@ and `0x23` read-by-address both came back refused.
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
 
+A Claude session can read the fork anonymously — `git ls-remote` and `git fetch` over HTTPS both
+work — but cannot push to it unless the repository is added to that session's authorized set.
+Without that the git proxy declines to supply a credential and the push returns 403. So a
+session can always see what is on the fork and compare, and hands commits over by other means
+unless push access has been granted.
+
 **On the build machine (`zepherus`, Windows):**
 
 - `C:\Users\Henry\Documents\ID6_apps_prerelease` is the working git repo — source under
