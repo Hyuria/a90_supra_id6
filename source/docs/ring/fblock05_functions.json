@@ -1,0 +1,1808 @@
+{
+ "_advertised_unconfirmed": "advertised_on_this_car[] and unprobed[] are a DECODE of the single 05.00|000 reply that has NOT been reproduced: the same reply has also been read as 113 functions. Do not cite a count or treat membership here as evidence that this car advertises a function. probed_in_dump[] IS confirmed -- those 50 functions each returned a reply, stored in ring_map.json.",
+ "_source": "FBlock 05 instance 00 function names, from an NBT Evo HmiMain3D symbol extraction. Names only -- the firmware does not give scalings. 230 distinct ids over 241 table rows (11 duplicates).",
+ "advertised_on_this_car": [
+  "001",
+  "002",
+  "003",
+  "005",
+  "006",
+  "050",
+  "051",
+  "053",
+  "055",
+  "080",
+  "082",
+  "090",
+  "095",
+  "100",
+  "104",
+  "105",
+  "110",
+  "114",
+  "115",
+  "116",
+  "117",
+  "120",
+  "121",
+  "130",
+  "133",
+  "134",
+  "135",
+  "137",
+  "200",
+  "201",
+  "202",
+  "203",
+  "204",
+  "205",
+  "206",
+  "207",
+  "20C",
+  "20E",
+  "20F",
+  "210",
+  "211",
+  "212",
+  "21E",
+  "21F",
+  "220",
+  "222",
+  "223",
+  "224",
+  "225",
+  "227",
+  "229",
+  "22B",
+  "22E",
+  "22F",
+  "230",
+  "231",
+  "232",
+  "233",
+  "235",
+  "237",
+  "238",
+  "23C",
+  "23D",
+  "240",
+  "242",
+  "243",
+  "244",
+  "245",
+  "248",
+  "249",
+  "250",
+  "251",
+  "252",
+  "253",
+  "255",
+  "256",
+  "258",
+  "25A",
+  "25B",
+  "260",
+  "261",
+  "262",
+  "263",
+  "265",
+  "271",
+  "273",
+  "274",
+  "277",
+  "27A",
+  "27D",
+  "400",
+  "401",
+  "402",
+  "403",
+  "40A",
+  "40B",
+  "410",
+  "411",
+  "412",
+  "415",
+  "420",
+  "421",
+  "422",
+  "423",
+  "424",
+  "426",
+  "427",
+  "428",
+  "430",
+  "431",
+  "432",
+  "433",
+  "434",
+  "435",
+  "440",
+  "441",
+  "443",
+  "444",
+  "445",
+  "446",
+  "447",
+  "449",
+  "44A",
+  "44D",
+  "44E",
+  "450",
+  "451",
+  "452",
+  "453",
+  "454",
+  "455",
+  "456",
+  "457",
+  "458",
+  "459",
+  "461",
+  "463",
+  "464",
+  "465",
+  "469",
+  "46A",
+  "46B",
+  "470",
+  "471",
+  "472",
+  "473",
+  "474",
+  "476",
+  "477",
+  "478",
+  "47A",
+  "47C",
+  "47D",
+  "480",
+  "481",
+  "482",
+  "490",
+  "491",
+  "493",
+  "4A7",
+  "4A8",
+  "4AA",
+  "4AC",
+  "4AD",
+  "4AE",
+  "4F0",
+  "4F1",
+  "500",
+  "503",
+  "504",
+  "508",
+  "509",
+  "50C",
+  "50E",
+  "510",
+  "511",
+  "514",
+  "516",
+  "517",
+  "531",
+  "536",
+  "551",
+  "555",
+  "55A",
+  "55B",
+  "620",
+  "627",
+  "628",
+  "629",
+  "700",
+  "701",
+  "702",
+  "703",
+  "704",
+  "710",
+  "711",
+  "720",
+  "722",
+  "741",
+  "743",
+  "745",
+  "746",
+  "800",
+  "801",
+  "810",
+  "812",
+  "821",
+  "822",
+  "900",
+  "901",
+  "902",
+  "903",
+  "905",
+  "906",
+  "920",
+  "921",
+  "A00",
+  "A02",
+  "C00",
+  "C01",
+  "C02",
+  "C03",
+  "C04",
+  "C05",
+  "C06",
+  "C07",
+  "C08",
+  "C09",
+  "C0A",
+  "C0B",
+  "C0E",
+  "C0F",
+  "C10",
+  "C11",
+  "C13",
+  "C14",
+  "C15",
+  "C16",
+  "C17",
+  "C18",
+  "C19",
+  "C1A",
+  "C1C",
+  "C1D",
+  "C1E",
+  "C1F",
+  "C20",
+  "C21",
+  "C22",
+  "C23",
+  "C25",
+  "C26",
+  "C28",
+  "C2A",
+  "C2B",
+  "C2C",
+  "C2D",
+  "C2E",
+  "C2F",
+  "C30",
+  "C31",
+  "C32",
+  "C34",
+  "C35",
+  "C36",
+  "C37",
+  "C38",
+  "C39",
+  "C3A",
+  "C40",
+  "C41",
+  "C43",
+  "C49",
+  "C4B",
+  "C4C",
+  "C4F",
+  "C50",
+  "C51",
+  "C52",
+  "C53",
+  "C54",
+  "C58",
+  "C5D",
+  "C60",
+  "C61",
+  "C63",
+  "C64",
+  "C66",
+  "C68",
+  "C6B",
+  "C6F",
+  "C70",
+  "C71",
+  "C75",
+  "C76",
+  "C7A",
+  "C7C",
+  "C7E",
+  "C80",
+  "C81",
+  "C84",
+  "C85",
+  "C86",
+  "C89",
+  "C8A",
+  "C8B",
+  "C8D",
+  "C8E",
+  "C90",
+  "C92",
+  "C96",
+  "C97",
+  "C98",
+  "CA0",
+  "CA3",
+  "CA8",
+  "CA9",
+  "CAD",
+  "CAE",
+  "CB0",
+  "CB2",
+  "CB5",
+  "CB6",
+  "CB7",
+  "CB8",
+  "CB9",
+  "CBD",
+  "CBE",
+  "CC0",
+  "CC1",
+  "CC2",
+  "CC3",
+  "CC4",
+  "CC6",
+  "CC7",
+  "CC8",
+  "CC9",
+  "CCA",
+  "CCB",
+  "CCD",
+  "CCE",
+  "CCF",
+  "CD0",
+  "CD1",
+  "CD2",
+  "CD3",
+  "CD5",
+  "CD7",
+  "CDB",
+  "CDC",
+  "CDD",
+  "CDF",
+  "CE0",
+  "CE1",
+  "CE2",
+  "CE3",
+  "CE6",
+  "CE7",
+  "CE8",
+  "CE9",
+  "CEB",
+  "CEF",
+  "CF4",
+  "CF7",
+  "CF8",
+  "CF9",
+  "CFF",
+  "D00",
+  "D01",
+  "D04",
+  "D05",
+  "D06",
+  "D07",
+  "D08",
+  "D09",
+  "D0A",
+  "D0B",
+  "D10",
+  "D11",
+  "D12",
+  "D13",
+  "D15",
+  "D17",
+  "D18",
+  "D20",
+  "D21",
+  "D22",
+  "D24",
+  "D25",
+  "D26",
+  "D27",
+  "D29",
+  "D2A",
+  "D30",
+  "D32",
+  "D33",
+  "D35",
+  "D37",
+  "D38",
+  "D40",
+  "D41",
+  "D42",
+  "D44",
+  "D47",
+  "D49",
+  "D4A",
+  "D4F",
+  "D50",
+  "D52",
+  "D54",
+  "D5F",
+  "D60",
+  "D62",
+  "D63",
+  "D65",
+  "D66",
+  "D67",
+  "D68",
+  "D69",
+  "D6A",
+  "D70",
+  "D72",
+  "D75",
+  "D76",
+  "D78",
+  "D79",
+  "D7A",
+  "D80",
+  "D84",
+  "D85",
+  "D86",
+  "D87",
+  "D8A",
+  "D8C",
+  "DF5",
+  "DF7",
+  "DF9",
+  "DFA"
+ ],
+ "names": {
+  "200": {
+   "bytes": 512,
+   "name": "CNewCCMessage"
+  },
+  "203": {
+   "bytes": 515,
+   "name": "CRequestCCMsg"
+  },
+  "204": {
+   "bytes": 516,
+   "name": "CCRolle"
+  },
+  "205": {
+   "bytes": 517,
+   "name": "CCCRolleID"
+  },
+  "210": {
+   "bytes": 528,
+   "name": "CHandBrakeLight"
+  },
+  "21F": {
+   "bytes": 543,
+   "name": "CTerminalStatus"
+  },
+  "220": {
+   "bytes": 544,
+   "name": "CClampStatus"
+  },
+  "221": {
+   "bytes": 545,
+   "name": "CarSpeed"
+  },
+  "222": {
+   "bytes": 546,
+   "name": "Dimmer"
+  },
+  "224": {
+   "bytes": 548,
+   "name": "CIgnitionKey"
+  },
+  "227": {
+   "bytes": 551,
+   "name": "CDippedBeam"
+  },
+  "228": {
+   "bytes": 552,
+   "name": "GearBox"
+  },
+  "229": {
+   "bytes": 553,
+   "name": "CDrivingCondition"
+  },
+  "22B": {
+   "bytes": 555,
+   "name": "CEngineStatus"
+  },
+  "22C": {
+   "bytes": 556,
+   "name": "CReverseGear"
+  },
+  "22D": {
+   "bytes": 557,
+   "name": "CCurrentUnitsStatus"
+  },
+  "22E": {
+   "bytes": 558,
+   "name": "COilDipstick"
+  },
+  "22F": {
+   "bytes": 559,
+   "name": "COilDipstick2"
+  },
+  "232": {
+   "bytes": 562,
+   "name": "CPDCAcousticMessage"
+  },
+  "240": {
+   "bytes": 576,
+   "name": "CTypeVehicle"
+  },
+  "241": {
+   "bytes": 577,
+   "name": "CTypeCountry"
+  },
+  "300": {
+   "bytes": 768,
+   "name": "CCBSDataServiceList"
+  },
+  "302": {
+   "bytes": 770,
+   "name": "CRequestCBSServiceHint"
+  },
+  "303": {
+   "bytes": 771,
+   "name": "CCBSServiceHint"
+  },
+  "305": {
+   "bytes": 773,
+   "name": "CConsumptionValueECOa"
+  },
+  "306": {
+   "bytes": 774,
+   "name": "CConsumptionValueECOb"
+  },
+  "307": {
+   "bytes": 775,
+   "name": "CConsumptionValueECOc"
+  },
+  "308": {
+   "bytes": 776,
+   "name": "CConsumptionValueRegularA"
+  },
+  "30A": {
+   "bytes": 778,
+   "name": "CConsumptionValueRegularC"
+  },
+  "3AB": {
+   "bytes": 939,
+   "name": "CConsumptionAverageElectricVehicle"
+  },
+  "409": {
+   "bytes": 1033,
+   "name": "CParkingBrake2"
+  },
+  "410": {
+   "bytes": 1040,
+   "name": "CEnergyStatus"
+  },
+  "420": {
+   "bytes": 1056,
+   "name": "CErrorMemoryLock"
+  },
+  "500": {
+   "bytes": 1280,
+   "name": "CActiveCCMessage"
+  },
+  "501": {
+   "bytes": 1281,
+   "name": "CExtendedCCMessage"
+  },
+  "502": {
+   "bytes": 1282,
+   "name": "CMenuCCMessage"
+  },
+  "503": {
+   "bytes": 1283,
+   "name": "CStandardCCMessage"
+  },
+  "504": {
+   "bytes": 1284,
+   "name": "CKombiExternalDisplay"
+  },
+  "505": {
+   "bytes": 1285,
+   "name": "COperationBordcomputer"
+  },
+  "506": {
+   "bytes": 1286,
+   "name": "Timer"
+  },
+  "507": {
+   "bytes": 1287,
+   "name": "CBordcomputerArrival"
+  },
+  "508": {
+   "bytes": 1288,
+   "name": "TimeDate"
+  },
+  "509": {
+   "bytes": 1289,
+   "name": "CBordcomputerAverage"
+  },
+  "50B": {
+   "bytes": 1291,
+   "name": "CPercentageLongitudinalGradientRoadway"
+  },
+  "50C": {
+   "bytes": 1292,
+   "name": "CActualValueTransverseGradientRoadway"
+  },
+  "50D": {
+   "bytes": 1293,
+   "name": "CFrontAxleSteeringAngle"
+  },
+  "510": {
+   "bytes": 1296,
+   "name": "CBordcomputerTravelStart"
+  },
+  "511": {
+   "bytes": 1297,
+   "name": "CBordcomputerTravelData"
+  },
+  "512": {
+   "bytes": 1298,
+   "name": "CRangeTankStatus"
+  },
+  "514": {
+   "bytes": 1300,
+   "name": "CStopwatch"
+  },
+  "515": {
+   "bytes": 1301,
+   "name": "CShowTimeDate"
+  },
+  "516": {
+   "bytes": 1302,
+   "name": "CUnitSpeedSpeedometer"
+  },
+  "517": {
+   "bytes": 1303,
+   "name": "CCalculatedNaviKI"
+  },
+  "518": {
+   "bytes": 1304,
+   "name": "ECORange"
+  },
+  "543": {
+   "bytes": 1347,
+   "name": "CBordcomputerStatus2"
+  },
+  "550": {
+   "bytes": 1360,
+   "name": "CBordcomputerElectricData"
+  },
+  "601": {
+   "bytes": 1537,
+   "name": "CAutomaticServiceCallTrigger"
+  },
+  "602": {
+   "bytes": 1538,
+   "name": "CAutomaticServiceCallTriggerExt"
+  },
+  "610": {
+   "bytes": 1552,
+   "name": "RSE_Mid"
+  },
+  "620": {
+   "bytes": 1568,
+   "name": "CSteeringAngleDriver"
+  },
+  "621": {
+   "bytes": 1569,
+   "name": "CCarSpeed2"
+  },
+  "622": {
+   "bytes": 1570,
+   "name": "CLongitudinalAccelerationMassCenter"
+  },
+  "623": {
+   "bytes": 1571,
+   "name": "CLateralAccelerationMassCenter"
+  },
+  "624": {
+   "bytes": 1572,
+   "name": "CYawVelocityVehicle"
+  },
+  "625": {
+   "bytes": 1573,
+   "name": "CCheckSpeedInfo2"
+  },
+  "626": {
+   "bytes": 1574,
+   "name": "CDrivingCondition2"
+  },
+  "627": {
+   "bytes": 1575,
+   "name": "CYawVelocityVehicleRaw"
+  },
+  "628": {
+   "bytes": 1576,
+   "name": "CGradientRoadway"
+  },
+  "700": {
+   "bytes": 1792,
+   "name": "CBOSExternalDisplay"
+  },
+  "701": {
+   "bytes": 1793,
+   "name": "CTerminCBS"
+  },
+  "702": {
+   "bytes": 1794,
+   "name": "CKombiSelection"
+  },
+  "720": {
+   "bytes": 1824,
+   "name": "CLightStatus"
+  },
+  "721": {
+   "bytes": 1825,
+   "name": "CPositionFoldingtopCabrioStatus"
+  },
+  "722": {
+   "bytes": 1826,
+   "name": "CAudibleRequestInstrument"
+  },
+  "723": {
+   "bytes": 1827,
+   "name": "CReceiptInstrumentRequest"
+  },
+  "800": {
+   "bytes": 2048,
+   "name": "CControlParkConsumer"
+  },
+  "801": {
+   "bytes": 2049,
+   "name": "CRequestParkConsumer"
+  },
+  "900": {
+   "bytes": 2304,
+   "name": "CPowerFollowUpTime"
+  },
+  "901": {
+   "bytes": 2305,
+   "name": "CFollowUpTimeClampR"
+  },
+  "902": {
+   "bytes": 2306,
+   "name": "CVehicleState"
+  },
+  "920": {
+   "bytes": 2336,
+   "name": "CSecondsCounterSysFct"
+  },
+  "C00": {
+   "bytes": 3072,
+   "name": "CCurrentUnitsConfig"
+  },
+  "C01": {
+   "bytes": 3073,
+   "name": "CTyresStatus"
+  },
+  "C02": {
+   "bytes": 3074,
+   "name": "CTyrePressure"
+  },
+  "C03": {
+   "bytes": 3075,
+   "name": "CIDriveFASControl"
+  },
+  "C04": {
+   "bytes": 3076,
+   "name": "CIDriveFASStatus"
+  },
+  "C06": {
+   "bytes": 3078,
+   "name": "CLCDLuminance2"
+  },
+  "C09": {
+   "bytes": 3081,
+   "name": "CTyreTemperature"
+  },
+  "C0A": {
+   "bytes": 3082,
+   "name": "CPowerConsumer"
+  },
+  "C0B": {
+   "bytes": 3083,
+   "name": "CPowerSupplyState"
+  },
+  "C0C": {
+   "bytes": 3084,
+   "name": "CStatusDriveVehicle"
+  },
+  "C0D": {
+   "bytes": 3085,
+   "name": "CSnowChainControl"
+  },
+  "C0E": {
+   "bytes": 3086,
+   "name": "CSnowChainStatus"
+  },
+  "C0F": {
+   "bytes": 3087,
+   "name": "CShadowingRoof"
+  },
+  "C10": {
+   "bytes": 3088,
+   "name": "CVehicleDynamicHistoryTable"
+  },
+  "C11": {
+   "bytes": 3089,
+   "name": "CVehicleDynamicHistoryTableConfig"
+  },
+  "C12": {
+   "bytes": 3090,
+   "name": "CCurrentUnitsStatusExt"
+  },
+  "C13": {
+   "bytes": 3091,
+   "name": "CIDriveFASControlExt"
+  },
+  "C14": {
+   "bytes": 3092,
+   "name": "CIDriveFASStatusExt"
+  },
+  "C15": {
+   "bytes": 3093,
+   "name": "ConfigHK"
+  },
+  "C16": {
+   "bytes": 3094,
+   "name": "CConfigZVExt"
+  },
+  "C18": {
+   "bytes": 3096,
+   "name": "CTyreState"
+  },
+  "C19": {
+   "bytes": 3097,
+   "name": "Sunblind"
+  },
+  "C1A": {
+   "bytes": 3098,
+   "name": "CChildSafetyLock"
+  },
+  "C1B": {
+   "bytes": 3099,
+   "name": "CFunctionConsumer"
+  },
+  "C1C": {
+   "bytes": 3100,
+   "name": "CA4AFDRControl"
+  },
+  "C1E": {
+   "bytes": 3102,
+   "name": "CNewCurrentUnitsConfigExt"
+  },
+  "C1F": {
+   "bytes": 3103,
+   "name": "CNewCurrentUnitsStatusExt"
+  },
+  "C20": {
+   "bytes": 3104,
+   "name": "CConfigDWA"
+  },
+  "C21": {
+   "bytes": 3105,
+   "name": "Sunroof2"
+  },
+  "C22": {
+   "bytes": 3106,
+   "name": "CLongitudinalGradientRoadway"
+  },
+  "C23": {
+   "bytes": 3107,
+   "name": "COffroadMeter"
+  },
+  "C31": {
+   "bytes": 3121,
+   "name": "CDayNight_ChangeOver"
+  },
+  "C35": {
+   "bytes": 3125,
+   "name": "ConfigLM"
+  },
+  "C36": {
+   "bytes": 3126,
+   "name": "CConfigLMExt"
+  },
+  "C37": {
+   "bytes": 3127,
+   "name": "TimerExt"
+  },
+  "C38": {
+   "bytes": 3128,
+   "name": "CConfigLMExt2"
+  },
+  "C39": {
+   "bytes": 3129,
+   "name": "CDisplayElectricalPowerDistribution"
+  },
+  "C3A": {
+   "bytes": 3130,
+   "name": "CDisplayRangeElectricVehicle"
+  },
+  "C3B": {
+   "bytes": 3131,
+   "name": "CRangeCalculation2"
+  },
+  "C3D": {
+   "bytes": 3133,
+   "name": "CRouteDestinationElectricHybrid"
+  },
+  "C3E": {
+   "bytes": 3134,
+   "name": "CRangeMapInformation"
+  },
+  "C42": {
+   "bytes": 3138,
+   "name": "CDrivingStyleCenterIcon"
+  },
+  "C50": {
+   "bytes": 3152,
+   "name": "CConfigSMFAMode"
+  },
+  "C51": {
+   "bytes": 3153,
+   "name": "CConfigSMFAModeExt"
+  },
+  "C6F": {
+   "bytes": 3183,
+   "name": "CM_DriveTwoAudibleMessage"
+  },
+  "C72": {
+   "bytes": 3186,
+   "name": "CM_DriveTwo"
+  },
+  "C73": {
+   "bytes": 3187,
+   "name": "CVehicleDynamic"
+  },
+  "C74": {
+   "bytes": 3188,
+   "name": "CVehicleDynamicConfig"
+  },
+  "C75": {
+   "bytes": 3189,
+   "name": "CChassisNumber"
+  },
+  "C76": {
+   "bytes": 3190,
+   "name": "CDisplayStatusDSC"
+  },
+  "C77": {
+   "bytes": 3191,
+   "name": "CWheelTorque"
+  },
+  "C78": {
+   "bytes": 3192,
+   "name": "CStatePushButtonDSC"
+  },
+  "C79": {
+   "bytes": 3193,
+   "name": "CVehicleDynamicConfigExt"
+  },
+  "C7A": {
+   "bytes": 3194,
+   "name": "CVehicleDynamicEngineScaling"
+  },
+  "C7B": {
+   "bytes": 3195,
+   "name": "CVehicleDynamicEngine"
+  },
+  "C7C": {
+   "bytes": 3196,
+   "name": "CVehicleDynamicSwitchHMI"
+  },
+  "C80": {
+   "bytes": 3200,
+   "name": "CRemoteControlDoor"
+  },
+  "C81": {
+   "bytes": 3201,
+   "name": "CRemoteControlSignals"
+  },
+  "C82": {
+   "bytes": 3202,
+   "name": "ZVStatus"
+  },
+  "C83": {
+   "bytes": 3203,
+   "name": "CVehicleDoorSwitchState"
+  },
+  "C85": {
+   "bytes": 3205,
+   "name": "CIgnitionKeyControl"
+  },
+  "C90": {
+   "bytes": 3216,
+   "name": "CTrailerStatus"
+  },
+  "C91": {
+   "bytes": 3217,
+   "name": "CTrailerStatus2"
+  },
+  "C95": {
+   "bytes": 3221,
+   "name": "CDrivingStyleDisplay"
+  },
+  "C96": {
+   "bytes": 3222,
+   "name": "CDisplayMileageSailing"
+  },
+  "C97": {
+   "bytes": 3223,
+   "name": "CECORangeWon"
+  },
+  "C98": {
+   "bytes": 3224,
+   "name": "CAlwaysOpenTimerZIN"
+  },
+  "C99": {
+   "bytes": 3225,
+   "name": "CAlwaysOpenTimerReset"
+  },
+  "C9A": {
+   "bytes": 3226,
+   "name": "CWelcomeAnimation"
+  },
+  "CA0": {
+   "bytes": 3232,
+   "name": "CEfficiencyValueElectricVehicle1"
+  },
+  "CA1": {
+   "bytes": 3233,
+   "name": "CEfficiencyValueElectricVehicle2"
+  },
+  "CA2": {
+   "bytes": 3234,
+   "name": "CEfficiencyValueElectricVehicle3"
+  },
+  "CA3": {
+   "bytes": 3235,
+   "name": "CEfficiencyValueHybrid1"
+  },
+  "CA5": {
+   "bytes": 3237,
+   "name": "CEfficiencyValueHybrid3"
+  },
+  "CA6": {
+   "bytes": 3238,
+   "name": "CHUDSelection2"
+  },
+  "CA7": {
+   "bytes": 3239,
+   "name": "CKombiSelection2"
+  },
+  "CA8": {
+   "bytes": 3240,
+   "name": "CKombiSelectionAvailability"
+  },
+  "CAD": {
+   "bytes": 3245,
+   "name": "COccupyingSeatPS"
+  },
+  "CAE": {
+   "bytes": 3246,
+   "name": "CColorSwitch"
+  },
+  "CB0": {
+   "bytes": 3248,
+   "name": "CTeleServiceBatteryGuardTrigger"
+  },
+  "CB1": {
+   "bytes": 3249,
+   "name": "CBeltLockSeatOccupancyPS"
+  },
+  "CB2": {
+   "bytes": 3250,
+   "name": "CValueSpeedIndicator"
+  },
+  "CB5": {
+   "bytes": 3253,
+   "name": "CHandBrake"
+  },
+  "CB8": {
+   "bytes": 3256,
+   "name": "CEngineTemperature"
+  },
+  "CBD": {
+   "bytes": 3261,
+   "name": "Sunroof"
+  },
+  "CC0": {
+   "bytes": 3264,
+   "name": "A4ALids"
+  },
+  "CC2": {
+   "bytes": 3266,
+   "name": "CGearIndicator"
+  },
+  "CC3": {
+   "bytes": 3267,
+   "name": "CInjectionVolume"
+  },
+  "CC4": {
+   "bytes": 3268,
+   "name": "CTypeClassPerformance"
+  },
+  "CC6": {
+   "bytes": 3270,
+   "name": "CSeatOccupancy"
+  },
+  "CC8": {
+   "bytes": 3272,
+   "name": "CIntensityRain"
+  },
+  "CCA": {
+   "bytes": 3274,
+   "name": "Indicate"
+  },
+  "CCF": {
+   "bytes": 3279,
+   "name": "CA4ADriverBrake"
+  },
+  "CD0": {
+   "bytes": 3280,
+   "name": "CEngineSpeed2"
+  },
+  "CD1": {
+   "bytes": 3281,
+   "name": "CActualValueTorque2"
+  },
+  "CD3": {
+   "bytes": 3283,
+   "name": "CAngleAcceleratorPedal2"
+  },
+  "CD4": {
+   "bytes": 3284,
+   "name": "CSwitchClutch2"
+  },
+  "CD5": {
+   "bytes": 3285,
+   "name": "CRequestSpeed"
+  },
+  "CD7": {
+   "bytes": 3287,
+   "name": "CPushButtonMSA2"
+  },
+  "CD8": {
+   "bytes": 3288,
+   "name": "CBeltContacts2"
+  },
+  "CD9": {
+   "bytes": 3289,
+   "name": "Battery2"
+  },
+  "CDA": {
+   "bytes": 3290,
+   "name": "CStateDisplayedCCMessage"
+  },
+  "CDB": {
+   "bytes": 3291,
+   "name": "CTractionRequirementRecognition"
+  },
+  "CDC": {
+   "bytes": 3292,
+   "name": "CVehicleMass"
+  },
+  "CDD": {
+   "bytes": 3293,
+   "name": "CKeySearchRequest"
+  },
+  "CDE": {
+   "bytes": 3294,
+   "name": "CKeySearchState"
+  },
+  "CDF": {
+   "bytes": 3295,
+   "name": "CSpeedLimitChangeWarning"
+  },
+  "CE0": {
+   "bytes": 3296,
+   "name": "CA4AWindowRegulatorPSD"
+  },
+  "CE1": {
+   "bytes": 3297,
+   "name": "CA4AWindowRegulatorDRD"
+  },
+  "CE2": {
+   "bytes": 3298,
+   "name": "CA4AWindowRegulatorDRDR"
+  },
+  "CE3": {
+   "bytes": 3299,
+   "name": "CA4AWindowRegulatorPSDR"
+  },
+  "CE4": {
+   "bytes": 3300,
+   "name": "SCRState"
+  },
+  "CE5": {
+   "bytes": 3301,
+   "name": "CTeleServiceHVBatteryGuardTrigger"
+  },
+  "CE6": {
+   "bytes": 3302,
+   "name": "CVZAAvailability"
+  },
+  "CE7": {
+   "bytes": 3303,
+   "name": "CHighSpeedCarAccessState"
+  },
+  "CE8": {
+   "bytes": 3304,
+   "name": "COilTemperature"
+  },
+  "CE9": {
+   "bytes": 3305,
+   "name": "CStateVirtualBattery"
+  },
+  "CEA": {
+   "bytes": 3306,
+   "name": "CSHDConfiguration"
+  },
+  "CEB": {
+   "bytes": 3307,
+   "name": "SHDState"
+  },
+  "CEC": {
+   "bytes": 3308,
+   "name": "CFESDriveDynamics"
+  },
+  "CED": {
+   "bytes": 3309,
+   "name": "CFESInterior"
+  },
+  "CEE": {
+   "bytes": 3310,
+   "name": "CFESDriveStrategy"
+  },
+  "CEF": {
+   "bytes": 3311,
+   "name": "CFESDisplay"
+  },
+  "CF0": {
+   "bytes": 3312,
+   "name": "CFESVehicleDynamicSwitchHMI"
+  },
+  "CF1": {
+   "bytes": 3313,
+   "name": "CDSCSwitchHMI"
+  },
+  "CF2": {
+   "bytes": 3314,
+   "name": "MSystems"
+  },
+  "CF3": {
+   "bytes": 3315,
+   "name": "CM_DriveTwo2"
+  },
+  "CF7": {
+   "bytes": 3319,
+   "name": "CIDriveFASControlExt2"
+  },
+  "CF8": {
+   "bytes": 3320,
+   "name": "CIDriveFASStatusExt2"
+  },
+  "CF9": {
+   "bytes": 3321,
+   "name": "CDACControl"
+  },
+  "CFA": {
+   "bytes": 3322,
+   "name": "CTargetTyrePressure"
+  },
+  "CFB": {
+   "bytes": 3323,
+   "name": "CWinterTyre"
+  },
+  "CFC": {
+   "bytes": 3324,
+   "name": "CSummerTyre"
+  },
+  "CFD": {
+   "bytes": 3325,
+   "name": "CRearAxleTyre"
+  },
+  "CFE": {
+   "bytes": 3326,
+   "name": "CFrontAxleTyre"
+  },
+  "CFF": {
+   "bytes": 3327,
+   "name": "CAvailableTypeTyreList"
+  },
+  "D00": {
+   "bytes": 3328,
+   "name": "CChassisControl2"
+  },
+  "D01": {
+   "bytes": 3329,
+   "name": "CStateStandstillFunctions"
+  },
+  "D02": {
+   "bytes": 3330,
+   "name": "PWFCKM"
+  },
+  "D05": {
+   "bytes": 3333,
+   "name": "CStateMDriveButtonMiko"
+  },
+  "D06": {
+   "bytes": 3334,
+   "name": "CValueSpeedIndicator2"
+  },
+  "D08": {
+   "bytes": 3336,
+   "name": "CConfigZVExt2"
+  },
+  "D09": {
+   "bytes": 3337,
+   "name": "CIDriveFASExt"
+  },
+  "D12": {
+   "bytes": 3346,
+   "name": "CConfigZVExt3"
+  },
+  "D13": {
+   "bytes": 3347,
+   "name": "CIDriveFASControlExt3"
+  },
+  "D14": {
+   "bytes": 3348,
+   "name": "CIDriveFASExt2"
+  },
+  "D15": {
+   "bytes": 3349,
+   "name": "CConfigLM2"
+  },
+  "D17": {
+   "bytes": 3351,
+   "name": "CDisplayWaterInjection"
+  },
+  "D19": {
+   "bytes": 3353,
+   "name": "CColorSwitch2"
+  }
+ },
+ "probed_in_dump": [
+  "21F",
+  "222",
+  "224",
+  "227",
+  "22B",
+  "22F",
+  "232",
+  "240",
+  "410",
+  "420",
+  "50C",
+  "620",
+  "628",
+  "701",
+  "720",
+  "800",
+  "900",
+  "902",
+  "920",
+  "C06",
+  "C09",
+  "C0B",
+  "C18",
+  "C31",
+  "C35",
+  "C38",
+  "C50",
+  "C6F",
+  "C75",
+  "C7A",
+  "C90",
+  "CA0",
+  "CB0",
+  "CB5",
+  "CB8",
+  "CBD",
+  "CC0",
+  "CC2",
+  "CC6",
+  "CCA",
+  "CCF",
+  "CD3",
+  "CD7",
+  "CDC",
+  "CE0",
+  "CE7",
+  "CE9",
+  "D08",
+  "D10",
+  "D12"
+ ],
+ "unprobed": [
+  "001",
+  "002",
+  "003",
+  "005",
+  "006",
+  "050",
+  "051",
+  "053",
+  "055",
+  "080",
+  "082",
+  "090",
+  "095",
+  "100",
+  "104",
+  "105",
+  "110",
+  "114",
+  "115",
+  "116",
+  "117",
+  "120",
+  "121",
+  "130",
+  "133",
+  "134",
+  "135",
+  "137",
+  "200",
+  "201",
+  "202",
+  "203",
+  "204",
+  "205",
+  "206",
+  "207",
+  "20C",
+  "20E",
+  "20F",
+  "210",
+  "211",
+  "212",
+  "21E",
+  "220",
+  "223",
+  "225",
+  "229",
+  "22E",
+  "230",
+  "231",
+  "233",
+  "235",
+  "237",
+  "238",
+  "23C",
+  "23D",
+  "242",
+  "243",
+  "244",
+  "245",
+  "248",
+  "249",
+  "250",
+  "251",
+  "252",
+  "253",
+  "255",
+  "256",
+  "258",
+  "25A",
+  "25B",
+  "260",
+  "261",
+  "262",
+  "263",
+  "265",
+  "271",
+  "273",
+  "274",
+  "277",
+  "27A",
+  "27D",
+  "400",
+  "401",
+  "402",
+  "403",
+  "40A",
+  "40B",
+  "411",
+  "412",
+  "415",
+  "421",
+  "422",
+  "423",
+  "424",
+  "426",
+  "427",
+  "428",
+  "430",
+  "431",
+  "432",
+  "433",
+  "434",
+  "435",
+  "440",
+  "441",
+  "443",
+  "444",
+  "445",
+  "446",
+  "447",
+  "449",
+  "44A",
+  "44D",
+  "44E",
+  "450",
+  "451",
+  "452",
+  "453",
+  "454",
+  "455",
+  "456",
+  "457",
+  "458",
+  "459",
+  "461",
+  "463",
+  "464",
+  "465",
+  "469",
+  "46A",
+  "46B",
+  "470",
+  "471",
+  "472",
+  "473",
+  "474",
+  "476",
+  "477",
+  "478",
+  "47A",
+  "47C",
+  "47D",
+  "480",
+  "481",
+  "482",
+  "490",
+  "491",
+  "493",
+  "4A7",
+  "4A8",
+  "4AA",
+  "4AC",
+  "4AD",
+  "4AE",
+  "4F0",
+  "4F1",
+  "500",
+  "503",
+  "504",
+  "508",
+  "509",
+  "50E",
+  "510",
+  "511",
+  "514",
+  "516",
+  "517",
+  "531",
+  "536",
+  "551",
+  "555",
+  "55A",
+  "55B",
+  "627",
+  "629",
+  "700",
+  "702",
+  "703",
+  "704",
+  "710",
+  "711",
+  "722",
+  "741",
+  "743",
+  "745",
+  "746",
+  "801",
+  "810",
+  "812",
+  "821",
+  "822",
+  "901",
+  "903",
+  "905",
+  "906",
+  "921",
+  "A00",
+  "A02",
+  "C00",
+  "C01",
+  "C02",
+  "C03",
+  "C04",
+  "C05",
+  "C07",
+  "C08",
+  "C0A",
+  "C0E",
+  "C0F",
+  "C10",
+  "C11",
+  "C13",
+  "C14",
+  "C15",
+  "C16",
+  "C17",
+  "C19",
+  "C1A",
+  "C1C",
+  "C1D",
+  "C1E",
+  "C1F",
+  "C20",
+  "C21",
+  "C22",
+  "C23",
+  "C25",
+  "C26",
+  "C28",
+  "C2A",
+  "C2B",
+  "C2C",
+  "C2D",
+  "C2E",
+  "C2F",
+  "C30",
+  "C32",
+  "C34",
+  "C36",
+  "C37",
+  "C39",
+  "C3A",
+  "C40",
+  "C41",
+  "C43",
+  "C49",
+  "C4B",
+  "C4C",
+  "C4F",
+  "C51",
+  "C52",
+  "C53",
+  "C54",
+  "C58",
+  "C5D",
+  "C60",
+  "C61",
+  "C63",
+  "C64",
+  "C66",
+  "C68",
+  "C6B",
+  "C70",
+  "C71",
+  "C76",
+  "C7C",
+  "C7E",
+  "C80",
+  "C81",
+  "C84",
+  "C85",
+  "C86",
+  "C89",
+  "C8A",
+  "C8B",
+  "C8D",
+  "C8E",
+  "C92",
+  "C96",
+  "C97",
+  "C98",
+  "CA3",
+  "CA8",
+  "CA9",
+  "CAD",
+  "CAE",
+  "CB2",
+  "CB6",
+  "CB7",
+  "CB9",
+  "CBE",
+  "CC1",
+  "CC3",
+  "CC4",
+  "CC7",
+  "CC8",
+  "CC9",
+  "CCB",
+  "CCD",
+  "CCE",
+  "CD0",
+  "CD1",
+  "CD2",
+  "CD5",
+  "CDB",
+  "CDD",
+  "CDF",
+  "CE1",
+  "CE2",
+  "CE3",
+  "CE6",
+  "CE8",
+  "CEB",
+  "CEF",
+  "CF4",
+  "CF7",
+  "CF8",
+  "CF9",
+  "CFF",
+  "D00",
+  "D01",
+  "D04",
+  "D05",
+  "D06",
+  "D07",
+  "D09",
+  "D0A",
+  "D0B",
+  "D11",
+  "D13",
+  "D15",
+  "D17",
+  "D18",
+  "D20",
+  "D21",
+  "D22",
+  "D24",
+  "D25",
+  "D26",
+  "D27",
+  "D29",
+  "D2A",
+  "D30",
+  "D32",
+  "D33",
+  "D35",
+  "D37",
+  "D38",
+  "D40",
+  "D41",
+  "D42",
+  "D44",
+  "D47",
+  "D49",
+  "D4A",
+  "D4F",
+  "D50",
+  "D52",
+  "D54",
+  "D5F",
+  "D60",
+  "D62",
+  "D63",
+  "D65",
+  "D66",
+  "D67",
+  "D68",
+  "D69",
+  "D6A",
+  "D70",
+  "D72",
+  "D75",
+  "D76",
+  "D78",
+  "D79",
+  "D7A",
+  "D80",
+  "D84",
+  "D85",
+  "D86",
+  "D87",
+  "D8A",
+  "D8C",
+  "DF5",
+  "DF7",
+  "DF9",
+  "DFA"
+ ]
+}

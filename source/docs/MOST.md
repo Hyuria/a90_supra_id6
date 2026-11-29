@@ -33,7 +33,7 @@ The workers switch transport before sending a control request. A rejected or unc
 
 ## What goes over MOST
 
-- Only the DME (`0x12`). The reference EGS transmission temperature (`DA12`) cannot be read on MOST, which is why this fork reads the A90's DME-side `4650` instead ([A90.md](A90.md)); the ethanol read (`2C 88 01`) stays blank on MOST either way.
+- Not only the DME. ECU `0x18` is reachable: on the A90 the gearbox answered `0x6000` 3 of 3 and `0xF190` 9 of 10 through the tunnel, and `0x37` answered `0xF190` 3 of 3. The guard that refused any ECU but `0x12` has been removed. The reference EGS transmission temperature (`DA12`) is refused by that car's EGS itself, not by the tunnel. The ethanol read (`2C 88 01`) stays blank on MOST: `0x2C` is refused by the gateway ([A90-NBTEVO.md](A90-NBTEVO.md)).
 - Requests use routine `0x0F0B` on FBlock `0x06`, instance `0xF0`, FktID `0x050`, with diagnostic source `0x63`, through `DSYSMOSTServer`.
 - A request waits the larger of its own timeout and 2 s. A pending reply extends that up to 5 s in all.
 - A reply holds at most 512 bytes, about 127 fault codes. A longer code reply is dropped and shows "No valid code response". A reply that fills all 512 bytes adds "More codes may exist".
@@ -54,7 +54,7 @@ Workers share the loopback diagnostics lease, as they do on HSFZ. On MOST a loop
 - On our own car (2018 320i, N20, NBT EVO), the same tunnel worked fine in our own custom port for DME `22` reads with nothing plugged into OBD.
 - OBD `01`, `2F` (maps, exhaust flap, Max Cooling), `19`/`14` and the session change `10` before a refused clear are untested over MOST.
 - Two DSI clients at once are untested on a car. This can happen briefly on page switches.
-- This port has not run on a car. On the NBT EVO simulator every worker loaded the DSI library, connected to `DSYSMOSTServer` and got "no target", because the simulator has no tunnel. Two workers opened DSI at the same time there and closed cleanly.
+- This port runs on a car: on the A90 the tunnel opens, DSI attaches, and reads decode. See [A90-NBTEVO.md](A90-NBTEVO.md). On the NBT EVO simulator every worker loaded the DSI library, connected to `DSYSMOSTServer` and got "no target", because the simulator has no tunnel. Two workers opened DSI at the same time there and closed cleanly.
 
 ## Host tests
 

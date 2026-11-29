@@ -1,14 +1,14 @@
 # Reference signal definitions
 
-This fork reads the A90 Supra's own DIDs; see [A90.md](A90.md) for how each was validated and for the two reference DIDs that do not work on that car. The table below is what the current source requests. These are not a compatibility list for other engines. Requests use HSFZ TCP port 6801 and UDS service `22` unless marked OBD. Positive UDS replies start with `62` plus the requested DID. The table describes the data bytes after that prefix.
+This fork reads the A90 Supra's own DIDs; see [A90-NBTEVO.md](A90-NBTEVO.md) for how each was validated and for the two reference DIDs that do not work on that car. The table below is what the current source requests. These are not a compatibility list for other engines. Requests use HSFZ TCP port 6801 and UDS service `22` unless marked OBD. Positive UDS replies start with `62` plus the requested DID. The table describes the data bytes after that prefix.
 
 | Display | ECU | DID or PID | Reference conversion |
 | --- | --- | --- | --- |
 | Boost | DME `12` | `4205` and `4201` | Two big-endian bytes each. Absolute kPa is raw ÷ 128, ambient kPa is raw ÷ 256. The collector subtracts ambient and converts to psi. |
 | AFR | DME `12` | `5889` | Two bytes. Lambda is raw × 16 ÷ 65535, then converted to gasoline-equivalent AFR. |
 | Oil temp | DME `12` | `4402` | Two big-endian bytes, raw × 0.75 − 48 °C. Takes the slot the reference profile used for ignition timing (`4A49`), which answers `FFFF` on the A90. |
-| Intake air | DME `12` | `580F` | One byte, raw × 0.75 − 48 °C. `FF` is rejected. |
-| Transmission temperature | DME `12` | `4650` | One byte, raw × 0.75 − 48 °C. `FF` is rejected. The reference `DA12` on the EGS is not used: the MOST tunnel will not carry ECU `18`. |
+| Intake air | DME `12` | `581E`, with `580F` as an alternate | One byte, raw × 0.75 − 48 °C. `FF` is rejected. |
+| Transmission temperature | EGS `18` | `6000` | One byte, raw − 40 °C. `FF` is rejected. Measured on the A90 against a cold and a warm reference. The MOST tunnel does carry ECU `18`; the earlier claim that it could not was wrong, and the DME-side `4650` it forced is superseded. The reference `DA12` is refused by this car's EGS. |
 | Rail pressure | DME `12` | `56D7` | Two big-endian bytes, raw ÷ 50 bar. |
 | Oil pressure | DME `12` | `586F` | Two big-endian bytes, raw ÷ 1000 bar. |
 | Coolant temperature | DME `12` | `4300`, OBD `01 05` fallback | Two big-endian bytes, raw ÷ 10 − 273.15 °C. OBD fallback is one byte minus 40 °C. |
