@@ -127,6 +127,10 @@ class TransportTest(unittest.TestCase):
                             # is why every DID tile went blank on the car while the two
                             # CDS-fed ones survived.
                             result = bytes([ecu, 0xF4, 0x7F, 0x22, 0x21])
+                        elif mode == "dead_dme" and ecu == 0x12:
+                            # The A90 on 2026-11-29: the DME refuses every tunnel request while
+                            # the gearbox answers normally.
+                            result = bytes([ecu, 0xF4, 0x7F, req[2], 0x21])
                         elif ((mode == "rail_fallback" and did == 0x56D7) or
                                 (mode == "no_trans" and did == 0x6000) or
                                 (mode == "no_afr" and did == 0x5889)):
@@ -238,6 +242,25 @@ class TransportTest(unittest.TestCase):
         self.assertTrue(int(packet[3]) & trans,
                         "a busy module must not blank the tile; mask=%s" % packet[3])
         self.assertAlmostEqual(float(packet[13]), 69.0)   # 0x6d -> 109 - 40
+
+    def test_dead_dme_does_not_starve_the_gearbox(self):
+        """An ECU that stops answering is parked so it cannot monopolise the gateway.
+
+        On the car the DME answered 0 of 5 isolated reads while the gearbox answered 5 of 5; in a
+        full scan the gearbox then decoded nothing, because the dead DME was re-asked almost
+        continuously and the gateway refused whatever came next as busy. Before parking, every
+        DME DID came round again after its own 2 s back-off, so the DME request count grew with
+        the run length. After it, the DME gets ECU_FAIL_LIMIT requests, then one probe per
+        ECU_PARK_MS, and the gearbox keeps decoding.
+        """
+        trans = 1 << 4
+        packet, requests, err = self.run_collector("dead_dme", cycles=120)
+        dme = [r for r in requests if len(r) >= 3 and r[1] == 0x12]
+        gearbox = [r for r in requests if len(r) == 5 and r[1] == 0x18 and r[3:5] == b"\x60\x00"]
+        self.assertIn("ECU 12 parked", err)
+        self.assertLessEqual(len(dme), 6, "a dead DME must be left alone: %d requests" % len(dme))
+        self.assertGreaterEqual(len(gearbox), 2, "the gearbox must keep being read")
+        self.assertTrue(int(packet[3]) & trans, "mask=%s" % packet[3])
 
     def test_rejected_transmission_is_missing(self):
         p, _, _ = self.run_collector("no_trans")

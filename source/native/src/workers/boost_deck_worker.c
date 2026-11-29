@@ -53,6 +53,36 @@ static int decode_reply(unsigned ecu, unsigned did, const unsigned char *reply, 
     return decoded;
 }
 
+/* Per-ECU parking. On the A90 the DME stopped answering tunnel requests (0 of 5 isolated reads,
+   2026-11-29) while the gearbox answered 5 of 5 in ~45 ms. In a full scan the gearbox then decoded
+   nothing: failed DIDs were only deferred one at a time (failed_until, 2 s), so with seven DME
+   DIDs plus the OBD fallbacks the dead DME was asked again almost continuously, and a request
+   still outstanding at the gateway gets the next tunnel request refused as busy -- 157 tunnel
+   replies, every one a refusal. With the DME removed from the loop (--signals 16) the gearbox
+   decoded every ~2 s. So an ECU that fails ECU_FAIL_LIMIT reads in a row is left alone for
+   ECU_PARK_MS; after that, the next read of it is a probe that either un-parks it or re-parks it.
+   Only -3 counts: 0 means the module answered, which proves it is reachable. */
+enum { ECU_FAIL_LIMIT = 3, ECU_PARK_MS = 10000 };
+static unsigned char ecu_fails[256];
+static uint64_t ecu_park_until[256];
+static int ecu_parked(unsigned ecu, uint64_t now) { return now < ecu_park_until[ecu & 0xff]; }
+static void ecu_outcome(unsigned ecu, int rc) {
+    ecu &= 0xff;
+    if (rc == -3) {
+        if (ecu_fails[ecu] < 255) ++ecu_fails[ecu];
+        if (ecu_fails[ecu] >= ECU_FAIL_LIMIT) {
+            if (ecu_fails[ecu] == ECU_FAIL_LIMIT)
+                fprintf(stderr, "ECU %02X parked: %u reads in a row went unanswered; retrying every %u ms\n",
+                        ecu, (unsigned)ECU_FAIL_LIMIT, (unsigned)ECU_PARK_MS);
+            ecu_park_until[ecu] = bd_mono_ms() + ECU_PARK_MS;
+        }
+    } else if (rc >= 0) {
+        if (ecu_fails[ecu] >= ECU_FAIL_LIMIT) fprintf(stderr, "ECU %02X answering again\n", ecu);
+        ecu_fails[ecu] = 0;
+        ecu_park_until[ecu] = 0;
+    }
+}
+
 /* 1 decoded, 0 unavailable or refused, -1 link lost, -3 this read failed but the link is kept. */
 static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *value) {
     unsigned char request[]={0x22,(unsigned char)(did>>8),(unsigned char)did};
@@ -121,6 +151,10 @@ static int read_pid(struct diag_link *link, unsigned char pid, double *value) {
     int n=diag_link_request(link,0x12,request,2,prefix,2,reply,sizeof reply,500,&negative);
     if (n==-2) {
         fprintf(stderr,"ECU 12 PID %02X NRC %02X\n",pid,negative);
+        /* Same rule as read_did: busy, pending and no-response-from-subnet mean "ask again",
+           not "unavailable". Returning 0 blanked an OBD-sourced tile on one transient busy, and
+           would now also tell the ECU parking that the DME had answered. */
+        if (negative == 0x21 || negative == 0x25 || negative == 0x78) return -3;
         return 0;
     }
     if (n==-3) return -3;
@@ -1461,6 +1495,7 @@ int main(int argc, char **argv) {
                  * whose gearbox does not answer can drop the tile and keep the rest. */
                 if (no_trans && (dids[i] == DID_TRANS || slot_has_did(alt_dids[i], DID_TRANS))) continue;
                 if (start < failed_until[i]) continue;
+                if (ecu_parked(ecus[i], start)) continue;
                 if (!full_scan && periods[i] && start < due[i]) continue;
                 if (full_scan) due[i]=start+first_delay[i];
                 else if (periods[i]) {
@@ -1488,6 +1523,7 @@ int main(int argc, char **argv) {
                         }
                     }
                 }
+                ecu_outcome(ecus[i], rc);
                 if (rc == -3) { /* skip it for a while; a value still fresh stays shown */
                     failed_until[i] = bd_mono_ms()+read_retry_ms;
                     if (kept) {
@@ -1543,6 +1579,7 @@ int main(int argc, char **argv) {
                 if (fallback && (did_values & f.valid & (1u<<k)) &&
                     bd_mono_ms()-observed[k] < (k == BD_RAIL ? BD_STALE_MS : BD_TEMP_STALE_MS)) continue;
                 if (start < obd_due[i] || start < obd_failed_until[i]) continue;
+                if (ecu_parked(0x12, start)) continue;   /* read_pid and read_fuel_rate ask the DME */
                 if (full_scan && i && !obd_due[i] && !fallback) {
                     obd_due[i]=start+100+i*65;
                     continue;
@@ -1550,6 +1587,7 @@ int main(int argc, char **argv) {
                 obd_due[i]=start+2000;
                 rc = k == BD_FUEL_RATE ? read_fuel_rate(&link,&check_fuel_support,&fuel_supported,&v) :
                                          read_pid(&link,obd_pids[i].pid,&v);
+                ecu_outcome(0x12, rc);
                 if (rc == -3) { obd_failed_until[i]=bd_mono_ms()+read_retry_ms; continue; }
                 if (rc < 0) {
                     diag_link_drop(&link);

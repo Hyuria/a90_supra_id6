@@ -127,14 +127,34 @@ through the tunnel, even alone and with the Zestek out.** The ~2 s failures are 
 (`MOST_WAIT_MIN_MS` = 2000); the ~680 ms ones are busy retries exhausted (4 × 120 ms plus the
 requests). What is occupying or silencing the DME with the Zestek removed is unknown (section 13).
 
-**Why a full scan decodes nothing while the gearbox answers alone — read from source, pending a
-test.** The busy back-off in `most_request_link` is one per process, not one per ECU:
-`busy_streak` and `busy_quiet_until` live in `struct diag_link`. After `MOST_BUSY_STREAK` = 3
-requests exhaust their retries, every request for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero
-retries — whichever ECU it targets. So a DME that refuses everything keeps the whole link in the
-quiet window, and gearbox reads issued inside it fail in about 40 ms without a real attempt.
-Discriminator, pending: `--signals 16 --trace` (trans only, no DME DIDs) for 30 s. If trans
-decodes steadily, the per-link back-off is the mechanism and the fix is a per-ECU back-off.
+**Why a full scan decodes nothing while the gearbox answers alone — measured 2026-11-29, fixed in
+the next build.** With the DME DIDs removed from the loop (`--signals 16 --trace`, 30 s, Zestek
+out), the gearbox decoded 16 times, one read every ~2 s, payload `63`→`64`, 59→60 °C. With them in,
+it decoded none. So an unanswering DME starves every other ECU in the scan. Two mechanisms in the
+source both point that way, and the measurement does not separate them: the busy back-off in
+`most_request_link` is one per link, not per ECU (`busy_streak` / `busy_quiet_until` in
+`struct diag_link`); and refused DIDs were only deferred one at a time (`failed_until`, 2 s), so
+with seven DME DIDs plus the OBD fallbacks the DME was re-asked almost continuously, and a request
+still outstanding at the gateway gets the next tunnel request refused as busy — consistent with
+157 tunnel replies, every one a refusal.
+
+The fix parks an ECU, not a DID: after `ECU_FAIL_LIMIT` = 3 unanswered reads (`-3`) in a row, all
+of that ECU's DIDs and OBD PIDs are skipped for `ECU_PARK_MS` = 10000 ms; the next read after that
+is a probe that un-parks or re-parks it. A reply of any kind, including an NRC that means
+"unavailable", proves the module reachable and resets the count. The collector logs
+`ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms` and
+`ECU 12 answering again`. Pinned by `test_dead_dme_does_not_starve_the_gearbox` (fake gateway:
+`0x12` busy on everything, gearbox answering), which fails on the pre-fix code — there the
+collector cannot finish 120 cycles within the harness limit, because it keeps re-asking the dead
+DME. Same build: `read_pid` now treats NRC `21` / `25` / `78` as retryable (`-3`) like `read_did`;
+it returned `0` for every NRC, which blanked an OBD-sourced tile on one transient busy.
+
+**The DME stays silent with every external candidate removed.** At ~14:04, Zestek out and the
+steering wheel unplugged, `--probe 12:4402:5` again answered 0 of 5 with the same timing
+(~2.06 s, 0.68 s, ~2.38 s, 0.68 s, ~2.38 s): an unanswered request, then busy while the gateway
+waits on it. Henry reports no MHD or bm3 adapter and no logging app connected, and that the
+aftermarket wheel hub only simulates the airbag resistance — so the diag_link.c comment claiming
+the hub "polls the DME continuously" is unsupported and should not be relied on.
 
 Still open: whether HSFZ is also mute **with the Zestek removed** — the 13:41 run had it
 connected, and the 2026-11-28 "blank with or without the dongle" is a symptom report, not a
@@ -427,11 +447,11 @@ the gateway is not busy.
   cannot hang: `connect_ipv4` arms a 1-second deadline with
   `ready(fd, POLLOUT, bd_mono_ms() + 1000)`, so a stalled gateway costs about 1 s per attempt,
   not an indefinite block.
-- **The MOST busy back-off is per link, not per ECU.** `busy_streak` and `busy_quiet_until` are
-  fields of `struct diag_link`. After `MOST_BUSY_STREAK` = 3 requests exhaust their
-  `MOST_BUSY_RETRIES` = 4 retries, every request for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero
-  retries regardless of target. One unresponsive ECU therefore suppresses retries for all of them
-  (section 1 has the car result this explains; the test that confirms it is pending).
+- **Unanswering ECUs are parked per ECU** (`ECU_FAIL_LIMIT` = 3, `ECU_PARK_MS` = 10000), in both
+  the DID loop and the OBD-PID loop, so one dead module cannot hold the gateway (section 1). The
+  MOST busy back-off underneath is still per link: after `MOST_BUSY_STREAK` = 3 requests exhaust
+  `MOST_BUSY_RETRIES` = 4, every request for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero retries
+  regardless of target. Parking keeps a dead ECU from triggering it continuously.
 - **`--session` does not break a hand-run** under `on -f hu-omap sh -c`. The loop does test
   `getppid() == parent`, and an earlier revision of this file claimed the shell's exit reparents
   the collector and skips the loop. That was refuted on the car 2026-11-29: a run with
@@ -845,9 +865,6 @@ Zestek connected; the log lines are in section 1). Two items remain open from it
   `auto` run with the dongle out and reading the log.
 - **Why the Trans temp tile blanked after a few seconds** when a `-3` read holds a temperature for
   45 s (section 1). The collector did not restart and logged no NRC.
-- **Whether the per-link busy back-off is what starves the gearbox in a full scan.** Discriminator:
-  `--signals 16 --trace` for 30 s (section 1). Fix if confirmed: make the back-off per ECU. Not
-  started until that run.
 - **What makes the DME unavailable with the Zestek unplugged.** It answered at 13:01 with the
   Zestek in and refused everything at 13:48–13:56 without it, engine running throughout, no
   competing worker on the head unit. Candidates to rule in or out on the car side: the
