@@ -355,6 +355,21 @@ wrong.
 
 The DSI client registers as device `0x2061`/`0x2076`; the tunnel target is device `0x1002`.
 
+**Firmware pair: `NBTevo_X20511I`, confirmed 2026-11-28.** The two framework libraries read off
+this unit hash to
+
+| library | bytes | SHA-256 |
+|---|---|---|
+| `libAppFramework.A.so` | 51,612 | `86afbba9f4b91b6b20c0765bcef1d4f1798ee8cf6bcff7f6765d8fa9e9d6ea2f` |
+| `libCoreFramework.A.so` | 95,456 | `3130e897b9809347783f107010c85eb66a8cb348b33d6525fc11a482932b2f32` |
+
+Both match the audited X20511I pair in `COMPATIBILITY.md` byte for byte, and X20511I is an
+approved entry in `installer-profiles.json`, so this car matches an approved profile. Its
+`libm.so.2`, `libsocket.so.3` and `libstdc++.so.6` are also recorded as byte-identical across
+the X20511I group. The libraries themselves are kept at
+`_install_work/libAppFramework.A.so` and `libCoreFramework.A.so` on the build machine, which is
+what made this checkable without touching the car.
+
 **ENET and the dongle can be fitted together.** A passive OBD splitter carrying pins 3, 11,
 12, 13 and the pin-8 activation line brought the link up at 100 Mbps with the dongle fitted,
 and SSH worked normally. The pins are disjoint: BMW puts ENET on 3/11/12/13 with 8 as
@@ -478,14 +493,12 @@ Two steps produce evidence. Neither predicts a result:
   `CAngleAcceleratorPedal2`. Numeric adjacency is the only reason they are listed together and
   says nothing about their contents.
 - Whether a repeated `--scan 05.00` returns a stable list, which is what the count above needs.
-- **This car's firmware code and both framework SHA-256 hashes have never been captured.**
-  Verifying them against an approved pair is the precondition for installing the dashboard
-  package, and the field has sat unfilled while builds were deployed anyway. Read
-  `/opt/sys/etc/nbt_version.txt` via `on -f hu-omap`, hash the two libraries under the Qnet
-  path in section 10, and compare against `native/framework-fingerprint.json`. Until then
-  this car matches no installer profile, and whether its pair is an approved one is unknown
-  rather than confirmed. Display geometry comes from
-  `/opt/sys/bin/LayerManagerControl get screen 0` on the OMAP.
+- The display geometry has never been captured. The framework pair is now confirmed as
+  X20511I (section 10), so the compatibility precondition is met on the part that decides
+  eligibility, but the resolution is still unread. It comes from
+  `/opt/sys/bin/LayerManagerControl get screen 0` on the OMAP. The firmware code string in
+  `/opt/sys/etc/nbt_version.txt` is also unread; `COMPATIBILITY.md` states the label can differ
+  while the pair matches, and it is the pair that governs, so this is a label, not a gate.
 - `CD1`'s per-bit unit. The zero point, sign and direction are measured; the 0.5 Nm/bit scale
   is carried from CAN `0x0A5` and unchecked here, so any Nm figure derived from it could be
   wrong by a constant factor. Settled by comparing one raw reading against a known torque.
