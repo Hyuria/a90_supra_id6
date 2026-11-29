@@ -26,8 +26,10 @@ fact learned and not written down is a fact that will cost the same work twice.
 **Current state, 2026-11-29 ~14:15, build `4a2e7c9` installed.** After `deploy-all.ps1` and a full
 ignition cycle (engine off, car asleep, restart; the head unit rebooted), steering wheel and
 Zestek unplugged, `transport.txt` absent (`auto`): **Oil temp, Trans temp and Coolant show values;
-the other six tiles show `--`.** Trans temp comes from the gearbox (`18:6000`) and holds; oil temp
-and coolant come from the CDS fallback, because the DME DIDs are parked. The six dashed tiles are
+the other six tiles show `--`** — as first seen after the restart. By 14:20 the Trans temp value
+was gone again (see the open item in section 13; it is not settled whether that is a defect or the
+collector's restart window). Trans temp comes from the gearbox (`18:6000`); oil temp and coolant
+come from the CDS fallback, because the DME DIDs are parked. The six dashed tiles are
 all DME-sourced, and **the DME does not answer through the diagnostic tunnel at all** (below).
 Everything from here down to that result is the history of how the two collector faults were
 found and fixed.
@@ -179,11 +181,15 @@ ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
 - **The HSFZ gateway is mute without the Zestek too**: it accepts the TCP connection and answers
   none of 5 requests, after a full power cycle. The 2026-11-28 account above therefore does not
   depend on the dongle.
-- **Per-ECU parking works on the car.** The DME is parked after 3 unanswered reads and the
-  gearbox keeps flowing: the Trans temp tile now holds, where before parking it showed a value
-  and blanked within seconds. The most likely account of that earlier blanking is the dead DME
-  taking the gateway away from the gearbox, but its exact mechanism — a `-3` read should have
-  held the temperature for 45 s — was not isolated, and it no longer reproduces.
+- **Per-ECU parking engages on the car**: the DME is parked after 3 unanswered reads, and Trans
+  temp showed a value after the restart. **Parking did not settle the tile blanking**: by 14:20
+  the Trans temp value was gone again. Between the tile showing and that report, Henry left the
+  BoostDeck screen to run hand probes, which makes the plugin SIGTERM its collector and — per
+  `gaugeVisibility(false)` in `boost_deck.cpp` — clear its frame and reset `received_`. On
+  re-entering, the collector restarts: about 5 s on the mute HSFZ gateway (`transport.txt.off`),
+  then up to about 7 s of unanswered DME reads before parking, before the gearbox read is due. So
+  the "gone" observation may be that restart window rather than a blanking defect. The two were
+  not distinguished before the session ended (section 13).
 - **The DME is unreachable through the tunnel entirely, not just for data DIDs, and a power cycle
   does not clear it.** `--probe 12:F190:3` — the identity DID every ECU answers — went 0 of 3
   with the same signature as the data reads (~2064 ms, 680 ms, ~2400 ms: an unanswered request,
@@ -911,8 +917,16 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
      `.base` copies on the unit.
 - **With the Zestek back in, whether the gearbox tile still holds under parking.** Unverified;
   parking was confirmed on the car with the Zestek unplugged.
-- **What blanked the Trans temp tile within seconds before parking**, given that a `-3` read
-  holds a temperature for 45 s. It no longer reproduces; recorded so it is not re-derived.
+- **Trans temp tile blanking, two readings, not distinguished.** After the restart with `4a2e7c9`
+  the tile showed a value; by 14:20 it was gone. (a) A blanking defect that parking did not fix.
+  (b) The collector restart window: leaving the BoostDeck screen for the hand probes made the
+  plugin stop its collector and clear its frame, and re-entering costs about 5 s of HSFZ detour
+  plus up to about 7 s of DME reads before parking, before the gearbox read comes round.
+  Discriminator: stay on the BoostDeck screen for more than 30 s without leaving it, and watch
+  whether Trans temp returns and then holds; `pidin` should show the same collector pid
+  throughout, and the collector log no restart. Separately, the 13:42 blanking before parking
+  existed (the tile showed, then went within seconds, with no restart and no NRC, when a `-3` read
+  should hold a temperature for 45 s) and remains unexplained.
 
 Unit state left at the end of the 2026-11-29 session: build `4a2e7c9` installed;
 `transport.txt.off`, so the plugin runs `auto` and each collector launch spends about 5 s on the
