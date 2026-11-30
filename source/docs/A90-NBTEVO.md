@@ -1216,8 +1216,13 @@ search reports the repository is not in this session's scope.
   via `*.manifest.off`, iDrive was restarted, and with the Zestek out and BoostDeck not opened the
   probe matrix was **unchanged**: HSFZ gearbox `18:6000` answered NRC `0x21` in 3–5 ms, 5 of 5;
   HSFZ DME `12:4402` gave `rc=-1` at 302 ms, 0 of 5; MOST gearbox `18:6000` gave `rc=-3` at
-  678–2391 ms, 0 of 5. So neither plugin, our collector, nor the Zestek causes it; the cause is on
-  the vehicle side (not yet identified). A long sleep cleared the DME once before (correlation, one
+  678–2391 ms, 0 of 5. So none of the plugins, our collector or the Zestek is needed to *keep* the
+  state going. That does not rule out one of them having *started* it earlier in the day: the
+  state survives head-unit and ignition cycles, so a trigger could be long gone. Candidates that
+  touched the DME earlier, all in source: our cyclic reads plus the HUD `read_pid(0x0c)` every
+  150 ms on HSFZ; Bootmod3Suite's on-entry `2C 02 F3 01` / `22 F3 01` / `23` probe
+  (`bootmod3_suite_worker.c:194–204`); EngineCodes' `10 03` / `10 01` around clears
+  (`engine_codes_worker.c:43–101`). Which, if any, started it is unknown. A long sleep cleared the DME once before (correlation, one
   instance). Plugins restored after the test.
   **Scope probe (~20:10 with BoostDeck open; repeated ~20:13 with BoostDeck closed, identical
   results; whether a collector process was still alive at ~20:13 was not checked):** gateway `10:F190` over HSFZ answered the VIN
@@ -1233,6 +1238,24 @@ search reports the repository is not in this session's scope.
   the gearbox route rather than by the gearbox itself. Not yet known: whether the DME and gearbox
   answer an OBD-port tester. BimmerUtility at ~20:18 detected no control units at all, including the
   ones that answered over HSFZ, so that attempt is inconclusive (its own link failed).
+  **Rate-limiter search (2026-11-29, background agent):** no BMW rate limiter, flood protection
+  or diagnostic lockout was found in the decoded gateway SGBDs (`bdc`, `bdc_g05`, `bdc_g11`),
+  `gszfbce`, `dme8ff_r`, bm3 or MHD material, or on the web. Confirmed points: (1) a standard
+  AUTOSAR diagnostic stack (Vector DCM reference §9.4/§9.12.1) answers a second tester with NRC
+  `0x21` or with no response at all, depending on configuration, so "gearbox 0x21 + silent DME"
+  could be one mechanism (inference for these ECUs). (2) On the G12 the EGS sits on PT-CAN2, whose
+  gateway is the DME, and local-CAN diagnosis goes through the primary unit (BMW ST1501 G12
+  training manual); whether the A90 matches is unconfirmed, and the gearbox answering over MOST
+  at 13:56 while the DME was silent argues against a strict coupling. (3) bm3's CustomROM uses
+  service `0x3E` subfunction `0x14` as a memory write (`asm2/bm3/source/bm3_profiles.h`), so a
+  Tester Present test must send exactly `3E 00`. (4) linked/pymhd notes say only one device can
+  talk to the DME at a time (observation, not a spec).
+  **Our HSFZ client discarded gateway refusals.** `diag_hsfz_exchange` skipped every control word
+  except `0x0001`/`0x0012`, so the gateway's ack echo (`0x0002`) and refusals (`0x0040`–`0x00FF`,
+  e.g. `0x0045` diagnostic application not ready) were indistinguishable from silence; the DME's
+  302 ms `rc=-1` is therefore ambiguous. `7d67ffd` makes `--probe` print every HSFZ frame (the
+  running collector is unchanged) and adds `ECU:T` (Tester Present `3E 00`, fixed) and `ECU:Pxx`
+  (OBD mode 01 PID) probe modes. Host-tested against a fake gateway; QNX build pending.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
