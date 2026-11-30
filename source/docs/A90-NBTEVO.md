@@ -189,11 +189,13 @@ of that ECU's DIDs and OBD PIDs are skipped for `ECU_PARK_MS` = 10000 ms; the ne
 is a probe that un-parks or re-parks it. A reply of any kind, including an NRC that means
 "unavailable", proves the module reachable and resets the count. The collector logs
 `ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms` and
-`ECU 12 answering again`. Pinned by `test_dead_dme_does_not_starve_the_gearbox` (fake gateway:
-`0x12` busy on everything, gearbox answering), which fails on the pre-fix code — there the
-collector cannot finish 120 cycles within the harness limit, because it keeps re-asking the dead
-DME. Same build: `read_pid` now treats NRC `21` / `25` / `78` as retryable (`-3`) like `read_did`;
-it returned `0` for every NRC, which blanked an OBD-sourced tile on one transient busy.
+`ECU 12 answering again`. Pinned by `test_dead_dme_does_not_starve_the_gearbox`, which fails on
+the pre-fix code — there the collector cannot finish 120 cycles within the harness limit, because
+it keeps re-asking the dead DME. Same build: `read_pid` now treats NRC `21` / `25` / `78` as
+retryable like `read_did`; it returned `0` for every NRC, which blanked an OBD-sourced tile on one
+transient busy. **Refined in `e650663`:** in `4a2e7c9` "unanswered" included busy refusals, which
+parked the gearbox on the car (19:09, below). Busy is now a separate code (`-4`) that parking
+ignores, and the dead-DME fake now answers NRC `0x25` (unanswered) rather than `0x21`.
 
 **The DME stays silent with every external candidate removed.** At ~14:04, Zestek out and the
 steering wheel unplugged, `--probe 12:4402:5` again answered 0 of 5 with the same timing
@@ -305,9 +307,29 @@ treats `rc < 0` as a lost link — `diag_link_drop` and `break`, abandoning the 
 arrives `hsfz_seen` = 1 and the collector stays on HSFZ by design (`58cd926`), so a slow or busy
 DME keeps aborting scans, and the gearbox sits behind a DME DID in 3 of 4 rotations. On MOST the
 same no-reply is `-3`: kept, no abort, and parking applies. Per-ECU parking does not help here,
-because `-1` is not counted (`ecu_outcome` only counts `-3`). **Not explained:** why the log
-holds no `ECU 18 DID 6000 NRC 21` line even for scans where `0x6000` comes first. An `NRC 21`
-over HSFZ would reach `read_did`'s `n == -2` branch, which prints it.
+because `-1` is not counted (`ecu_outcome` only counts `-3`).
+
+**The missing `ECU 18` line does not show that `0x6000` was never requested** — an inference made
+here earlier and withdrawn (Codex, T-002, verified against `e650663`). `read_did` prints an NRC
+line only when the exchange returns `-2` (`boost_deck_worker.c:101`); a positive decode prints
+`RAW` only with `--trace` (`:43-45`), and a request that drew no reply returns `-1` and prints
+nothing. So a request may have been sent and timed out, or decoded with trace off. Any reply,
+positive or negative, sets `hsfz_seen` (`diag_link.c:443`), which suppresses the `auto` MOST
+fallback even if the gearbox itself never answered.
+
+**Host reproduction of the scan abort (Codex, T-001, branch `codex/hsfz-scan-abort` @ `73969f3`,
+test-only).** `test_hsfz_silent_dme_aborts_initial_scan_before_gearbox`: forced HSFZ, mask 28, one
+cycle. With a fake gateway that answers promptly, one `18:6000` request decodes 69 °C and sets bit
+16. With the same fake ACKing DME requests but withholding the UDS reply (TCP kept open), the
+collector issues only `12:4402`, never reaches `18:6000`, and bit 16 stays clear. It merges cleanly
+onto `e650663` and passes there (verified). Scope, as Codex states: starvation of the **initial**
+scan for this stimulus — not indefinite starvation, and not the vehicle root cause.
+
+**The HUD path cannot cause that first-scan starvation** (Codex, T-002, verified): it runs after
+the DID and OBD scans and only with an open HSFZ socket (`boost_deck_worker.c:1623-1626`), with
+`gauge_active` returning 1 when 42870 cannot be bound (`gauge_coexistence.h:45-50`). It can drop
+the socket on `-1` and push back later scans through the reconnect back-off; the optional ethanol
+read after it can do the same.
 
 **Result on MOST, ~19:06–19:07, same build, engine running.** With `transport.txt` = `most`
 (written ~19:03, persistent), the plugin relaunched the collector (pid 757838, argv
@@ -363,8 +385,17 @@ since its log was lost.
 
 **Operating state:** `transport.txt` = `most` on the unit, persistent.
 
-**Next build — fix in progress by Claude:** busy refusals no longer count toward parking, and the
-park message is corrected. Two earlier proposals are **deferred**, with reasons:
+**Fixed in code, `e650663` (2026-11-29), pending car verification:** busy refusals no longer
+count toward parking. Reads return `-4` for busy — inner NRC `0x21` or `0x78`, a route-level busy
+after its retries, or the lease held by another worker — and keep `-3` for unanswered (timeout,
+NRC `0x25`, no route). `diag_link` records which kind the last `-3` was in `last_busy`. The gauge
+loops treat `-4` like `-3` for the tile, but parking counts only `-3`, and `-4` neither counts nor
+resets. With busy excluded, the park message "went unanswered" is accurate again.
+`test_busy_gearbox_is_never_parked` (`0x6000` answers once, then NRC 21) fails on `4a2e7c9` with
+the car's own signature — `ECU 18 DID 6000 NRC 21` three times, then `ECU 18 parked` — and passes
+on `e650663`. The transport harness now requests a 1 MiB UDP receive buffer: it reads every frame
+back after the run, and the ~200 KB default silently dropped frames past ~150 cycles. Two earlier
+proposals are **deferred**, with reasons:
 - treating an unanswered HSFZ request as a failed read (`-3`) instead of a lost link (`-1`): a
   late HSFZ reply could then be read as the answer to the *next* request on the same TCP stream
   (stream desynchronisation), which is why a miss is treated as a lost link today;
@@ -627,7 +658,8 @@ the gateway is not busy.
   `4a2e7c9` this counted every `-3`, busy refusals (NRC `0x21`) included — a confirmed flaw:** on
   the car it parked the gearbox while the gateway was busy, and the tile expired (section 1,
   19:09 log). Busy means alive but occupied and must not count; only genuinely unanswered
-  requests (timeouts, `0x25`) should. Fix in progress. The MOST busy back-off underneath is still
+  requests (timeouts, `0x25`) should. Fixed in `e650663`: busy returns `-4`, which parking
+  ignores (section 1); car verification pending. The MOST busy back-off underneath is still
   per link: after `MOST_BUSY_STREAK` = 3 requests exhaust `MOST_BUSY_RETRIES` = 4, every request
   for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero retries regardless of target.
 - **On HSFZ a missed reply is treated as a lost link on purpose.** A late reply on the same TCP
@@ -813,6 +845,18 @@ to `/dev/null` and no run under the plugin had ever been readable. Read it with
 `on -f hu-omap cat /fs/ram5/boostdeck-collector.log`. The host build falls back to `/dev/null`
 because the path does not exist there.
 
+**Proposed, not implemented (Codex, T-003, 2026-11-29):** an opt-in collector summary log in the
+plugin directory on flash, `collector-summary.log` plus `collector-summary.log.1`, each capped at
+128 KiB and rotated before a write would exceed the cap; written only by a normal plugin-launched
+worker (never `--trace` hand-runs); append across restarts with a start record (pid, build,
+transport, monotonic time, wall clock if valid); transport transitions and per-ECU counts
+(request, success, busy, timeout, skipped/parked, last success age) aggregated every 30 s; no
+fsync, so an abrupt reset can lose the last batch. Estimated logical writes about 60 KiB/h for
+summaries, about 90 KiB/h with transitions, against 2.2–9 MB/h if NRC lines were logged raw under
+contention. Acked in principle by Claude, with per-ECU outcome counts keyed to the return codes
+(ok / `-3` unanswered / `-4` busy / `-1` link lost); implementation waits until the transport work
+in `diagnostic_worker.h` and `diag_link.c` settles.
+
 The freshness behaviour alone can be checked without the full suite:
 `make -C source/native build/test-core` then `./source/native/build/test-core`. The RPM fixture
 carries 100 ms of age before receipt and checks both sides of the expiry boundary, which is the
@@ -959,7 +1003,10 @@ and `0x23` read-by-address both came back refused.
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
 
-**`a90-track` is on the fork, tip `40dcdcf`**, pushed 2026-11-29. It is the branch carrying this
+**`a90-track` is on the fork** (first pushed 2026-11-29 at `40dcdcf`; `e650663` is the latest code
+commit as of 19:20). Codex's test-only branch `codex/hsfz-scan-abort` (`73969f3`, parent
+`2edf536`) is also on the fork, pushed through the GitHub connector because Codex's CLI has no git
+credentials; it merges cleanly onto `e650663` and is not merged. It is the branch carrying this
 car's work; `main` and `a90-development` were not touched.
 
 A Claude session reads the fork anonymously — `git ls-remote` and `git fetch` over HTTPS work
@@ -1085,19 +1132,23 @@ search reports the repository is not in this session's scope.
   about 4 ms over HSFZ, about 45 ms over MOST; the DME answered HSFZ this evening and was silent
   on MOST this afternoon. Whether one transport per process is the right design for this car is
   open.
-- **Trans temp drop on MOST — explained** (section 1, 19:09 log): parking counted busy refusals
-  and parked the gearbox. Open only in the sense that the fix (busy excluded from parking) is not
-  yet built or verified on the car.
+- **Trans temp drop on MOST — explained, fixed in code in `e650663`** (section 1): parking counted
+  busy refusals and parked the gearbox. Open until verified on the car: with `e650663` installed,
+  `transport.txt` = `most` and the Zestek connected, Trans temp should hold, and the log should
+  show no `ECU 18 parked`.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
   in v0.7.19), which polls the DME every 150 ms over HSFZ when port 42870 cannot be bound, sets
-  `hsfz_seen` and drops the link on `-1`. Discriminators: whether 42870 is bindable on the unit;
-  Codex's T-001 (host reproduction) and T-002 (source).
+  `hsfz_seen` and drops the link on `-1`. Codex's T-001 reproduces (a) on the host for the
+  initial scan; T-002 shows (b) runs after the scans and cannot cause that first-scan starvation,
+  though it can push back later scans (section 1). Still unchecked: whether 42870 is bindable on
+  the unit, and whether starvation persists beyond the first scan.
 - **Deferred:** making an unanswered HSFZ request `-3` (risk of TCP stream desync — a late reply
   read as the next answer), and removing the HUD read (comes with the v0.7.19 rebase).
-- **Why no `ECU 18 DID 6000 NRC 21` appears in the plugin collector's log** when the gearbox
-  answered NRC 21 to hand probes over HSFZ.
+- **What the gauge loop actually did with `0x6000` on HSFZ on the car.** The missing `ECU 18`
+  line does not distinguish "never requested" from "requested, no reply" or "decoded with trace
+  off" (T-002). Needs per-request outcome telemetry on the unit (see the proposed summary log).
 - **Whether HSFZ answering this evening and its silence this afternoon track the DME's state.**
 
 
