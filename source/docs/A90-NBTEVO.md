@@ -234,7 +234,10 @@ ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
   then busy while the gateway waits on it). The gearbox stays reachable through the same tunnel.
   No external tester was connected: Zestek out, wheel out, no MHD or bm3 adapter, no logging app.
 - A `pidin ar` sample every 2 s for 20 s showed no `bootmod3-qnx`, `engine-codes-qnx`, exhaust or
-  other transient worker that could be holding the DME.
+  other transient worker process. **Correction (2026-11-29 ~20:01):** this does not clear the
+  Bootmod3Suite and EngineCodes **plugins**. They run in-process inside the HMI and are invisible to
+  `pidin`; only their spawned workers would show. The ~13:35 deploy replaced both plugins, and the
+  DME went silent after it — a correlation only. The plugin test is in section 13.
 
 **A correlation, recorded as such and not as a cause.** The DME last answered at 13:01 (3 of
 ~55 tunnel replies, Zestek in), to a hand-run of the 2026-11-28 collector binary (85,933 bytes)
@@ -385,7 +388,7 @@ since its log was lost.
 
 **Operating state:** `transport.txt` = `most` on the unit, persistent.
 
-**Fixed in code, `e650663` (2026-11-29), pending car verification:** busy refusals no longer
+**Fixed in code, `e650663` (2026-11-29); on the car since (in `9563148`) no `NRC 21` precedes a park:** busy refusals no longer
 count toward parking. Reads return `-4` for busy — inner NRC `0x21` or `0x78`, a route-level busy
 after its retries, or the lease held by another worker — and keep `-3` for unanswered (timeout,
 NRC `0x25`, no route). `diag_link` records which kind the last `-3` was in `last_busy`. The gauge
@@ -415,10 +418,51 @@ Hypothesis, not confirmed: a late DME reply — arriving after its own 2 s wait 
 in the gearbox request's wait and fails the prefix check. Every tunnel reply captured on this car
 carries ECU `0x12` whichever module answered, so the ECU byte cannot attribute it.
 
-**`52d0399` (code, not yet deployed):** a reply whose prefix does not match the request is now
-classed busy (`-4`), so it keeps the tile and does not count toward parking. The park line names
-the counted failures, newest last — `T` timeout, `N` no route, `Z` NRC 25 — from a new
-`diag_link.last_kind`, so the next park on the car states its cause.
+**`52d0399`:** a reply whose prefix does not match the request is classed busy (`-4`), so it keeps
+the tile and does not count toward parking. The park line names the counted failures, newest last,
+from `diag_link.last_kind`: `T` timeout, `N` no route, `Z` inner NRC 25, `G` gateway route NRC
+`0x25` (added in `9563148`).
+
+**`9563148` (2026-11-29, Codex T-004 finding):** a route-level NRC `0x25` (`7F 31 25`) still present
+after the retries is now counted as unanswered (kind `G`) instead of busy; `most_last_route_nrc()`
+carries the final route NRC out of the retry loop.
+
+**Build `9563148` deployed 2026-11-29 evening (installed on the unit; includes `e650663`,
+`52d0399`, `9563148`).** Staged tarball sha256
+`728b263bef5bc973811105d579c59e3ae83ba2e7a44803008cd19035d39bde06`, 1,083,512 bytes. The full suite
+passed on the exact tarball contents, extracted into an isolated copy, exit 0: diag-link 29/29,
+most 168/168, pytest 40 passed. An earlier run is **void**: a second full suite running at the same
+time in the shared working tree collided on the fixed diagnostic lease port (UDP 42861) and was hit
+by a rebuild mid-run, giving false `test-diag-link` failures. Practice since: one suite at a time,
+in an isolated extracted copy.
+
+**On the car with `9563148`, 19:52 −05:00, `transport.txt` = `most`, Zestek in:** the collector log
+showed `ECU 12 parked ... (TTT ...)` and `ECU 18 parked ... (TTT ...)`. Both modules parked on three
+timeouts — no reply within the 2 s MOST wait — not on busy, no-route, NRC 25 or mismatched replies.
+
+**Probe matrix, 2026-11-29 evening.** BoostDeck screen left, so the plugin's collector was stopped;
+nothing of ours running but the probe; 10 back-to-back reads per row (`--probe ecu:did:count`):
+
+| time | route | Zestek | probe | result |
+|---|---|---|---|---|
+| 19:54 | MOST | in | `18:6000:10` | 0/10: 2058/679/2379/691/2378/679 ms, then 4 × ~40 ms zero-retry quiet-window fails |
+| 19:57 | HSFZ | in | `18:6000:10` | 10/10 answered, all `refused nrc=21` (the module answered) in 2–5 ms |
+| 19:57 | MOST | out (assumed unplugged per instruction; not explicitly confirmed) | `18:6000:10` | 0/10, same timeout/busy/quiet pattern |
+| 20:00 | HSFZ | out | `18:6000:10` | 10/10, all `nrc=21` in 3–5 ms |
+| 20:00 | HSFZ | out | `12:4402:10` | 0/10, each `rc=-1` at ~302 ms |
+
+Earlier the same day: 19:03 HSFZ, Zestek in — gearbox 1 ok (raw `6e`, 70 °C) then 2 × NRC 21; DME
+2 of 3 ok (`00d1`) then `rc=-1`. 13:56 MOST, Zestek out — gearbox 5/5 at ~45 ms, DME 0/5.
+
+What the matrix establishes:
+- The Zestek is **not** what makes the gearbox answer busy: NRC 21 on HSFZ with it in and out
+  alike. This **refutes** the hypothesis raised at 19:57 that the Zestek's broadcast (`0x7DF`)
+  requests keep the gearbox busy.
+- Our collector is not the cause during these probes; it was not running.
+- Neither route was healthy at 20:00: the MOST tunnel delivered nothing to the gearbox with or
+  without the Zestek, and HSFZ reached the gearbox (fast busy) but not the DME.
+- Module availability has varied over the day independent of the Zestek (gearbox 5/5 on MOST at
+  13:56, 0/10 at 19:54–19:57). Cause unknown.
 
 ## 2. Measured decodes — gateway DIDs
 
@@ -1031,8 +1075,11 @@ and `0x23` read-by-address both came back refused.
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
 
-**`a90-track` is on the fork** (first pushed 2026-11-29 at `40dcdcf`; `52d0399` is the latest code
-commit as of 19:40; `e650663` is the build installed on the unit). Codex's test-only branch `codex/hsfz-scan-abort` (`73969f3`, parent
+**`a90-track` is on the fork** (first pushed 2026-11-29 at `40dcdcf`; `9563148` is the latest code
+commit and the build installed on the unit as of 20:00 on 2026-11-29). Codex's test-only branches
+`codex/faster-transport-tests` (`8d0baf6`, T-007: transport suite 184 s → ~28 s on WSL, two cores)
+and `codex/most-prefix-guard` (`fa09c7b`, T-008), both based on `c035c7c`, are on the fork,
+unreviewed and unmerged. Codex's test-only branch `codex/hsfz-scan-abort` (`73969f3`, parent
 `2edf536`) is also on the fork, pushed through the GitHub connector because Codex's CLI has no git
 credentials; it merges cleanly onto `e650663` and is not merged. It is the branch carrying this
 car's work; `main` and `a90-development` were not touched.
@@ -1160,21 +1207,18 @@ search reports the repository is not in this session's scope.
   about 4 ms over HSFZ, about 45 ms over MOST; the DME answered HSFZ this evening and was silent
   on MOST this afternoon. Whether one transport per process is the right design for this car is
   open.
-- **Outer NRC `0x25` is excluded from parking — defect, found by Codex (T-004), confirmed in
-  source.** `most_link.c` maps a route-level `7F 31 21` and `7F 31 25` alike to `MOST_BUSY` for
-  the shared retry policy; after the retries `most_request_link` sets `last_busy`, so the read
-  returns `-4` and parking ignores it. The stated policy counts NRC 25 as unanswered, and only the
-  inner `7F 22 25` is classified that way. Consequence for reading the car: a module that the
-  gateway reports as not answering never parks through that path, and the `52d0399` park line
-  cannot show it (it is filed as busy). Fix needs the final route NRC carried out of the retry
-  loop. Codex also flags as risks: every lease-acquisition failure, including stop and socket
-  errors, is classed busy; and the one-shot PID 40 fuel-support check is cleared after a
-  transient failure. Not yet fixed.
-- **Trans temp drop on MOST.** The busy cause is fixed in `e650663` (section 1). On the car with
-  `e650663` installed the gearbox still parked, on three non-busy failures that log could not
-  classify. `52d0399` stops counting mismatched replies and names the failure kinds (`T`/`N`/`Z`)
-  in the park line; the next park after it is deployed says which. Open until Trans temp holds
-  with the Zestek connected and the log shows no `ECU 18 parked`.
+- **Codex T-004 risks still open (the outer NRC `0x25` defect itself is fixed in `9563148`,
+  kind `G`):** every lease-acquisition failure, including stop and socket errors, is classed busy;
+  and the one-shot PID 40 fuel-support check is cleared after a transient failure.
+- **Why the modules stop answering — current discriminator: the Bootmod3Suite and EngineCodes
+  plugins.** With `9563148` both modules parked on pure timeouts (`TTT`, section 1), and the
+  evening probe matrix shows neither route healthy with our collector stopped and the Zestek ruled
+  out. The two in-HMI plugins were replaced by the ~13:35 deploy, after which the DME went silent
+  (correlation only), and `pidin` cannot see them. At ~20:01 Henry was asked to disable both by
+  renaming `Bootmod3Suite.manifest` and `EngineCodes.manifest` to `*.manifest.off`, restart iDrive,
+  and re-probe HSFZ gearbox, HSFZ DME and MOST gearbox, Zestek out, BoostDeck not opened. Undo:
+  rename back and restart. **Result pending.** If the modules answer, bisect the two plugins; if
+  not, the cause is on the vehicle side, and a long sleep before the next session is the next step.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
@@ -1185,10 +1229,18 @@ search reports the repository is not in this session's scope.
   the unit, and whether starvation persists beyond the first scan.
 - **Deferred:** making an unanswered HSFZ request `-3` (risk of TCP stream desync — a late reply
   read as the next answer), and removing the HUD read (comes with the v0.7.19 rebase).
+- **Queued designs, not implemented:** HSFZ timeout handling per Codex T-005 — keep closing the
+  socket on an ambiguous timeout, resume the scan at the next slot after reconnect and re-lease,
+  bound reconnects and time per scan, give the gearbox a deadline; the HSFZ header has no
+  transaction ID, so a reused stream is not safe without one. The v0.7.19 rebase per Codex T-006 —
+  a new integration branch from upstream `9ded391` with the A90 changes reapplied in small
+  commits across 22 overlapping paths; `a90-track` stays intact.
 - **What the gauge loop actually did with `0x6000` on HSFZ on the car.** The missing `ECU 18`
   line does not distinguish "never requested" from "requested, no reply" or "decoded with trace
   off" (T-002). Needs per-request outcome telemetry on the unit (see the proposed summary log).
-- **Whether HSFZ answering this evening and its silence this afternoon track the DME's state.**
+- **Whether HSFZ answering and silence track each module's state.** At 19:03 HSFZ reached both
+  the gearbox and the DME (partly); at 20:00 it reached the gearbox only as NRC 21 and the DME not
+  at all (section 1 probe matrix).
 
 
 Everything above is measured or read from source. These are not, and are listed separately so
@@ -1209,6 +1261,7 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   3. If (1) shows the DME answering and (2) still fails, the variable is the head unit and
      gateway route. Compare after restoring the Bootmod3Suite and EngineCodes plugins from their
      `.base` copies on the unit.
+     Superseded at ~20:01 by the plugin-disable test (see the current discriminator above).
 - **With the Zestek in, whether the gearbox tile holds under parking — the 18:50 drive says it
   did not.** Trans temp showed for 2–3 minutes and never came back (section 1). Which of the two
   mechanisms there applies is unread: the drive log (`collector-drive.log`, if Henry saved it
@@ -1227,9 +1280,9 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   existed (the tile showed, then went within seconds, with no restart and no NRC, when a `-3` read
   should hold a temperature for 45 s) and remains unexplained.
 
-Unit state left at the end of the 2026-11-29 session: build `4a2e7c9` installed;
-`transport.txt.off`, so the plugin runs `auto` and each collector launch first tries HSFZ, which
-that afternoon cost about 5 s of unanswered requests before MOST; Zestek and steering wheel unplugged at the end of the session.
+Unit state as of 2026-11-29 ~20:01 −05:00: build `9563148` installed; `transport.txt` = `most`;
+Zestek unplugged; Bootmod3Suite and EngineCodes being disabled (`*.manifest.off`) for the plugin
+test above.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
