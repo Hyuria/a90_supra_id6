@@ -317,11 +317,36 @@ Trans temp tile showed 158 °F (70 °C)**, matching the gearbox's raw `6e` from 
 minutes earlier — **and then disappeared again within about a minute, still on MOST** (Henry,
 19:07).
 
-**Conclusion, scoped:** the gearbox value reached the screen on MOST and then dropped; on HSFZ
-(`auto`) it never displayed at all. So the HSFZ path is worse, but MOST does not hold the value
-either. The drop on MOST is **unexplained**, pending the collector log. Signatures to look for:
-`ECU 18 parked` (parking penalising the gearbox while the gateway is busy);
-`ECU 18 DID 6000 NRC xx`; or a pid change / log reset (the collector restarted).
+**The drop on MOST is explained by the collector log, 19:09, same pid 757838 (no restart),
+Zestek connected for the whole session** (Henry confirmed: the 18:50 drive and everything since).
+Verbatim:
+
+```
+READ ONLY / MOST: 2016 340i candidate profile; validate against ISTA/logger.
+transport: MOST
+ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
+ECU 12 answering again
+ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
+ECU 18 DID 6000 NRC 21
+ECU 12 answering again
+ECU 18 parked: 3 reads in a row went unanswered; retrying every 10000 ms
+```
+
+followed by three more `ECU 12 parked` / `ECU 12 answering again` cycles. **No
+`ECU 18 answering again` ever follows.**
+
+So `4a2e7c9`'s per-ECU parking counted busy refusals (NRC `0x21` → `-3`) toward
+`ECU_FAIL_LIMIT` and **parked the gearbox**. Each 10 s probe then landed in another busy window
+(re-parks are not logged), so `0x6000` got no fresh read and the tile expired after its 45 s
+hold. The DME oscillates between parked and answering; its un-parked traffic plus the Zestek
+keep the gateway busy.
+
+**Design flaw, confirmed:** "busy" means the module is alive but occupied, and must not count
+toward parking. Only genuinely unanswered requests — timeouts and `0x25` — should. The park
+message "went unanswered" is also inaccurate when the failures were busy refusals.
+
+So on MOST the gearbox reached the screen and was then parked off it by this branch's own logic;
+on HSFZ (`auto`) it never displayed at all.
 
 Candidates for the **HSFZ-specific** failure only, not distinguished:
 - (a) **scan abort** — an unanswered HSFZ request returns `-1`, and the loop drops the link and
@@ -330,16 +355,20 @@ Candidates for the **HSFZ-specific** failure only, not distinguished:
   42870 cannot be bound (`gauge_active` returns 1 for "uncertain", `gauge_coexistence.h:45-50`).
   It bypasses parking, sets `hsfz_seen` on any reply and drops the link on `-1`.
 
-Both are HSFZ-only — the HUD read requires `link.fd >= 0` — so neither explains the drop on MOST.
+Both are HSFZ-only — the HUD read requires `link.fd >= 0` — and remain candidates for why HSFZ
+never displayed trans at all; the drop on MOST is the parking flaw above.
 Whether 42870 is bindable on the unit is unchecked. The 18:50 drive (`transport.txt.off`, so
 `auto`) is consistent with having run on HSFZ once the DME answered; that is not established,
 since its log was lost.
 
 **Operating state:** `transport.txt` = `most` on the unit, persistent.
 
-**Proposed next build** (not started; needs Henry's approval): remove the HUD read, as upstream
-did in v0.7.19; make an unanswered HSFZ request a failed read (`-3`) rather than a lost link
-(`-1`); decide this car's configured transport after the MOST drop is explained.
+**Next build — fix in progress by Claude:** busy refusals no longer count toward parking, and the
+park message is corrected. Two earlier proposals are **deferred**, with reasons:
+- treating an unanswered HSFZ request as a failed read (`-3`) instead of a lost link (`-1`): a
+  late HSFZ reply could then be read as the answer to the *next* request on the same TCP stream
+  (stream desynchronisation), which is why a miss is treated as a lost link today;
+- removing the HUD read: deferred to the v0.7.19 rebase, where upstream already removes it.
 
 ## 2. Measured decodes — gateway DIDs
 
@@ -594,10 +623,16 @@ the gateway is not busy.
   `ready(fd, POLLOUT, bd_mono_ms() + 1000)`, so a stalled gateway costs about 1 s per attempt,
   not an indefinite block.
 - **Unanswering ECUs are parked per ECU** (`ECU_FAIL_LIMIT` = 3, `ECU_PARK_MS` = 10000), in both
-  the DID loop and the OBD-PID loop, so one dead module cannot hold the gateway (section 1). The
-  MOST busy back-off underneath is still per link: after `MOST_BUSY_STREAK` = 3 requests exhaust
-  `MOST_BUSY_RETRIES` = 4, every request for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero retries
-  regardless of target. Parking keeps a dead ECU from triggering it continuously.
+  the DID loop and the OBD-PID loop, so one dead module cannot hold the gateway (section 1). **In
+  `4a2e7c9` this counted every `-3`, busy refusals (NRC `0x21`) included — a confirmed flaw:** on
+  the car it parked the gearbox while the gateway was busy, and the tile expired (section 1,
+  19:09 log). Busy means alive but occupied and must not count; only genuinely unanswered
+  requests (timeouts, `0x25`) should. Fix in progress. The MOST busy back-off underneath is still
+  per link: after `MOST_BUSY_STREAK` = 3 requests exhaust `MOST_BUSY_RETRIES` = 4, every request
+  for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero retries regardless of target.
+- **On HSFZ a missed reply is treated as a lost link on purpose.** A late reply on the same TCP
+  stream could otherwise be taken as the answer to the next request, so `-1` closes the
+  connection. That is also why it aborts the scan (section 1, "Evening").
 - **`--session` does not break a hand-run** under `on -f hu-omap sh -c`. The loop does test
   `getppid() == parent`, and an earlier revision of this file claimed the shell's exit reparents
   the collector and skips the loop. That was refuted on the car 2026-11-29: a run with
@@ -1050,18 +1085,17 @@ search reports the repository is not in this session's scope.
   about 4 ms over HSFZ, about 45 ms over MOST; the DME answered HSFZ this evening and was silent
   on MOST this afternoon. Whether one transport per process is the right design for this car is
   open.
-- **Why Trans temp drops on MOST.** It showed (158 °F, ~19:07) and disappeared within about a
-  minute, still on MOST. Unexplained; the collector log decides (`ECU 18 parked`,
-  `ECU 18 DID 6000 NRC xx`, or a pid change / log reset). Claude's track.
+- **Trans temp drop on MOST — explained** (section 1, 19:09 log): parking counted busy refusals
+  and parked the gearbox. Open only in the sense that the fix (busy excluded from parking) is not
+  yet built or verified on the car.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
   in v0.7.19), which polls the DME every 150 ms over HSFZ when port 42870 cannot be bound, sets
   `hsfz_seen` and drops the link on `-1`. Discriminators: whether 42870 is bindable on the unit;
   Codex's T-001 (host reproduction) and T-002 (source).
-- **The proposed next build** — remove the HUD read, make an unanswered HSFZ request `-3` rather
-  than `-1`, decide the configured transport after the MOST drop is explained — is not started;
-  it needs Henry's approval.
+- **Deferred:** making an unanswered HSFZ request `-3` (risk of TCP stream desync — a late reply
+  read as the next answer), and removing the HUD read (comes with the v0.7.19 rebase).
 - **Why no `ECU 18 DID 6000 NRC 21` appears in the plugin collector's log** when the gearbox
   answered NRC 21 to hand probes over HSFZ.
 - **Whether HSFZ answering this evening and its silence this afternoon track the DME's state.**
