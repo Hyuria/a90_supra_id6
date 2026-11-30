@@ -401,6 +401,25 @@ proposals are **deferred**, with reasons:
   (stream desynchronisation), which is why a miss is treated as a lost link today;
 - removing the HUD read: deferred to the v0.7.19 rebase, where upstream already removes it.
 
+**On the car with `e650663` (2026-11-29 ~19:33–19:39 −05:00): the gearbox still parks, for a
+different reason.** `deploy-all.ps1` installed it: the unit's collector is 87,210 bytes, written
+00:33 UTC, matching `_install_work/boostdeck-collector-qnx` staged 00:32:34 (`libBoostDeck.so`
+staged 101,346). iDrive restarted; `transport.txt` = `most`; Zestek connected. On entering
+BoostDeck, Trans temp showed `--`. The collector log had four lines — banner, `transport: MOST`,
+one `ECU 12 parked`, and `ECU 18 parked: 3 reads in a row went unanswered` — with **no**
+`ECU 18 DID 6000 NRC 21` before it. With busy no longer counted, the gearbox's three counted
+failures were therefore non-busy: MOST timeouts, a genuine no-route, or a reply whose prefix did
+not match the request. That log cannot tell which.
+
+Hypothesis, not confirmed: a late DME reply — arriving after its own 2 s wait had expired — lands
+in the gearbox request's wait and fails the prefix check. Every tunnel reply captured on this car
+carries ECU `0x12` whichever module answered, so the ECU byte cannot attribute it.
+
+**`52d0399` (code, not yet deployed):** a reply whose prefix does not match the request is now
+classed busy (`-4`), so it keeps the tile and does not count toward parking. The park line names
+the counted failures, newest last — `T` timeout, `N` no route, `Z` NRC 25 — from a new
+`diag_link.last_kind`, so the next park on the car states its cause.
+
 ## 2. Measured decodes — gateway DIDs
 
 | ECU | DID | quantity | formula | evidence |
@@ -865,6 +884,15 @@ case the age-inclusion rule above gets wrong if it regresses.
 `make test` exits 0: 33 + 28 + 27 C tests, captions, CDS probe, and 40 in `test_did_scan.py` and
 `test_survey.py`, two suites that were not in the target until 2026-11-28.
 
+**Suite timing**, measured 2026-11-29 on the cloud host (2 cores): compile 14 s; `test-most`
+11.3 s; `test-diag-link` 17.7 s; `test_drive_apps.py` 29.2 s; `test_oneshot_most.py` 44.3 s;
+`test_transport.py` 182.5 s; `test_did_scan.py` + `test_survey.py` 12.6 s; everything else under
+1 s. About 5 minutes in all, `test_transport.py` about 60% of it. Working practice since: during
+car sessions only the tests touching the change run before staging; the full suite runs in a
+background agent in parallel with staging, and a failure pulls the build before deploy. The full
+suite is not re-run from an extracted tarball — the tarball is a `git archive` of the tested
+commit, so packaging is verified by framework hashes and content greps instead.
+
 MOST-path tests cannot run concurrently with anything binding `DIAGNOSTIC_PORT` 42861. Under
 contention a pristine `HEAD` shows the same 13 `test-diag-link` failures and 26 transport
 failures, so such failures are environmental. Killed runs leave `boost-deck` processes holding
@@ -1003,8 +1031,8 @@ and `0x23` read-by-address both came back refused.
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
 
-**`a90-track` is on the fork** (first pushed 2026-11-29 at `40dcdcf`; `e650663` is the latest code
-commit as of 19:20). Codex's test-only branch `codex/hsfz-scan-abort` (`73969f3`, parent
+**`a90-track` is on the fork** (first pushed 2026-11-29 at `40dcdcf`; `52d0399` is the latest code
+commit as of 19:40; `e650663` is the build installed on the unit). Codex's test-only branch `codex/hsfz-scan-abort` (`73969f3`, parent
 `2edf536`) is also on the fork, pushed through the GitHub connector because Codex's CLI has no git
 credentials; it merges cleanly onto `e650663` and is not merged. It is the branch carrying this
 car's work; `main` and `a90-development` were not touched.
@@ -1132,10 +1160,21 @@ search reports the repository is not in this session's scope.
   about 4 ms over HSFZ, about 45 ms over MOST; the DME answered HSFZ this evening and was silent
   on MOST this afternoon. Whether one transport per process is the right design for this car is
   open.
-- **Trans temp drop on MOST — explained, fixed in code in `e650663`** (section 1): parking counted
-  busy refusals and parked the gearbox. Open until verified on the car: with `e650663` installed,
-  `transport.txt` = `most` and the Zestek connected, Trans temp should hold, and the log should
-  show no `ECU 18 parked`.
+- **Outer NRC `0x25` is excluded from parking — defect, found by Codex (T-004), confirmed in
+  source.** `most_link.c` maps a route-level `7F 31 21` and `7F 31 25` alike to `MOST_BUSY` for
+  the shared retry policy; after the retries `most_request_link` sets `last_busy`, so the read
+  returns `-4` and parking ignores it. The stated policy counts NRC 25 as unanswered, and only the
+  inner `7F 22 25` is classified that way. Consequence for reading the car: a module that the
+  gateway reports as not answering never parks through that path, and the `52d0399` park line
+  cannot show it (it is filed as busy). Fix needs the final route NRC carried out of the retry
+  loop. Codex also flags as risks: every lease-acquisition failure, including stop and socket
+  errors, is classed busy; and the one-shot PID 40 fuel-support check is cleared after a
+  transient failure. Not yet fixed.
+- **Trans temp drop on MOST.** The busy cause is fixed in `e650663` (section 1). On the car with
+  `e650663` installed the gearbox still parked, on three non-busy failures that log could not
+  classify. `52d0399` stops counting mismatched replies and names the failure kinds (`T`/`N`/`Z`)
+  in the park line; the next park after it is deployed says which. Open until Trans temp holds
+  with the Zestek connected and the log shows no `ECU 18 parked`.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
