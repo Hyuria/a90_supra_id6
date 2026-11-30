@@ -155,7 +155,7 @@ class TransportTest(unittest.TestCase):
         requests, errors = [], []
         paced_delays = []
 
-        def gateway():
+        def gateway_connection():
             seen = {}          # per-DID request count, for the busy_trans mode below
             try:
                 conn, _ = server.accept()
@@ -202,6 +202,9 @@ class TransportTest(unittest.TestCase):
                         # the half this used to miss. The alternate read inherits the
                         # primary's ECU, so this covers 0x580F too.
                         self.assertEqual(ecu, 0x18 if did == 0x6000 else 0x12)
+                        if mode == "silent_dme" and ecu == 0x12:
+                            conn.sendall(frame(2, req))
+                            continue  # Keep TCP open through the response deadline.
                         if mode == "timeout":
                             time.sleep(.8)
                             return
@@ -260,8 +263,21 @@ class TransportTest(unittest.TestCase):
                         # Fragment both header and body to catch partial-read bugs.
                         for part in (raw[:2], raw[2:7], raw[7:]):
                             conn.sendall(part)
+            except socket.timeout as exc:
+                if mode != "silent_dme":
+                    errors.append(exc)
             except Exception as exc:
                 errors.append(exc)
+
+        stop = threading.Event()
+
+        def gateway():
+            if mode != "silent_dme":
+                gateway_connection()
+                return
+            server.settimeout(.1)
+            while not stop.is_set() and not errors:
+                gateway_connection()
 
         t = threading.Thread(target=gateway, daemon=True)
         t.start()
@@ -274,6 +290,7 @@ class TransportTest(unittest.TestCase):
             packet = packets[-1]
             self.assertEqual(packet[0], "NBG7")
             self.assertGreater(int(packet[4]), 0)
+            stop.set()
             t.join(2)
             self.assertFalse(t.is_alive())
             if errors:
@@ -281,6 +298,7 @@ class TransportTest(unittest.TestCase):
             self.paced_delays = paced_delays
             return packet, requests, result.stderr
         finally:
+            stop.set()
             udp.close()
             server.close()
 
@@ -298,6 +316,21 @@ class TransportTest(unittest.TestCase):
         self.assertAlmostEqual(float(p[15]), 89.14)
         self.assertAlmostEqual(float(p[17]), 2.497)
         self.assertAlmostEqual(float(p[19]), 33.25)
+
+    def test_hsfz_silent_dme_aborts_initial_scan_before_gearbox(self):
+        # Keep TCP alive and ACK the DME request without sending a UDS reply.
+        # The same fixture will immediately answer the gearbox if reached.
+        args = ("--transport", "hsfz", "--signals", "28", "--trace")
+        control, control_requests, control_trace = self.run_collector(extra=args)
+        silent, silent_requests, silent_trace = self.run_collector("silent_dme", args)
+        gearbox = bytes.fromhex("f418226000")
+        self.assertEqual(control_requests.count(gearbox), 1)
+        self.assertRegex(control_trace, r"ecu=18 did=6000 .*decoded=69\.0+")
+        self.assertTrue(int(control[3]) & 16)
+        self.assertEqual(silent_requests, [bytes.fromhex("f412224402")])
+        self.assertNotIn(gearbox, silent_requests)
+        self.assertNotIn("ecu=18 did=6000", silent_trace)
+        self.assertFalse(int(silent[3]) & 16)
 
     def test_fast_channels_and_staggered_slow_updates(self):
         packet, requests, trace = self.run_collector("paced", ("--trace",), cycles=32)
