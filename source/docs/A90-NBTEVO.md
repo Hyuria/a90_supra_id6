@@ -1330,6 +1330,34 @@ line. The route label on those rows is the requested route, not a verified one. 
 for the native MOST property service; a reply there does not establish that the MOST diagnostic
 tunnel is healthy.
 
+**Test suite state (2026-11-29 ~21:00):** Codex T-007 (`8d0baf6`, accelerated host clock), T-008
+(`fa09c7b`, MOST prefix-guard test) and `73969f3` (HSFZ scan-abort reproduction) are merged into
+`a90-track`. Integration fixes: duplicate imports dropped; the prefix-guard harness needed a
+`most_last_route_nrc` stub (the symbol was added in `9563148`, after T-008's base `c035c7c`).
+`test_temperatures_survive_sustained_contention` fails deterministically under the accelerated
+clock on top of `9563148` (`4300` gets 0 reads) and passes on wall time, so it runs on wall time
+until T-010 reconciles the clock with per-ECU parking. Transport suite: 32 tests, 159.5 s, all
+pass, in an isolated copy (it was ~184 s for 30 tests before T-007; ~28 s is reachable once T-010
+lands).
+
+**Native-source inventory (T-009, 2026-11-29, local evidence only):** no native (non-UDS) source
+for IAT, transmission oil temperature, boost, AFR/lambda, oil pressure or rail pressure exists in
+any local evidence: the 05.00 ring names/dump/measured functions, the CDS catalogue, or recorded
+captures. The only native gauge values remain oil/coolant (`CB8`, CDS `engine.temperature`), RPM
+(`CD0`) and torque (`CD1`). Leads from other platforms only: on ID7, trans oil temp is SOME/IP
+`BasicDataSet.valueTemperatureTransmissionOil` (°C = raw − 48, 255 = none, "some cars never fill
+it"; linked/idrive7-apps car_vitals) — whether the A90's vlan73 SOME/IP offers anything similar is
+unknown; ID7 FES `displayBoostPressure` is a sport-display value, not a sensor. ID7 decodes
+`statusActualValueTorque2` as 12-bit, 0.5 Nm/bit, zero 2047 — corroborates `CD1`'s inherited
+0.5 Nm/bit (inference for the A90; zero point differs by one count). Negative-evidence limits: the
+ring dump stopped at 12.6 min with 71 blocks never probed; 296 unnamed ids and 165 named functions
+on 05.00 were never probed. **`--track` is not UDS-free** — each cycle sends 9 `0x22` reads to
+0x12 via 06.F0 (`boost_deck_worker.c:1056–1068, 1195`); UDS-free modes are `--scan` (Get only),
+`--mfn ….1` and `--listen`. Stale in code: `gauge_core.c:135` cites a nonexistent
+`source/docs/ring/RING_DECODES.md`; `gauge_core.c:117–118` still asserts the HU "decodes the vehicle
+bus and republishes it". Unresolved conflict: `listen05.txt` saw 0 reports in 10 s vs the worker
+comment "~9.5 reports/s unprompted with the dongle fitted" (`boost_deck_worker.c:229–230`).
+
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
 

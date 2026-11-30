@@ -8,8 +8,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -612,6 +610,7 @@ enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
     *len=sizeof stale;
     return MOST_REPLY;
 }
+unsigned most_last_route_nrc(void) { return 0; }  /* linked since 9563148; unused on this path */
 int main(void)
 {
     struct diag_link link = {0};
@@ -712,7 +711,12 @@ int main(void)
         # this scenario needs several thousand. The fake now keeps sending past the cap and
         # only stops recording; see the comment in tests/fake_dsi.c.
         packets, rc, err = self.run_most(["--transport", "most", "--trace"],
-                                         fake="contended", cycles=40, timeout=300, accelerated=True)
+                                         fake="contended", cycles=40, timeout=300,
+                                         # Wall time until T-010: on top of 9563148 the accelerated
+                                         # clock starves 4300 here (0 reads, deterministic on a 2-core
+                                         # host) while wall time passes. T-007 was built on c035c7c,
+                                         # before per-ECU parking (e650663).
+                                         accelerated=False)
         self.assertEqual(rc, 0, err)
         reads = {did: err.count("did=%s payload" % did) for did in
                  ("4402", "581E", "6000", "4300", "4201", "4205")}
