@@ -313,28 +313,33 @@ over HSFZ would reach `read_did`'s `n == -2` branch, which prints it.
 (written ~19:03, persistent), the plugin relaunched the collector (pid 757838, argv
 `--host 169.254.34.18 --transport most --session --signals 1023 --ethanol`). The log read
 `READ ONLY / MOST ...` then `transport: MOST`, with no park line at the time of reading. **The
-Trans temp tile shows 158 °F (70 °C)**, matching the gearbox's raw `6e` from the HSFZ hand probe
-minutes earlier. So the gearbox reaches the screen on MOST tonight, while on HSFZ — `auto`, stuck
-on HSFZ once the DME had answered — it never displayed from ignition onward.
+Trans temp tile showed 158 °F (70 °C)**, matching the gearbox's raw `6e` from the HSFZ hand probe
+minutes earlier — **and then disappeared again within about a minute, still on MOST** (Henry,
+19:07).
 
-**Conclusion, scoped:** tonight's failure is on the HSFZ path in this collector. Which HSFZ
-mechanism is responsible is **not distinguished**:
+**Conclusion, scoped:** the gearbox value reached the screen on MOST and then dropped; on HSFZ
+(`auto`) it never displayed at all. So the HSFZ path is worse, but MOST does not hold the value
+either. The drop on MOST is **unexplained**, pending the collector log. Signatures to look for:
+`ECU 18 parked` (parking penalising the gearbox while the gateway is busy);
+`ECU 18 DID 6000 NRC xx`; or a pid change / log reset (the collector restarted).
+
+Candidates for the **HSFZ-specific** failure only, not distinguished:
 - (a) **scan abort** — an unanswered HSFZ request returns `-1`, and the loop drops the link and
   breaks out of the scan (the hypothesis above);
 - (b) **the leftover HUD path** — `read_pid(0x0c)` to the DME every 150 ms over HSFZ whenever UDP
   42870 cannot be bound (`gauge_active` returns 1 for "uncertain", `gauge_coexistence.h:45-50`).
   It bypasses parking, sets `hsfz_seen` on any reply and drops the link on `-1`.
 
-Both are HSFZ-only — the HUD read requires `link.fd >= 0` — so MOST avoids both. Whether 42870 is
-bindable on the unit is unchecked. The 18:50 drive (`transport.txt.off`, so `auto`) is consistent
-with having run on HSFZ once the DME answered; that is not established, since its log was lost.
+Both are HSFZ-only — the HUD read requires `link.fd >= 0` — so neither explains the drop on MOST.
+Whether 42870 is bindable on the unit is unchecked. The 18:50 drive (`transport.txt.off`, so
+`auto`) is consistent with having run on HSFZ once the DME answered; that is not established,
+since its log was lost.
 
-**Operating state:** `transport.txt` = `most` on the unit, persistent. Whether Trans temp holds
-over a drive on MOST is not yet observed.
+**Operating state:** `transport.txt` = `most` on the unit, persistent.
 
 **Proposed next build** (not started; needs Henry's approval): remove the HUD read, as upstream
 did in v0.7.19; make an unanswered HSFZ request a failed read (`-3`) rather than a lost link
-(`-1`); keep MOST as this car's configured transport.
+(`-1`); decide this car's configured transport after the MOST drop is explained.
 
 ## 2. Measured decodes — gateway DIDs
 
@@ -1045,16 +1050,18 @@ search reports the repository is not in this session's scope.
   about 4 ms over HSFZ, about 45 ms over MOST; the DME answered HSFZ this evening and was silent
   on MOST this afternoon. Whether one transport per process is the right design for this car is
   open.
-- **Which HSFZ mechanism kept Trans temp off the screen tonight.** Established: on MOST the tile
-  shows (158 °F, ~19:07); on HSFZ it never did. Not distinguished: (a) a no-reply treated as a lost
-  link that aborts the scan (`rc == -1` → drop and `break`; on MOST it is a kept `-3`), versus (b)
-  the leftover HUD `read_pid(0x0c)` path (upstream removed it in v0.7.19), which polls the DME
-  every 150 ms over HSFZ when port 42870 cannot be bound, sets `hsfz_seen` and drops the link on
-  `-1`. Discriminators: whether 42870 is bindable on the unit; Codex's T-001 (host reproduction)
-  and T-002 (source).
-- **Whether Trans temp holds over a drive on MOST** (`transport.txt` = `most` since ~19:03).
+- **Why Trans temp drops on MOST.** It showed (158 °F, ~19:07) and disappeared within about a
+  minute, still on MOST. Unexplained; the collector log decides (`ECU 18 parked`,
+  `ECU 18 DID 6000 NRC xx`, or a pid change / log reset). Claude's track.
+- **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
+  (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
+  MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
+  in v0.7.19), which polls the DME every 150 ms over HSFZ when port 42870 cannot be bound, sets
+  `hsfz_seen` and drops the link on `-1`. Discriminators: whether 42870 is bindable on the unit;
+  Codex's T-001 (host reproduction) and T-002 (source).
 - **The proposed next build** — remove the HUD read, make an unanswered HSFZ request `-3` rather
-  than `-1`, keep MOST configured — is not started; it needs Henry's approval.
+  than `-1`, decide the configured transport after the MOST drop is explained — is not started;
+  it needs Henry's approval.
 - **Why no `ECU 18 DID 6000 NRC 21` appears in the plugin collector's log** when the gearbox
   answered NRC 21 to hand probes over HSFZ.
 - **Whether HSFZ answering this evening and its silence this afternoon track the DME's state.**
