@@ -455,9 +455,9 @@ Earlier the same day: 19:03 HSFZ, Zestek in — gearbox 1 ok (raw `6e`, 70 °C) 
 2 of 3 ok (`00d1`) then `rc=-1`. 13:56 MOST, Zestek out — gearbox 5/5 at ~45 ms, DME 0/5.
 
 What the matrix establishes:
-- The Zestek is **not** what makes the gearbox answer busy: NRC 21 on HSFZ with it in and out
-  alike. This **refutes** the hypothesis raised at 19:57 that the Zestek's broadcast (`0x7DF`)
-  requests keep the gearbox busy.
+- The initial unplugged comparison was provisional. A later run with Zestek reported disconnected
+  reproduced the same pattern. A connected Zestek was therefore unnecessary for that failure
+  to occur. Its effect on diagnostic access in other states remains unmeasured. (Codex wording.)
 - Our collector is not the cause during these probes; it was not running.
 - Neither route was healthy at 20:00: the MOST tunnel delivered nothing to the gearbox with or
   without the Zestek, and HSFZ reached the gearbox (fast busy) but not the DME.
@@ -1317,8 +1317,18 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   existed (the tile showed, then went within seconds, with no restart and no NRC, when a `-3` read
   should hold a temperature for 45 s) and remains unexplained.
 
-Unit state as of 2026-11-29 ~20:06 −05:00: build `9563148` installed; `transport.txt` = `most`;
-Zestek unplugged; plugin test done (no change), Bootmod3Suite and EngineCodes being restored.
+Last documented vehicle baseline on 2026-11-29: build `9563148` installed and `transport.txt`
+set to `most`. Restoring Bootmod3Suite and EngineCodes was requested at ~20:07 (`on -f hu-omap`
+rename of `*.manifest.off` back); the command's output was not seen, so the restore is
+unconfirmed. The next normal-wake comparison uses the installed worker with BoostDeck closed and
+Zestek state recorded by the operator; `_install_work/boostdeck-wake-baseline.ps1` (Codex)
+captures one serial batch and records the actual `PROBE link=` per test.
+**Caveat on every hand-run probe of 2026-11-29 evening:** in `9563148`, `run_probe` uses
+`DIAG_AUTO` internally (`boost_deck_worker.c:757–791`), so a requested HSFZ probe can fall back to
+MOST if HSFZ cannot open (`diag_link.c:311–356`), and the grep used filtered out the `PROBE link=`
+line. The route label on those rows is the requested route, not a verified one. CB8 is a control
+for the native MOST property service; a reply there does not establish that the MOST diagnostic
+tunnel is healthy.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
