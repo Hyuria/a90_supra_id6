@@ -22,6 +22,9 @@ struct diag_link {
     int last_busy;                    /* the last -3 from diag_link_request was "busy" (gateway or
                                          lease occupied), not "unanswered". Busy says nothing about
                                          whether the target module is reachable. */
+    char last_kind;                   /* why the last request failed, for the park log: 'T' timeout,
+                                         'N' no route, 'M' reply did not match the request, 'B' busy,
+                                         'L' lease held elsewhere, 'Z' NRC 0x25 (set by read_did) */
     uint64_t retry_at, lease_until, most_retry_at;
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */
     uint64_t busy_quiet_until;        /* contention is sustained: skip retries until then */

@@ -378,7 +378,7 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     if (!diag_running || n == 0 || n > 16) return -3;
     if (l->cfg.kind == DIAG_LOOP) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
-        if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) { l->last_busy = 1; return -3; }
+        if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) { l->last_busy = 1; l->last_kind = 'L'; return -3; }
     }
     {
         const int retries = bd_mono_ms() >= l->busy_quiet_until ? (int)MOST_BUSY_RETRIES : 0;
@@ -425,9 +425,22 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
         close(lock);
     }
     if (rc == MOST_CLOSED) { l->lost = 1; return -1; }
-    if (rc != MOST_REPLY) return -3;
+    if (rc != MOST_REPLY) {
+        l->last_kind = l->last_busy ? 'B' : rc == MOST_TIMEOUT ? 'T' : 'N';
+        return -3;
+    }
     if (len >= 3 && reply[0] == 0x7f) { *negative = reply[2]; return -2; }
-    if (len < pn || memcmp(reply, prefix, pn)) return -3;
+    if (len < pn || memcmp(reply, prefix, pn)) {
+        /* A reply arrived but not to this request. Every tunnel reply on this car carries ECU 0x12
+           whichever module answered, so the ECU byte cannot attribute it; the likely source is a
+           late reply to an earlier request that had already timed out. It says nothing about the
+           module this request was for, so it must not count toward parking it -- treated as busy.
+           2026-11-29: the gearbox parked with no busy refusal logged, after e650663 stopped
+           counting busy; a stale DME reply landing in its wait is one way that happens. */
+        l->last_busy = 1;
+        l->last_kind = 'M';
+        return -3;
+    }
     return (int)len;
 }
 
@@ -436,6 +449,7 @@ int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *ud
                       unsigned timeout_ms, unsigned *negative) {
     *negative = 0;
     l->last_busy = 0;
+    l->last_kind = 0;
     if (l->on_most) return most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
     if (l->fd < 0) return -1;
     {   /* A reply, positive or negative, is what proves HSFZ usable -- not the connect. */

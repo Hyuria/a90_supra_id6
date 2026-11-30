@@ -70,15 +70,20 @@ static int decode_reply(unsigned ecu, unsigned did, const unsigned char *reply, 
 enum { ECU_FAIL_LIMIT = 3, ECU_PARK_MS = 10000 };
 static unsigned char ecu_fails[256];
 static uint64_t ecu_park_until[256];
+static char ecu_kinds[256][ECU_FAIL_LIMIT];   /* why the counted failures happened, newest last */
 static int ecu_parked(unsigned ecu, uint64_t now) { return now < ecu_park_until[ecu & 0xff]; }
-static void ecu_outcome(unsigned ecu, int rc) {
+static void ecu_outcome(unsigned ecu, int rc, char kind) {
     ecu &= 0xff;
     if (rc == -3) {
+        memmove(ecu_kinds[ecu], ecu_kinds[ecu] + 1, ECU_FAIL_LIMIT - 1);
+        ecu_kinds[ecu][ECU_FAIL_LIMIT - 1] = kind ? kind : '?';
         if (ecu_fails[ecu] < 255) ++ecu_fails[ecu];
         if (ecu_fails[ecu] >= ECU_FAIL_LIMIT) {
             if (ecu_fails[ecu] == ECU_FAIL_LIMIT)
-                fprintf(stderr, "ECU %02X parked: %u reads in a row went unanswered; retrying every %u ms\n",
-                        ecu, (unsigned)ECU_FAIL_LIMIT, (unsigned)ECU_PARK_MS);
+                fprintf(stderr, "ECU %02X parked: %u reads in a row went unanswered (%.*s; T timeout,"
+                                " N no route, Z NRC 25); retrying every %u ms\n",
+                        ecu, (unsigned)ECU_FAIL_LIMIT, (int)ECU_FAIL_LIMIT, ecu_kinds[ecu],
+                        (unsigned)ECU_PARK_MS);
             ecu_park_until[ecu] = bd_mono_ms() + ECU_PARK_MS;
         }
     } else if (rc >= 0) {
@@ -110,7 +115,7 @@ static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *
            0x25 noResponseFromSubnetComponent gets the same treatment, for the reason in
            most_link.c: on this car the target is intermittent, not absent. */
         if (negative == 0x21 || negative == 0x78) return -4;   /* busy / pending: ask again */
-        if (negative == 0x25) return -3;                      /* the module did not answer */
+        if (negative == 0x25) { link->last_kind = 'Z'; return -3; } /* the module did not answer */
         return 0;
     }
     if (n==-3) return link->last_busy ? -4 : -3;
@@ -162,7 +167,7 @@ static int read_pid(struct diag_link *link, unsigned char pid, double *value) {
            not "unavailable". Returning 0 blanked an OBD-sourced tile on one transient busy, and
            would now also tell the ECU parking that the DME had answered. */
         if (negative == 0x21 || negative == 0x78) return -4;
-        if (negative == 0x25) return -3;
+        if (negative == 0x25) { link->last_kind = 'Z'; return -3; }
         return 0;
     }
     if (n==-3) return link->last_busy ? -4 : -3;
@@ -1531,7 +1536,7 @@ int main(int argc, char **argv) {
                         }
                     }
                 }
-                ecu_outcome(ecus[i], rc);
+                ecu_outcome(ecus[i], rc, link.last_kind);
                 if (rc == -3 || rc == -4) { /* skip it for a while; a value still fresh stays shown */
                     failed_until[i] = bd_mono_ms()+read_retry_ms;
                     if (kept) {
@@ -1595,7 +1600,7 @@ int main(int argc, char **argv) {
                 obd_due[i]=start+2000;
                 rc = k == BD_FUEL_RATE ? read_fuel_rate(&link,&check_fuel_support,&fuel_supported,&v) :
                                          read_pid(&link,obd_pids[i].pid,&v);
-                ecu_outcome(0x12, rc);
+                ecu_outcome(0x12, rc, link.last_kind);
                 if (rc == -3 || rc == -4) { obd_failed_until[i]=bd_mono_ms()+read_retry_ms; continue; }
                 if (rc < 0) {
                     diag_link_drop(&link);
