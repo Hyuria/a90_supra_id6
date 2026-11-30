@@ -1210,15 +1210,15 @@ search reports the repository is not in this session's scope.
 - **Codex T-004 risks still open (the outer NRC `0x25` defect itself is fixed in `9563148`,
   kind `G`):** every lease-acquisition failure, including stop and socket errors, is classed busy;
   and the one-shot PID 40 fuel-support check is cleared after a transient failure.
-- **Why the modules stop answering — current discriminator: the Bootmod3Suite and EngineCodes
-  plugins.** With `9563148` both modules parked on pure timeouts (`TTT`, section 1), and the
-  evening probe matrix shows neither route healthy with our collector stopped and the Zestek ruled
-  out. The two in-HMI plugins were replaced by the ~13:35 deploy, after which the DME went silent
-  (correlation only), and `pidin` cannot see them. At ~20:01 Henry was asked to disable both by
-  renaming `Bootmod3Suite.manifest` and `EngineCodes.manifest` to `*.manifest.off`, restart iDrive,
-  and re-probe HSFZ gearbox, HSFZ DME and MOST gearbox, Zestek out, BoostDeck not opened. Undo:
-  rename back and restart. **Result pending.** If the modules answer, bisect the two plugins; if
-  not, the cause is on the vehicle side, and a long sleep before the next session is the next step.
+- **Why the modules stop answering — the in-HMI plugins are ruled out (2026-11-29 ~20:06).**
+  With `9563148` both modules parked on pure timeouts (`TTT`, section 1). The Bootmod3Suite and
+  EngineCodes plugins (replaced by the ~13:35 deploy, after which the DME went silent) were disabled
+  via `*.manifest.off`, iDrive was restarted, and with the Zestek out and BoostDeck not opened the
+  probe matrix was **unchanged**: HSFZ gearbox `18:6000` answered NRC `0x21` in 3–5 ms, 5 of 5;
+  HSFZ DME `12:4402` gave `rc=-1` at 302 ms, 0 of 5; MOST gearbox `18:6000` gave `rc=-3` at
+  678–2391 ms, 0 of 5. So neither plugin, our collector, nor the Zestek causes it; the cause is on
+  the vehicle side (not yet identified). A long sleep cleared the DME once before (correlation, one
+  instance). Plugins restored after the test.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
@@ -1280,9 +1280,8 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   existed (the tile showed, then went within seconds, with no restart and no NRC, when a `-3` read
   should hold a temperature for 45 s) and remains unexplained.
 
-Unit state as of 2026-11-29 ~20:01 −05:00: build `9563148` installed; `transport.txt` = `most`;
-Zestek unplugged; Bootmod3Suite and EngineCodes being disabled (`*.manifest.off`) for the plugin
-test above.
+Unit state as of 2026-11-29 ~20:06 −05:00: build `9563148` installed; `transport.txt` = `most`;
+Zestek unplugged; plugin test done (no change), Bootmod3Suite and EngineCodes being restored.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
