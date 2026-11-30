@@ -5,6 +5,8 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -42,7 +44,101 @@ def exact(conn, n):
     return out
 
 
+# Keep real-time latency tests on the real clock. Long scheduler scenarios use an
+# accelerated monotonic clock in the Linux host worker only, including its waits.
+# The fake gateway still performs real I/O and all production deadlines are unchanged.
+SCHEDULER_CLOCK = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <time.h>
+
+/* Scale the fake DME's mailbox delay less aggressively. Scaling both waits
+ * equally changed the request pattern in the contention fixture. */
+enum { rate = 24, fixture_sleep_rate = 4 };
+static const int64_t billion = 1000000000;
+static int64_t origin;
+static int (*real_clock_gettime)(clockid_t, struct timespec *);
+static int (*real_poll)(struct pollfd *, nfds_t, int);
+static int (*real_nanosleep)(const struct timespec *, struct timespec *);
+static int (*real_cond_init)(pthread_cond_t *, const pthread_condattr_t *);
+static int (*real_cond_wait)(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
+static pthread_cond_t *monotonic_condition;
+
+static int64_t ns(const struct timespec *t) {
+    return (int64_t)t->tv_sec * billion + t->tv_nsec;
+}
+
+static struct timespec timespec_from_ns(int64_t t) {
+    return (struct timespec){t / billion, t % billion};
+}
+
+__attribute__((constructor)) static void setup_clock(void) {
+    struct timespec now;
+    real_clock_gettime = dlsym(RTLD_NEXT, "clock_gettime");
+    real_poll = dlsym(RTLD_NEXT, "poll");
+    real_nanosleep = dlsym(RTLD_NEXT, "nanosleep");
+    real_cond_init = dlsym(RTLD_NEXT, "pthread_cond_init");
+    real_cond_wait = dlsym(RTLD_NEXT, "pthread_cond_timedwait");
+    real_clock_gettime(CLOCK_MONOTONIC, &now);
+    origin = ns(&now);
+}
+
+int clock_gettime(clockid_t id, struct timespec *t) {
+    int rc = real_clock_gettime(id, t);
+    if (rc == 0 && id == CLOCK_MONOTONIC)
+        *t = timespec_from_ns(origin + (ns(t) - origin) * rate);
+    return rc;
+}
+
+int poll(struct pollfd *fds, nfds_t count, int timeout) {
+    return real_poll(fds, count, timeout > 0 ? 1 + (timeout - 1) / rate : timeout);
+}
+
+int nanosleep(const struct timespec *delay, struct timespec *remaining) {
+    struct timespec scaled = timespec_from_ns((ns(delay) + fixture_sleep_rate - 1) / fixture_sleep_rate);
+    int rc = real_nanosleep(&scaled, remaining);
+    if (rc && errno == EINTR && remaining) *remaining = timespec_from_ns(ns(remaining) * fixture_sleep_rate);
+    return rc;
+}
+
+int pthread_cond_init(pthread_cond_t *cond, const pthread_condattr_t *attr) {
+    clockid_t id;
+    int rc = real_cond_init(cond, attr);
+    if (!rc && attr && !pthread_condattr_getclock(attr, &id) && id == CLOCK_MONOTONIC)
+        monotonic_condition = cond;  /* the single MOST condition; fake DME uses realtime */
+    return rc;
+}
+
+int pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
+                           const struct timespec *deadline) {
+    if (cond != monotonic_condition) return real_cond_wait(cond, mutex, deadline);
+    struct timespec real_deadline = timespec_from_ns(origin + (ns(deadline) - origin) / rate);
+    return real_cond_wait(cond, mutex, &real_deadline);
+}
+"""
+
+
 class TransportTest(unittest.TestCase):
+    def scheduler_env(self):
+        if not sys.platform.startswith("linux") or os.getenv("A90_TEST_REAL_TIME") == "1":
+            return os.environ.copy()
+        cls = type(self)
+        if not hasattr(cls, "scheduler_clock"):
+            temp = tempfile.TemporaryDirectory(prefix="boostdeck-test-clock-")
+            cls.addClassCleanup(temp.cleanup)
+            library = str(Path(temp.name) / "clock.so")
+            subprocess.run(["cc", "-x", "c", "-fPIC", "-shared", "-o", library,
+                            "-", "-ldl", "-pthread"], input=SCHEDULER_CLOCK, text=True, check=True)
+            cls.scheduler_clock = library
+            cls.addClassCleanup(delattr, cls, "scheduler_clock")
+        env = os.environ.copy()
+        env["LD_PRELOAD"] = " ".join(filter(None, (cls.scheduler_clock, env.get("LD_PRELOAD"))))
+        return env
+
     def run_collector(self, mode="normal", extra=(), cycles=1, env=None):
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         # Every cycle's frame is read back after the run, so the default ~200 KB receive buffer
@@ -63,10 +159,9 @@ class TransportTest(unittest.TestCase):
                 conn, _ = server.accept()
                 with conn:
                     conn.settimeout(3)
-                    if mode == "paced":
-                        # Measure collector scheduling against the fixture's 30 ms delay.
-                        # The separate fragmentation test exercises TCP buffering.
-                        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    # The fixture fragments frames in every mode. Disable Nagle so
+                    # delayed ACKs cannot consume the accelerated worker's deadline.
+                    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     while True:
                         first = conn.recv(1)
                         if not first:
@@ -76,6 +171,9 @@ class TransportTest(unittest.TestCase):
                         req = exact(conn, length)
                         requests.append(req)
                         self.assertEqual(req[0], 0xF4)
+                        if mode == "dead_dme" and req[1:3] == b"\x12\x01":
+                            conn.sendall(frame(1, bytes.fromhex("12f47f0125")))
+                            continue
                         if req == bytes.fromhex("f4120105"):
                             self.assertEqual(mode, "s55_coolant")
                             conn.sendall(frame(1, bytes.fromhex("12f441057a")))
@@ -236,7 +334,7 @@ class TransportTest(unittest.TestCase):
         # Enough cycles for the transmission slot's 2 s period to come round again: the first
         # read answers, every later one is busy. One cycle would never reach the busy branch.
         packet, requests, err = self.run_collector("busy_trans", cycles=90,
-                                                   extra=("--signals", "16"))
+                                                   extra=("--signals", "16"), env=self.scheduler_env())
         reads = [r for r in requests if len(r) == 5 and r[1] == 0x18 and r[3:5] == b"\x60\x00"]
         self.assertGreater(len(reads), 1,
                            "need a second 0x6000 read to exercise the busy path: %s" % (requests,))
@@ -259,7 +357,7 @@ class TransportTest(unittest.TestCase):
         ECU_PARK_MS, and the gearbox keeps decoding.
         """
         trans = 1 << 4
-        packet, requests, err = self.run_collector("dead_dme", cycles=120)
+        packet, requests, err = self.run_collector("dead_dme", cycles=120, env=self.scheduler_env())
         dme = [r for r in requests if len(r) >= 3 and r[1] == 0x12]
         gearbox = [r for r in requests if len(r) == 5 and r[1] == 0x18 and r[3:5] == b"\x60\x00"]
         self.assertIn("ECU 12 parked", err)
@@ -279,7 +377,7 @@ class TransportTest(unittest.TestCase):
         """
         trans = 1 << 4
         packet, requests, err = self.run_collector("busy_trans", cycles=200,
-                                                   extra=("--signals", "16"))
+                                                   extra=("--signals", "16"), env=self.scheduler_env())
         reads = [r for r in requests if len(r) == 5 and r[1] == 0x18 and r[3:5] == b"\x60\x00"]
         self.assertNotIn("ECU 18 parked", err)
         self.assertGreaterEqual(len(reads), 4,
@@ -370,22 +468,22 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(len(requests), 8)
         self.assertTrue(all(r[1] == 0x12 for r in requests))
 
-    def run_most(self, args, fake="up", cycles=12, timeout=20):
+    def run_most(self, args, fake="up", cycles=12, timeout=20, *, accelerated=False):
         """Run with the in-process fake DSI; return every packet, the exit status and stderr."""
-        env = dict(os.environ)
+        env = self.scheduler_env() if accelerated else os.environ.copy()
         env.pop("ID6_FAKE_MOST", None)
         if fake:
             env["ID6_FAKE_MOST"] = fake
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             udp.bind(("127.0.0.1", 0))
-            udp.settimeout(.5)
             r = subprocess.run([BIN, *args, "--udp-port", str(udp.getsockname()[1]), "--cycles", str(cycles)],
                                capture_output=True, text=True, timeout=timeout, env=env)
+            udp.setblocking(False)  # The producer has exited, so every packet is already queued.
             packets = []
             try:
                 while True:
                     packets.append(udp.recv(512).decode().split())
-            except socket.timeout:
+            except BlockingIOError:
                 pass
         return packets, r.returncode, r.stderr
 
@@ -532,7 +630,7 @@ class TransportTest(unittest.TestCase):
         # this scenario needs several thousand. The fake now keeps sending past the cap and
         # only stops recording; see the comment in tests/fake_dsi.c.
         packets, rc, err = self.run_most(["--transport", "most", "--trace"],
-                                         fake="contended", cycles=40, timeout=300)
+                                         fake="contended", cycles=40, timeout=300, accelerated=True)
         self.assertEqual(rc, 0, err)
         reads = {did: err.count("did=%s payload" % did) for did in
                  ("4402", "581E", "6000", "4300", "4201", "4205")}
