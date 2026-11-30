@@ -99,9 +99,9 @@ The plugin passes `--host` from `gateway-ip.txt` (`169.254.34.18`) and `--transp
 (`transport.txt` is absent, so `auto` is the default). With those arguments the collector tries
 HSFZ before MOST. Before the fix, `diag_link_up` set `hsfz_seen` the moment the HSFZ socket
 connected, and the MOST fallback is gated on `!hsfz_seen`. The gauge loop drops the link after
-any request that gets no reply, and every reconnect that succeeds resets `hsfz_fails` to 0. So a
-gateway that accepts the socket and answers nothing keeps the collector on HSFZ for the life of
-the process: no read ever decodes, MOST is never tried, and every DID tile dashes while the CDS
+any request that gets no reply, and every reconnect that succeeds resets `hsfz_fails` to 0. So
+whenever HSFZ requests go unanswered after a successful connect, the collector stays on HSFZ for
+the life of the process: no read ever decodes, MOST is never tried, and every DID tile dashes while the CDS
 tiles keep working.
 
 Evidence, on the car 2026-11-29, same collector binary (85,933 bytes):
@@ -127,8 +127,14 @@ transport: HSFZ accepted the connection but answered none of 5 requests; trying 
 transport: MOST
 ```
 
-That observes the link the old code could not report: the HSFZ gateway at `169.254.34.18:6801`
-accepts the TCP connection and answers none of five requests. The fixed `auto` path then falls
+That observes the link the old code could not report: the HSFZ connection to `169.254.34.18:6801`
+succeeded and five requests drew no reply. **Which component was silent was not distinguished.**
+The DME was itself silent through the MOST tunnel during this same afternoon window (below), and
+the temps-first scan order puts a DME DID first in 3 of 4 scans (`temps_first = {3,4,5,8,…}`
+rotating over the first `SCAN_TEMPS` = 4: `0x4402` DME, `0x581E` DME, `0x6000` gearbox,
+`0x4300` DME). On 2026-11-29 evening HSFZ answered both ECUs (section 1, "Evening"). So "the
+gateway answers nothing" is not a property of the gateway; the defect (latching on connect) and
+its fix stand regardless. The fixed `auto` path then falls
 through to MOST, and the **Trans temp tile showed a value** in the same run — the first tile
 value from the collector path with this build, so the gearbox read `0x18`/`0x6000` reaches the
 screen end to end (collector → UDP → plugin → tile). No numeric reading was recorded.
@@ -207,15 +213,16 @@ transport: MOST
 ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
 ```
 
-- **The HSFZ gateway is mute without the Zestek too**: it accepts the TCP connection and answers
-  none of 5 requests, after a full power cycle. The 2026-11-28 account above therefore does not
-  depend on the dongle.
+- **Five HSFZ requests drew no reply without the Zestek too**, after a full power cycle, and the
+  collector fell through to MOST. As above, the silent component was not identified, and the DME
+  was silent through the tunnel at the time; on the evening of the same day HSFZ answered
+  (section 1, "Evening"). The 2026-11-28 defect does not depend on the dongle.
 - **Per-ECU parking engages on the car**: the DME is parked after 3 unanswered reads, and Trans
   temp showed a value after the restart. **Parking did not settle the tile blanking**: by 14:20
   the Trans temp value was gone again. Between the tile showing and that report, Henry left the
   BoostDeck screen to run hand probes, which makes the plugin SIGTERM its collector and — per
   `gaugeVisibility(false)` in `boost_deck.cpp` — clear its frame and reset `received_`. On
-  re-entering, the collector restarts: about 5 s on the mute HSFZ gateway (`transport.txt.off`),
+  re-entering, the collector restarts: about 5 s of unanswered HSFZ requests (`transport.txt.off`),
   then up to about 7 s of unanswered DME reads before parking, before the gearbox read is due. So
   the "gone" observation may be that restart window rather than a blanking defect. The two were
   not distinguished before the session ended (section 13).
@@ -270,6 +277,40 @@ Confirmed about it:
   `/opt/sys/lib` holds the DSI libraries the MOST fallback opens.
 
 ---
+
+
+**Evening, 2026-11-29 (~18:58–19:03), build `4a2e7c9`, engine running, HSFZ answering.** After
+ignition the plugin's collector (pid 659534, argv `--host 169.254.34.18 --transport auto
+--session --signals 1023 --ethanol` — the mask is now 1023, was 511, so a tile selection changed)
+stayed on HSFZ for minutes: `/fs/ram5/boostdeck-collector.log` held only the banner and
+`transport: HSFZ connected to 169.254.34.18, not yet answered` — no `trying MOST`, no `NRC`
+line, no park line. Trans temp never showed from ignition onward, parked or driving. The log of
+the earlier 18:50 drive was lost: the head unit had restarted (the log is in RAM).
+
+Hand probes over HSFZ, BoostDeck closed (no plugin collector):
+- `--host 169.254.34.18 --transport hsfz --probe 18:6000:3`: 1 of 3 ok in 4 ms, raw `6e` → 70 °C;
+  then twice `refused nrc=21 (the module answered)` in 3–4 ms.
+- `--probe 12:4402:3` over HSFZ: 2 of 3 ok in 16–22 ms, raw `00d1` → 108.75 °C; third
+  `fail 302 ms rc=-1 (link lost)`.
+
+**So HSFZ answers this evening, for both the gearbox and the DME**, and the gearbox answers in
+about 4 ms over HSFZ against about 45 ms over MOST. Reachability and latency differ per route,
+while the transport is chosen once per collector.
+
+**Hypothesis for the stuck-on-HSFZ collector, read from source, not yet confirmed on the car.**
+On HSFZ an unanswered request returns `-1`: `diag_hsfz_exchange` returns `-1` when `transfer()`
+misses its deadline (`read_did` passes 500 ms; the probe showed `rc=-1` at 302 ms). The gauge loop
+treats `rc < 0` as a lost link — `diag_link_drop` and `break`, abandoning the rest of the scan
+(`boost_deck_worker.c` DID loop at `if (rc < 0)`, and the same in the OBD loop). Once any reply
+arrives `hsfz_seen` = 1 and the collector stays on HSFZ by design (`58cd926`), so a slow or busy
+DME keeps aborting scans, and the gearbox sits behind a DME DID in 3 of 4 rotations. On MOST the
+same no-reply is `-3`: kept, no abort, and parking applies. Per-ECU parking does not help here,
+because `-1` is not counted (`ecu_outcome` only counts `-3`). **Not explained:** why the log
+holds no `ECU 18 DID 6000 NRC 21` line even for scans where `0x6000` comes first. An `NRC 21`
+over HSFZ would reach `read_did`'s `n == -2` branch, which prints it.
+
+Action taken: `transport.txt` now contains `most` on the unit (written ~19:03). BoostDeck to be
+reopened; result pending.
 
 ## 2. Measured decodes — gateway DIDs
 
@@ -927,7 +968,68 @@ research catalogues — the owner chose to keep the 20 MB `catalogue_by_did.json
 messages carry agent session references. Both are recorded here so they are a known property of
 the published branch; neither has been rewritten.
 
+
+### Upstream survey, 2026-11-29 19:05 −05:00
+
+`git fetch origin` (inotbarnacle/id6_apps_prerelease): **nothing newer than `9ded391`**
+(2026-11-27); `origin/main` is `9ded391`, the only upstream branch; newest tag
+`installer-v0.7.19`. So the content this branch has not taken is v0.7.19 itself,
+`8567aba..9ded391` (`a90-track` is based on `8567aba`):
+
+| commit | subject | bearing on this car |
+|---|---|---|
+| `9ded391` | Use a portable wait in the Road Jet worker | none (Road Jet) |
+| `ca24fbb` | Fix low-speed app gating and reported diagnostic regressions | `dsi_client.c`: a lifecycle mutex so `dsi_client_stop` cannot run `ClientStop` on an app being freed (upstream #192); relevant because the plugin SIGTERMs the collector whenever BoostDeck is left. `bootmod3_suite_worker.c` / `exhaust_flap_worker.c`: an S55 8-byte flap form used only after NRC `13`/`31`; not this car |
+| `66a4fd5` | Publish the updated installation and recovery guide | docs |
+| `5f779c6` | Remove retired HUD Gauges artifacts | images and package removal |
+| `6dee263` | Release iDriveDeck v0.7.19 sources and recovery fixes | see below |
+
+`6dee263`, the parts that touch this branch's code:
+- **Removes the HUD telemetry path.** In this branch `boost_deck_worker.c` still sends
+  `read_pid(0x0c)` to the DME every 150 ms while on HSFZ when `gauge_active(HUD_TELEMETRY_PORT)`
+  is true, and `gauge_active` returns 1 — "uncertain" — whenever port 42870 cannot be bound
+  (`gauge_coexistence.h:45-50`). That request path checks neither parking nor `ecu_outcome`, and
+  any DME reply sets `hsfz_seen`. Whether 42870 is unbindable on this unit is unknown. **Bears on
+  the stuck-on-HSFZ item** (section 1, "Evening"; section 13).
+- Removes the `GAUGE_MOST_PORT` arbitration bind from `open_most` (`diag_link.c` ~237 here),
+  which can make MOST fail to open with `EADDRINUSE`.
+- `gauge_core.c`: locale-independent wire encoding and parsing (`numeric_radix`). This branch
+  formats with `%.6f`, which breaks the packet format under a comma-decimal locale. No evidence
+  this car's HMI uses one.
+- `boost_deck_worker.c`: an optional DCT temperature read for `0xDA12` (`--dct-temp`); not this
+  car's ZF gearbox, which this branch reads at `18:6000`.
+- `bootmod3_suite_worker.c`: byte-wise stores for the marker-address fields of the `2C`/`23`
+  profile probe. The `memcpy` into fields that may be unaligned on QNX ARM is still in this
+  branch (~206). That probe sends `2C 02 F3 01` (define) and `23` (read memory) to the DME. It is
+  recorded only because of the DME-silence correlation (section 13), not as a cause.
+- `BD_TEMP_STALE_MS` remains 3500 upstream.
+
+**Files changed by both v0.7.19 and `a90-track`, so expect conflicts on a merge or rebase:**
+`diag_link.c`, `gauge_core.c`, `most/dsi_client.c`, `boost_deck_worker.c`,
+`bootmod3_suite_worker.c`, `exhaust_flap_worker.c`, `boost_deck.cpp`, `bootmod3_suite.cpp`,
+`engine_codes.cpp`, `shift_deck.cpp`, `xdrive_control.cpp`, `Makefile`, `BoostDeck.xml`,
+`make_boostdeck_extended.py`, `fake_dsi.c/.h`, `test_most.c`, `test_transport.py`,
+`test_drive_apps.py`, `test_oneshot_most.py`, `SIGNALS.md`, `COMPATIBILITY.md`.
+
+Upstream issues and PRs could not be searched from this session: GraphQL is refused, and the REST
+search reports the repository is not in this session's scope.
+
 ## 13. Not confirmed
+
+**Added 2026-11-29 evening:**
+- **Transport is chosen per collector, but reachability and latency differ per route:** gearbox
+  about 4 ms over HSFZ, about 45 ms over MOST; the DME answered HSFZ this evening and was silent
+  on MOST this afternoon. Whether one transport per process is the right design for this car is
+  open.
+- **On HSFZ a no-reply is treated as a lost link and aborts the scan** (`rc == -1` → drop and
+  `break`), while on MOST it is a kept `-3`. Candidate cause of tonight's stuck-on-HSFZ collector
+  and of the drive's trans loss (section 1, "Evening"); unconfirmed on the car.
+- **The HUD `read_pid(0x0c)` path** still present in this branch (upstream removed it in v0.7.19)
+  may keep `hsfz_seen` set if port 42870 is unbindable on the unit; unverified.
+- **Why no `ECU 18 DID 6000 NRC 21` appears in the plugin collector's log** when the gearbox
+  answered NRC 21 to hand probes over HSFZ.
+- **Whether HSFZ answering this evening and its silence this afternoon track the DME's state.**
+
 
 Everything above is measured or read from source. These are not, and are listed separately so
 they are not mistaken for findings.
@@ -966,8 +1068,8 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   should hold a temperature for 45 s) and remains unexplained.
 
 Unit state left at the end of the 2026-11-29 session: build `4a2e7c9` installed;
-`transport.txt.off`, so the plugin runs `auto` and each collector launch spends about 5 s on the
-mute HSFZ gateway before MOST; Zestek and steering wheel unplugged at the end of the session.
+`transport.txt.off`, so the plugin runs `auto` and each collector launch first tries HSFZ, which
+that afternoon cost about 5 s of unanswered requests before MOST; Zestek and steering wheel unplugged at the end of the session.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
