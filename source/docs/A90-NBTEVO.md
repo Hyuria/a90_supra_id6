@@ -1219,7 +1219,8 @@ search reports the repository is not in this session's scope.
   678–2391 ms, 0 of 5. So neither plugin, our collector, nor the Zestek causes it; the cause is on
   the vehicle side (not yet identified). A long sleep cleared the DME once before (correlation, one
   instance). Plugins restored after the test.
-  **Scope probe (~20:10, same conditions):** gateway `10:F190` over HSFZ answered the VIN
+  **Scope probe (~20:10; BoostDeck was OPEN, so our collector may have been running alongside — to be
+  repeated with it closed):** gateway `10:F190` over HSFZ answered the VIN
   `WZ1DB4C00LW031279` in 0–3 ms, 3 of 3, so HSFZ and the gateway are healthy. Gearbox `18:F190`
   also got NRC `0x21` in 3–4 ms, so the gearbox refuses every request, not just the temperature
   DID. DME `12:F190` over HSFZ gave `rc=-1` at 302 ms, 0 of 3, and DME `12:4402` and `12:F190` over
