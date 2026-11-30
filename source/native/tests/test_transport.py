@@ -6,6 +6,8 @@ import socket
 import struct
 import subprocess
 import threading
+import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -454,6 +456,53 @@ class TransportTest(unittest.TestCase):
         self.assertTrue(int(packets[-1][3]) & (1 << 7))
         self.assertFalse(int(packets[-1][3]) & (1 << 1))
         self.assertIn("ecu=12 did=4300 payload=0BF8", err)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs ELF section garbage collection")
+    def test_most_prefix_guard_does_not_count_as_an_unanswered_ecu(self):
+        # h_report already filters a wrong DID. Inject at the defensive layer
+        # so this checks the last_busy value that controls the parking counter.
+        native = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch) / "prefix.c"
+            binary = Path(scratch) / "prefix"
+            source.write_text(r"""
+#include <stdio.h>
+#include <string.h>
+#include "diag_link.h"
+#include "most/most_link.h"
+
+enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
+                               uint8_t *resp, size_t cap, size_t *len, unsigned timeout)
+{
+    const unsigned char stale[] = {0x62,0x58,0x89,0x10,0x4e};
+    (void)ecu; (void)uds; (void)uds_len; (void)timeout;
+    if (cap < sizeof stale) return MOST_TIMEOUT;
+    memcpy(resp,stale,sizeof stale);
+    *len=sizeof stale;
+    return MOST_REPLY;
+}
+int main(void)
+{
+    struct diag_link link = {0};
+    const unsigned char uds[] = {0x22,0x60,0};
+    const unsigned char expected[] = {0x62,0x60,0};
+    unsigned char reply[64];
+    unsigned negative;
+    int rc;
+    link.on_most=1;
+    link.cfg.kind=DIAG_ONESHOT;
+    rc=diag_link_request(&link,0x18,uds,3,expected,3,reply,sizeof reply,500,&negative);
+    printf("rc=%d busy=%d nrc=%u\n",rc,link.last_busy,negative);
+    return !(rc == -3 && link.last_busy && negative == 0);
+}
+""")
+            subprocess.run(["cc", "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                            "-Isrc/common", "-ffunction-sections", "-fdata-sections",
+                            "-Wl,--gc-sections", str(source), "src/common/diag_link.c",
+                            "src/common/gauge_core.c", "-lm", "-o", str(binary)],
+                           check=True, cwd=native)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=2)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_working_gateway_never_touches_most(self):
         env = dict(os.environ, ID6_FAKE_MOST="up")
