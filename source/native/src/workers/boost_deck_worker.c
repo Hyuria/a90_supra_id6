@@ -759,17 +759,34 @@ static int run_probe(const char *spec, const char *host)
     struct diag_link link;
     struct diag_link_cfg cfg;
     unsigned ecu = SCAN_CTRL_ECU, did = SCAN_CTRL_DID, n_reads = 1, i, ok = 0;
+    /* What to send. Default a DID read (22 xx xx). Two fixed alternatives, nothing free-form:
+       ECU:T sends Tester Present 3E 00 exactly (bm3's CustomROM uses 3E with subfunction 14 as
+       a memory write, so the subfunction is never caller-supplied); ECU:Pxx sends OBD mode 01
+       PID xx. */
+    unsigned char request[3], prefix[3];
+    unsigned req_n = 3, pre_n = 3;
+    char kind = 'D';
     if (spec && *spec) {
-        unsigned a, b, c;
-        int got = sscanf(spec, "%x:%x:%u", &a, &b, &c);
-        if (got >= 2 && a <= 0xFF && b <= 0xFFFF) {
-            ecu = a; did = b;
-            if (got == 3 && c >= 1 && c <= 200) n_reads = c;
-        } else {
-            fprintf(stderr, "Usage: --probe ECU:DID[:N]   e.g. 12:F190  12:4300:5\n");
+        unsigned a, b, c = 1;
+        char t[8] = {0};
+        int got = sscanf(spec, "%x:%7[^:]:%u", &a, t, &c);
+        int valid = got >= 2 && a <= 0xFF;
+        if (valid && (t[0] == 'T' || t[0] == 't') && !t[1]) kind = 'T';
+        else if (valid && (t[0] == 'P' || t[0] == 'p') && sscanf(t + 1, "%x", &b) == 1 && b <= 0xFF) { kind = 'P'; did = b; }
+        else if (valid && sscanf(t, "%x", &b) == 1 && b <= 0xFFFF) did = b;
+        else valid = 0;
+        if (!valid) {
+            fprintf(stderr, "Usage: --probe ECU:DID[:N] | ECU:T[:N] | ECU:Pxx[:N]   e.g. 12:F190  12:T:3  12:P0C\n");
             return 2;
         }
+        ecu = a;
+        if (got == 3 && c >= 1 && c <= 200) n_reads = c;
     }
+    if (kind == 'T') { request[0] = 0x3E; request[1] = 0x00; prefix[0] = 0x7E; prefix[1] = 0x00; req_n = pre_n = 2; }
+    else if (kind == 'P') { request[0] = 0x01; request[1] = (unsigned char)did; prefix[0] = 0x41; prefix[1] = (unsigned char)did; req_n = pre_n = 2; }
+    else { request[0] = 0x22; request[1] = (unsigned char)(did >> 8); request[2] = (unsigned char)did;
+           prefix[0] = 0x62; prefix[1] = request[1]; prefix[2] = request[2]; }
+    diag_hsfz_verbose = 1;
     diag_link_signals();
     memset(&cfg, 0, sizeof cfg);
     cfg.host = host;
@@ -782,7 +799,7 @@ static int run_probe(const char *spec, const char *host)
         fprintf(stderr, "diagnostics busy; close the gauge app and retry\n");
         return 1;
     }
-    fprintf(stderr, "PROBE ecu=%02X did=%04X reads=%u\n", ecu, did, n_reads);
+    fprintf(stderr, "PROBE ecu=%02X %s=%04X reads=%u\n", ecu, kind == 'T' ? "tester-present" : kind == 'P' ? "obd-pid" : "did", kind == 'T' ? 0x3E00 : did, n_reads);
     if (!diag_link_up(&link)) {
         fprintf(stderr, "PROBE no link at all (neither HSFZ nor the MOST tunnel came up)\n");
         diag_link_close(&link);
@@ -790,21 +807,19 @@ static int run_probe(const char *spec, const char *host)
     }
     fprintf(stderr, "PROBE link=%s\n", diag_link_on_most(&link) ? "MOST tunnel" : "HSFZ");
     for (i = 0; i < n_reads && diag_running; ++i) {
-        unsigned char request[3] = {0x22, (unsigned char)(did >> 8), (unsigned char)did};
-        unsigned char prefix[3] = {0x62, request[1], request[2]};
         unsigned char reply[512];
         unsigned negative = 0;
         uint64_t t0 = bd_mono_ms();
-        int rc = diag_link_request(&link, ecu, request, 3, prefix, 3, reply, sizeof reply,
+        int rc = diag_link_request(&link, ecu, request, req_n, prefix, pre_n, reply, sizeof reply,
                                    300, &negative);
         uint64_t ms = bd_mono_ms() - t0;
-        if (rc >= 3) {
+        if (rc >= (int)pre_n) {
             int k;
             ++ok;
             fprintf(stderr, "PROBE %u/%u ok %llu ms raw=", i+1, n_reads, (unsigned long long)ms);
-            for (k = 3; k < rc; ++k) fprintf(stderr, "%02x", reply[k]);
+            for (k = (int)pre_n; k < rc; ++k) fprintf(stderr, "%02x", reply[k]);
             fprintf(stderr, " txt=\"");
-            for (k = 3; k < rc; ++k)
+            for (k = (int)pre_n; k < rc; ++k)
                 fputc(reply[k] >= 0x20 && reply[k] < 0x7F ? reply[k] : '.', stderr);
             fprintf(stderr, "\"\n");
         } else if (rc == -2) {

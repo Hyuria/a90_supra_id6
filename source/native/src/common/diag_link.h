@@ -58,6 +58,7 @@ void diag_link_close(struct diag_link *);      /* bounded shutdown */
 /* Plain HSFZ, for workers that never use MOST: a connected fd or -1, and one request on it with
    diag_link_request's return values, without -3. Both stop early once diag_running is cleared. */
 int  diag_hsfz_connect(const char *host, unsigned port);
+extern int diag_hsfz_verbose;
 int  diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned n,
                         const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                         unsigned timeout_ms, unsigned *negative);

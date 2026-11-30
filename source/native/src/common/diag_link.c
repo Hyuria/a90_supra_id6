@@ -116,6 +116,18 @@ int diag_hsfz_connect(const char *host, unsigned port) {
     return connect_ipv4(candidate,port);
 }
 
+/* Set by --probe: print every HSFZ frame received, so a gateway refusal (control words
+ * 0x0040-0x00FF) or an acknowledgement echo (0x0002) is no longer indistinguishable from
+ * silence. Off in the running collector, where acks would flood the log. */
+int diag_hsfz_verbose;
+
+static void hsfz_dump(const char *dir, unsigned ctrl, const unsigned char *b, uint32_t len) {
+    uint32_t k;
+    fprintf(stderr, "HSFZ %s ctrl=%04X len=%u body=", dir, ctrl, (unsigned)len);
+    for (k = 0; k < len && k < 24; ++k) fprintf(stderr, "%02x", b[k]);
+    fprintf(stderr, "%s\n", len > 24 ? "..." : "");
+}
+
 /* Callers supply the UDS service, target, and response prefix. */
 int diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned uds_size,
                        const unsigned char *prefix, unsigned prefix_size,
@@ -129,14 +141,22 @@ int diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned 
     request[7] = (unsigned char)ecu;
     memcpy(request+8,uds,uds_size);
     *negative=0;
-    if (!transfer(fd,request,8+uds_size,1,deadline)) return -1;
+    if (diag_hsfz_verbose) hsfz_dump("tx", 1, request+6, uds_size+2);
+    if (!transfer(fd,request,8+uds_size,1,deadline)) {
+        if (diag_hsfz_verbose) fprintf(stderr, "HSFZ tx failed\n");
+        return -1;
+    }
     while (diag_running) {
         uint32_t len;
         unsigned ctrl;
-        if (!transfer(fd,header,6,0,deadline)) return -1;
+        if (!transfer(fd,header,6,0,deadline)) {
+            if (diag_hsfz_verbose) fprintf(stderr, "HSFZ rx nothing before the deadline\n");
+            return -1;
+        }
         len=((uint32_t)header[0]<<24)|((uint32_t)header[1]<<16)|((uint32_t)header[2]<<8)|header[3];
         ctrl=((unsigned)header[4]<<8)|header[5];
         if (len>sizeof body || !transfer(fd,body,len,0,deadline)) return -1;
+        if (diag_hsfz_verbose) hsfz_dump("rx", ctrl, body, len);
         if (ctrl==0x12) {
             unsigned char alive[8]={0,0,0,2,0,0x13,0,0xf4};
             if (!transfer(fd,alive,8,1,deadline)) return -1;
