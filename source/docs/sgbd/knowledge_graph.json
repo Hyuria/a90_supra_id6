@@ -13,7 +13,7 @@
    "platform": "BMW G29-derived",
    "engine": "B58 (TU1)",
    "gearbox": "ZF 8HP",
-   "vin": "WZ1DB4C00LW031279",
+   "vin": "REDACTED",
    "bmw_series_code": "J29",
    "status": "verified_on_car",
    "note": "J29 appears in exactly 2 of 615 rows of BMW's UDS assignment table, both the instrument cluster. Not an ISTA-supported vehicle."
