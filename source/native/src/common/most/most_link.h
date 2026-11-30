@@ -39,6 +39,10 @@ void most_set_running(const volatile sig_atomic_t *running);
    times out. Waits timeout_ms for the first reply; a pending reply extends that up to the 5 s cap. */
 enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
                                uint8_t *resp, size_t resp_cap, size_t *resp_len, unsigned timeout_ms);
+/* The route-level NRC of the last refused request (0x21 busy, 0x25 no response from the target
+   module, or another code), 0 if the last request was not refused at the route. MOST_BUSY covers
+   both 0x21 and 0x25 for retry purposes; this lets a caller tell them apart. */
+unsigned most_last_route_nrc(void);
 /* most_request_wait with the open's timeout and a reply cap of 64. */
 enum most_rc most_request(uint8_t ecu, const uint8_t *uds, size_t uds_len,
                           uint8_t *resp, size_t resp_cap, size_t *resp_len);

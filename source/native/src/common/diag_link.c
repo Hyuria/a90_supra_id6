@@ -412,7 +412,13 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
                 l->busy_quiet_until = bd_mono_ms() + MOST_BUSY_QUIET_MS;
                 l->busy_streak = 0;
             }
-            l->last_busy = 1;   /* a route-level busy is the gateway's state, not the target's */
+            /* MOST_BUSY covers two route NRCs. 0x21 is the gateway saying it is busy -- its state,
+               not the target's -- so it does not count toward parking. 0x25 is the gateway saying
+               the TARGET did not respond, which is exactly what parking is for; lumping it with
+               busy (e650663) meant a module the gateway reports silent was never parked.
+               Found in review (Codex T-004, 2026-11-29). */
+            if (most_last_route_nrc() == 0x25) { l->last_busy = 0; l->last_kind = 'G'; }
+            else { l->last_busy = 1; l->last_kind = 'B'; }
             rc = MOST_NOROUTE;
         } else if (rc == MOST_REPLY) {
             l->busy_streak = 0;
@@ -426,7 +432,7 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     }
     if (rc == MOST_CLOSED) { l->lost = 1; return -1; }
     if (rc != MOST_REPLY) {
-        l->last_kind = l->last_busy ? 'B' : rc == MOST_TIMEOUT ? 'T' : 'N';
+        if (!l->last_kind) l->last_kind = rc == MOST_TIMEOUT ? 'T' : 'N';
         return -3;
     }
     if (len >= 3 && reply[0] == 0x7f) { *negative = reply[2]; return -2; }

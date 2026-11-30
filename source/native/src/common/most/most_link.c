@@ -74,6 +74,7 @@ struct most_ctx {
 };
 
 static struct most_ctx g_most;
+unsigned most_last_route_nrc(void) { return g_most.route_nrc; }
 static int g_stuck;          /* a DSI thread never stopped: no second client in this process */
 static pthread_mutex_t g_mu;
 static pthread_cond_t g_cv;

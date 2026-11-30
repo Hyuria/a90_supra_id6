@@ -81,7 +81,7 @@ static void ecu_outcome(unsigned ecu, int rc, char kind) {
         if (ecu_fails[ecu] >= ECU_FAIL_LIMIT) {
             if (ecu_fails[ecu] == ECU_FAIL_LIMIT)
                 fprintf(stderr, "ECU %02X parked: %u reads in a row went unanswered (%.*s; T timeout,"
-                                " N no route, Z NRC 25); retrying every %u ms\n",
+                                " N no route, G gateway: module silent, Z NRC 25); retrying every %u ms\n",
                         ecu, (unsigned)ECU_FAIL_LIMIT, (int)ECU_FAIL_LIMIT, ecu_kinds[ecu],
                         (unsigned)ECU_PARK_MS);
             ecu_park_until[ecu] = bd_mono_ms() + ECU_PARK_MS;
