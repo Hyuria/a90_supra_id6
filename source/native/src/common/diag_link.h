@@ -19,6 +19,9 @@ struct diag_link {
                                          gateway that accepted the socket and returned nothing. */
     unsigned hsfz_fails;              /* failed HSFZ connects in a row */
     unsigned hsfz_mute;               /* consecutive HSFZ requests that drew no reply at all */
+    int last_busy;                    /* the last -3 from diag_link_request was "busy" (gateway or
+                                         lease occupied), not "unanswered". Busy says nothing about
+                                         whether the target module is reachable. */
     uint64_t retry_at, lease_until, most_retry_at;
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */
     uint64_t busy_quiet_until;        /* contention is sustained: skip retries until then */

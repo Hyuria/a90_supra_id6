@@ -45,6 +45,9 @@ def exact(conn, n):
 class TransportTest(unittest.TestCase):
     def run_collector(self, mode="normal", extra=(), cycles=1, env=None):
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # Every cycle's frame is read back after the run, so the default ~200 KB receive buffer
+        # silently dropped frames once a test needed more than about 150 cycles.
+        udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
         udp.bind(("127.0.0.1", 0))
         udp.settimeout(4)
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -128,9 +131,11 @@ class TransportTest(unittest.TestCase):
                             # CDS-fed ones survived.
                             result = bytes([ecu, 0xF4, 0x7F, 0x22, 0x21])
                         elif mode == "dead_dme" and ecu == 0x12:
-                            # The A90 on 2026-11-29: the DME refuses every tunnel request while
-                            # the gearbox answers normally.
-                            result = bytes([ecu, 0xF4, 0x7F, req[2], 0x21])
+                            # The A90 on 2026-11-29: the DME stops answering while the gearbox
+                            # answers normally. 0x25 noResponseFromSubnetComponent is the gateway
+                            # saying the target did not answer -- what parking counts. (0x21 busy
+                            # deliberately does not count; see the busy-gearbox test.)
+                            result = bytes([ecu, 0xF4, 0x7F, req[2], 0x25])
                         elif ((mode == "rail_fallback" and did == 0x56D7) or
                                 (mode == "no_trans" and did == 0x6000) or
                                 (mode == "no_afr" and did == 0x5889)):
@@ -260,6 +265,25 @@ class TransportTest(unittest.TestCase):
         self.assertIn("ECU 12 parked", err)
         self.assertLessEqual(len(dme), 6, "a dead DME must be left alone: %d requests" % len(dme))
         self.assertGreaterEqual(len(gearbox), 2, "the gearbox must keep being read")
+        self.assertTrue(int(packet[3]) & trans, "mask=%s" % packet[3])
+
+    def test_busy_gearbox_is_never_parked(self):
+        """Busy is not unanswered: a module that keeps saying "busy" must not be parked.
+
+        On the car on 2026-11-29, with the Zestek keeping the gateway saturated, 4a2e7c9 parked
+        the gearbox after three NRC 21 refusals. Every 10 s probe then hit another busy window,
+        the log showed "ECU 18 parked" and never "answering again", and the Trans temp tile
+        expired for good. Busy says the gateway or module is occupied, which is no evidence that
+        the module is unreachable. 0x6000 here answers once and is busy from then on: it must
+        keep being asked, and must never be parked.
+        """
+        trans = 1 << 4
+        packet, requests, err = self.run_collector("busy_trans", cycles=200,
+                                                   extra=("--signals", "16"))
+        reads = [r for r in requests if len(r) == 5 and r[1] == 0x18 and r[3:5] == b"\x60\x00"]
+        self.assertNotIn("ECU 18 parked", err)
+        self.assertGreaterEqual(len(reads), 4,
+                                "needs 1 answer + 3 busy to have reached the old park point: %d" % len(reads))
         self.assertTrue(int(packet[3]) & trans, "mask=%s" % packet[3])
 
     def test_rejected_transmission_is_missing(self):

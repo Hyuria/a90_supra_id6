@@ -61,7 +61,12 @@ static int decode_reply(unsigned ecu, unsigned did, const unsigned char *reply, 
    replies, every one a refusal. With the DME removed from the loop (--signals 16) the gearbox
    decoded every ~2 s. So an ECU that fails ECU_FAIL_LIMIT reads in a row is left alone for
    ECU_PARK_MS; after that, the next read of it is a probe that either un-parks it or re-parks it.
-   Only -3 counts: 0 means the module answered, which proves it is reachable. */
+   Only -3, "unanswered", counts. -4, "busy", does not: on 2026-11-29 with the Zestek connected
+   this parked the GEARBOX -- its reads came back NRC 21 because the gateway was busy with DME
+   and dongle traffic, three of those parked it, every 10 s probe hit another busy window, and
+   the Trans temp tile expired and never came back (log: "ECU 18 parked", no "answering again").
+   Busy means alive but occupied; it is the gateway's state, not evidence about the module.
+   0 or a value means the module answered, which proves it reachable and resets the count. */
 enum { ECU_FAIL_LIMIT = 3, ECU_PARK_MS = 10000 };
 static unsigned char ecu_fails[256];
 static uint64_t ecu_park_until[256];
@@ -83,7 +88,8 @@ static void ecu_outcome(unsigned ecu, int rc) {
     }
 }
 
-/* 1 decoded, 0 unavailable or refused, -1 link lost, -3 this read failed but the link is kept. */
+/* 1 decoded, 0 unavailable or refused, -1 link lost, -3 unanswered (link kept), -4 busy (link
+   kept; the gateway or module was occupied, which says nothing about reachability). */
 static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *value) {
     unsigned char request[]={0x22,(unsigned char)(did>>8),(unsigned char)did};
     unsigned char prefix[]={0x62,request[1],request[2]};
@@ -103,10 +109,11 @@ static int read_did(struct diag_link *link, unsigned ecu, unsigned did, double *
            NRC 21", and every DID-backed tile went blank while the two CDS-fed ones stayed.
            0x25 noResponseFromSubnetComponent gets the same treatment, for the reason in
            most_link.c: on this car the target is intermittent, not absent. */
-        if (negative == 0x21 || negative == 0x25 || negative == 0x78) return -3;
+        if (negative == 0x21 || negative == 0x78) return -4;   /* busy / pending: ask again */
+        if (negative == 0x25) return -3;                      /* the module did not answer */
         return 0;
     }
-    if (n==-3) return -3;
+    if (n==-3) return link->last_busy ? -4 : -3;
     if (n<0) return -1;
     return decode_reply(ecu,did,reply,n,value);
 }
@@ -154,10 +161,11 @@ static int read_pid(struct diag_link *link, unsigned char pid, double *value) {
         /* Same rule as read_did: busy, pending and no-response-from-subnet mean "ask again",
            not "unavailable". Returning 0 blanked an OBD-sourced tile on one transient busy, and
            would now also tell the ECU parking that the DME had answered. */
-        if (negative == 0x21 || negative == 0x25 || negative == 0x78) return -3;
+        if (negative == 0x21 || negative == 0x78) return -4;
+        if (negative == 0x25) return -3;
         return 0;
     }
-    if (n==-3) return -3;
+    if (n==-3) return link->last_busy ? -4 : -3;
     if (n<0) return -1;
     decoded=n>=2 && bd_decode_obd(pid,reply+2,(size_t)n-2,value);
     if (trace_reads) {
@@ -1524,7 +1532,7 @@ int main(int argc, char **argv) {
                     }
                 }
                 ecu_outcome(ecus[i], rc);
-                if (rc == -3) { /* skip it for a while; a value still fresh stays shown */
+                if (rc == -3 || rc == -4) { /* skip it for a while; a value still fresh stays shown */
                     failed_until[i] = bd_mono_ms()+read_retry_ms;
                     if (kept) {
                         uint64_t age = bd_mono_ms()-observed[i-1];
@@ -1588,7 +1596,7 @@ int main(int argc, char **argv) {
                 rc = k == BD_FUEL_RATE ? read_fuel_rate(&link,&check_fuel_support,&fuel_supported,&v) :
                                          read_pid(&link,obd_pids[i].pid,&v);
                 ecu_outcome(0x12, rc);
-                if (rc == -3) { obd_failed_until[i]=bd_mono_ms()+read_retry_ms; continue; }
+                if (rc == -3 || rc == -4) { obd_failed_until[i]=bd_mono_ms()+read_retry_ms; continue; }
                 if (rc < 0) {
                     diag_link_drop(&link);
                     if (diag_link_lost(&link)) { most_lost = 1; diag_running = 0; }

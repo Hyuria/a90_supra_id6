@@ -378,7 +378,7 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     if (!diag_running || n == 0 || n > 16) return -3;
     if (l->cfg.kind == DIAG_LOOP) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
-        if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;
+        if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) { l->last_busy = 1; return -3; }
     }
     {
         const int retries = bd_mono_ms() >= l->busy_quiet_until ? (int)MOST_BUSY_RETRIES : 0;
@@ -412,6 +412,7 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
                 l->busy_quiet_until = bd_mono_ms() + MOST_BUSY_QUIET_MS;
                 l->busy_streak = 0;
             }
+            l->last_busy = 1;   /* a route-level busy is the gateway's state, not the target's */
             rc = MOST_NOROUTE;
         } else if (rc == MOST_REPLY) {
             l->busy_streak = 0;
@@ -434,6 +435,7 @@ int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *ud
                       const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                       unsigned timeout_ms, unsigned *negative) {
     *negative = 0;
+    l->last_busy = 0;
     if (l->on_most) return most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
     if (l->fd < 0) return -1;
     {   /* A reply, positive or negative, is what proves HSFZ usable -- not the connect. */
