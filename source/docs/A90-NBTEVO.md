@@ -1686,6 +1686,12 @@ collector loop).** Henry started `_install_work/hu-agent.ps1`; jobs and logs are
 - These native and SOME/IP paths kept answering throughout (CB8 every time, SD traffic normal)
   while the diagnostic route was refusing; diagnostic contention is not evidenced to affect them.
   The hub/dongle state during 22:31–22:47 was not re-confirmed.
+- **Job 006, 22:52–22:54 (read-only one-shot probes, no collector running).** CB8 `989f` (104/111 °C).
+  DME `12:4650` (the DME's gearbox-temperature DID, which tracked a warm-up on 2026-11-28):
+  MOST 0/3 `rc=-3`, HSFZ 0/3 `rc=-1` at 302 ms. DME IAT `12:581E` on MOST 0/2 `rc=-3` (it had
+  answered at 21:15 and 21:20). EGS `18:6000` on MOST: NRC 21 in 44–48 ms, 2 of 2. So at that
+  moment the DME answered nothing on either route and the gearbox refused, while native CB8
+  answered. `0x4650` as a gearbox-temperature fallback remains untested against `18:6000`.
 
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
