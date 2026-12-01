@@ -1485,14 +1485,16 @@ the result/freshness model.
 The revised local commit `08f2af6` passed both focused tests. The IAT-dead fixture
 requires ambient startup, refresh gaps and tail to stay within 30 s, and IAT to
 remain invalid. It fails on `8d61bf5` with just one ambient decode. With IAT responding,
-`08f2af6` had 14 IAT samples, a 16.155 s worst gap, and a 7.719 s tail. Independent
-review of this revision is pending. The `8d61bf5` ARM build was superseded without
+`08f2af6` had 14 IAT samples, a 16.155 s worst gap, and a 7.719 s tail. The
+`8d61bf5` ARM build was superseded without
 uploading it.
 
 `08f2af6` passed 34 transport tests and 28 DID-scan tests and built for ARM QNX
 locally (SHA-256 `df5e0113e0d741a35d47f5691d7a340fe12150721693b9980fae5cbc36dc75f1`).
-The combined fixture and collector patch is available to Claude for a second
-independent review. The paired reports count extra successful IAT reads as traffic.
+Claude independently verified both cases on the revised patch. The IAT-dead fixture
+still increased ambient's worst gap from 16.1 s on baseline to 28.1 s on the candidate.
+Henry asked to prioritize a path outside diagnostic scheduling. Keep this candidate
+local as a fallback. The paired reports count extra successful IAT reads as traffic.
 The first independent comparison observed the same count of other requests, parks,
 and EGS refusals; real-vehicle traffic still needs measurement in a controlled trial.
 
@@ -1604,6 +1606,47 @@ on 05.00 were never probed. **`--track` is not UDS-free** — each cycle sends 9
 `source/docs/ring/RING_DECODES.md`; `gauge_core.c:117–118` still asserts the HU "decodes the vehicle
 bus and republishes it". Unresolved conflict: `listen05.txt` saw 0 reports in 10 s vs the worker
 comment "~9.5 reports/s unprompted with the dongle fitted" (`boost_deck_worker.c:229–230`).
+
+**Head-unit file inventory, 2026-11-30.** IAT and transmission oil temperature are
+co-priorities. `_install_work/NBTCarHU` is a stripped QNX ARM ELF. `readelf -d` shows
+DSI/service-broker and MOST dependencies. A targeted string search found no intake-air
+or transmission-temperature field in this executable. That result applies to this
+file, with other HMI libraries and generated tables still to inspect. The retained
+`libsys_dsi_servicebroker.so.4` exports `SBGetInterfaceList`, `SBMatchInterfaceList`
+and `SBSetInterfaceListChangeNotification` (`readelf -Ws`). They are runtime inventory
+leads; the calling ABI and registered interfaces have not been verified.
+
+The extracted `HmiMain3D` catalogue has 230 distinct named FBlock `05.00` functions,
+and the retained ring dump has 111 registered block/instance pairs and 50 probed
+`05.00` functions (canonical `source/docs/ring/fblock05_functions.json`, `ring_map.json`).
+`05.00:228` (`GearBox`) is named in firmware and has no retained reply. `CC2`
+(`CGearIndicator`) returned `00`; `CB8` supplies oil and coolant. No named member
+establishes IAT or ATF. A parked, read-only `228` Get with `CB8` as control can
+test whether `228` has a payload to investigate. A name or one response cannot
+identify a temperature. The CDS catalogue records 266 extracted names, 199 reported
+available and 268 constructed guesses. Availability and a fresh payload are distinct.
+
+The local OMAP snapshot lists `vlan73` (`_install_work/hu-scan.txt:727–752`); the
+Jacinto configuration names SOME/IP discovery on UDP 30490
+(`_install_work/hu-conf.txt:2–10`). OMAP `/usr/bin/tcpdump` is confirmed on loopback
+from the frame test. A passive `vlan73` service-discovery capture is the next test
+for advertised services. Capture support and visibility on that interface are not
+yet confirmed. The ID7 BasicDataSet ATF field is a lead from a different platform.
+
+The installed Zestek Workstation archive defines an `intakeAir` display entry
+(`.webpack/renderer/main_window/images/lists/obdDataStream.json`), and the name
+appears in renderer translations. This is UI evidence only. It reveals no head-unit
+endpoint or host-facing telemetry protocol. Zestek documents wireless OBD-to-hub
+telemetry for its products. Separately, Petrel lists IAT on the Supra JN29/DB PT-CAN
+harness feed, outside the default factory OBD connector. That is a separate
+listen-only hardware lead. The payload, sensor identity, and path to QNX await
+verification. [Petrel Supra listing](https://www.petreldata.com/support/vehicle-can-library/)
+· [Zestek OEM hub documentation](https://store.zestek.net/products/vw-zestek-racing-scx-button-control-panel)
+
+**Ownership handover.** Henry transferred project lead to Claude after this inventory.
+The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
+Keep `08f2af6` as a local diagnostic fallback and use the current installed worker for
+any separately approved or confirmed parked read-only checks.
 
 `transport.txt` set to `most` bypasses HSFZ entirely (`--transport most` sets `host = 0` in both
 `boost_deck_worker.c` and `diag_link_init`) and is a valid workaround independent of the fix.
