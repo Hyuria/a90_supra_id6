@@ -1721,6 +1721,17 @@ not distinguished: the gateway ignoring SD from any port but 30490, or serving o
 subscribers. Testing the first would mean sending from the head unit's own SD port, which risks
 its live subscriptions; not done. Local log `_install_work/hu-logs/012-someip-subscribe-capture.approved.log`.
 
+**Why the gateway ignores our SD (research, 2026-11-30).** AUTOSAR SOME/IP-SD runs only over UDP
+with a configured `SD_PORT` (30490 on this car; `someip.conf`). The head unit's own SD, which the
+gateway answers, is sent from `.119:30490`; our probe sent from `.119:30611`. A conformant SD
+server replies Ack (TTL>0) for a configured consumed eventgroup and Nack (TTL 0) for an
+unconfigured one (AUTOSAR SOME/IP-SD; Eclipse score TC8-SD conformance tests) — so total silence,
+rather than a Nack, is consistent with the gateway dropping SD that does not arrive on the SD port
+`:30490`, or accepting only configured partners. Either way, subscribing from a separate port is
+not the intended path. The only way to use the SD port is the head unit's own SD daemon, which
+already holds `:30490` and whose subscriptions must not be disturbed; so a SOME/IP feed for IAT or
+ATF is not reachable from a side tool. Not pursued further.
+
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
 Keep `08f2af6` as a local diagnostic fallback and use the current installed worker for
