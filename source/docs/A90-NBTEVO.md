@@ -979,10 +979,14 @@ Vehicle: 2020 Toyota GR Supra (A90), B58 Gen 1, Bootmod3 CustomROM, NBT Evo ID6 
 | Head unit, Ethernet backbone (`vlan73`) | `160.48.199.99/25` |
 | Head unit to HMI node (`vej50`, QNX Qnet) | `160.48.199.253/30`, peer `hu-omap` at `.254` |
 | HSFZ diagnostic gateway | `169.254.34.18` TCP 6801 on the OBD side, `160.48.199.16` on vlan73, same MAC `f8:55:cd:03:67:6c` |
-| Other nodes on vlan73 | `.6 .64 .93 .96 .97 .115 .119` |
+| HMI node `hu-omap` on vlan73 (`dwc0`) | `160.48.199.119`, MAC `00:1c:d7:cd:12:9f`, flags PROMISC and ALLMULTI |
+| Other nodes on vlan73 | `.6 .64 .93 .96 .97 .115`; `.16` and `.64` have consecutive MACs (`…:6c`, `…:6d`), likely one device |
 
-`.119` is a separate node, not the head unit. An earlier revision of these notes had that
-wrong.
+`.119` is `hu-omap`'s own vlan73 address, not a separate module: `hu-scan.txt:740–751` shows it
+on OMAP `dwc0`, and its MAC matches the Jacinto ARP entry for `.119` (`hu-scan.txt:61,77`;
+Claude research agent, 2026-11-30). Earlier revisions called it a separate node; that was wrong.
+OMAP holds TCP connections to `.96` and `.97` on 30501–30503 and listens on `.119:30499`,
+`.119:30501` and `127.0.0.1:56790` (`hu-scan.txt:98,129,198,805–863`).
 
 The DSI client's device id is assigned per run — `0x2061`, `0x2076`, `0x206a` and `0x2062` have
 all been seen — so do not treat it as fixed. The tunnel target is device `0x1002`.
@@ -1642,6 +1646,35 @@ harness feed, outside the default factory OBD connector. That is a separate
 listen-only hardware lead. The payload, sensor identity, and path to QNX await
 verification. [Petrel Supra listing](https://www.petreldata.com/support/vehicle-can-library/)
 · [Zestek OEM hub documentation](https://store.zestek.net/products/vw-zestek-racing-scx-button-control-panel)
+
+**Native session via `hu-agent`, 2026-11-30 22:31–22:37 (Claude; read-only, no diagnostic
+collector loop).** Henry started `_install_work/hu-agent.ps1`; jobs and logs are under
+`_install_work/hu-jobs/done/` and `_install_work/hu-logs/`.
+
+- **`05.00:228` GearBox is gear, not ATF (strong inference).** `--mfn 05.00.228.1` returned
+  `op C len 1 p=03` while parked, bracketed by CB8 controls `9a9f` ×6 (coolant 106 °C, oil 111 °C).
+  NBT-AAD (`linked/Supra-iDrive6-Android-Auto`, `src/car/vehicle.hpp:11–13`) decodes byte 0 as
+  1 N, 2 R, 3 P, ≥4 drive; 0x03 read as a temperature would be −45 °C. Not shifted to confirm.
+- **OMAP SOME/IP configuration (CONFIRMED, job 002).** `/etc/someip/someip.conf`: OMAP (`.119`)
+  serves 0x0101 (inst 1, 119) on 30499 and 0xB00C `EgoModelUpload` on 30501; SD daemon on
+  127.0.0.1:56790, multicast 239.192.255.251:30490; it subscribes to 0xB003/0xB002 (ATM) and
+  0xB509, with fixed subscriptions (`U`) to 0xB509 and 0xB530 eventgroup 2 on UDP 30567.
+  `/etc/someip/services.conf` maps 33 CommonAPI names to IDs (e.g. KombiInterface 0xB00D,
+  KombiInterface_2 0xB011, ConsumptionHistory 0xB00A, ComfortFunction 0x5534, ControllerElements
+  0xB530, ComfortFunctionIuK 0xB512); none names powertrain or temperature data. OMAP `tcpdump`
+  works on `vlan73` without promiscuous mode (`-p`); 0 kernel drops.
+- **Service offers on vlan73 (CONFIRMED, job 003; 400 SD packets, 45 s).** The gateway at `.16`
+  offers about 70 services on UDP 30501, in ranges 0x10xx, 0x15xx, 0x30xx/0x35xx, 0x55xx, 0x75xx,
+  0x95xx and 0xB5xx/0xD530/0xF13D; `.64` (same box, consecutive MAC) offers 0x100B, 0x100F,
+  0x1507, 0x3520, 0x5000–0x5003, 0xB00F; `.93` offers 0x15/0x35/0xD0/0xD5/0xF1xx; `.6` offers
+  0x3003, 0x3544; `.96` (cluster) offers 0xB006/0xB009/0xB00A/0xB00E/0xB011; `.97` (telematics)
+  0xB001–0xB003, 0xB007; `.6/.64/.93` also offer 0x1002 on TCP 6801 (HSFZ). OMAP subscribes to
+  0x3003, 0x5534, 0xB001–0xB003, 0xB006, 0xB011, 0xB509, 0xB530, 0xD00A. Most offered IDs have no
+  name locally, so whether any carries IAT or ATF is unknown. Traffic seen in 20 s: `.97` NMEA
+  (GPS) to OMAP over SOME/IP 0xB003, and the gateway `.16` sending UDP multicast to
+  239.192.255.1:30500 about 1.5/s — the one visible broadcast stream from the gateway.
+- **Next:** decode the 30500 multicast payloads against CB8 oil/coolant references; then, if
+  candidates appear, correlate with `12:581E`/`18:6000` reads in the same window.
 
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
