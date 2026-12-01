@@ -1659,7 +1659,7 @@ collector loop).** Henry started `_install_work/hu-agent.ps1`; jobs and logs are
   serves 0x0101 (inst 1, 119) on 30499 and 0xB00C `EgoModelUpload` on 30501; SD daemon on
   127.0.0.1:56790, multicast 239.192.255.251:30490; it subscribes to 0xB003/0xB002 (ATM) and
   0xB509, with fixed subscriptions (`U`) to 0xB509 and 0xB530 eventgroup 2 on UDP 30567.
-  `/etc/someip/services.conf` maps 33 CommonAPI names to IDs (e.g. KombiInterface 0xB00D,
+  `/etc/someip/services.conf` maps 33 CommonAPI names to IDs (e.g. KombiInterface 0xB005,
   KombiInterface_2 0xB011, ConsumptionHistory 0xB00A, ComfortFunction 0x5534, ControllerElements
   0xB530, ComfortFunctionIuK 0xB512); none names powertrain or temperature data. OMAP `tcpdump`
   works on `vlan73` without promiscuous mode (`-p`); 0 kernel drops.
