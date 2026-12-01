@@ -1286,7 +1286,13 @@ search reports the repository is not in this session's scope.
   e.g. `0x0045` diagnostic application not ready) were indistinguishable from silence; the DME's
   302 ms `rc=-1` is therefore ambiguous. `7d67ffd` makes `--probe` print every HSFZ frame (the
   running collector is unchanged) and adds `ECU:T` (Tester Present `3E 00`, fixed) and `ECU:Pxx`
-  (OBD mode 01 PID) probe modes. Host-tested against a fake gateway; QNX build pending.
+  (OBD mode 01 PID) probe modes. Host-tested against a fake gateway. A separate ARM QNX binary
+  was built locally on 2026-11-30 from the verified `7d67ffd` source archive and staged as
+  `_install_work/boostdeck-collector-probe-7d67ffd-qnx`
+  (SHA-256 `90235bf9dc4891d883d6321542bffb82b6377bfc01683f149a4def3ffa905805`).
+  The installed worker was untouched. A received gateway ack alone cannot prove physical
+  forwarding to the DME. Frame payload logging can expose an identity read, so use only
+  non-identifying DME oil and IAT DIDs for the targeted test.
 - **Which HSFZ mechanism kept Trans temp off the screen entirely on HSFZ.** Not distinguished:
   (a) a no-reply treated as a lost link that aborts the scan (`rc == -1` → drop and `break`; on
   MOST it is a kept `-3`), versus (b) the leftover HUD `read_pid(0x0c)` path (upstream removed it
@@ -1382,6 +1388,17 @@ The log does not identify the DID behind “answering again” or show decoded I
 frame validity. The isolated IAT response shows it was possible to read the DID in this
 session. The cause of the blank IAT tile in the normal loop remains open.
 Local capture: `_install_work/boostdeck-open-20261130-211646-068.log:1–32`.
+
+**HSFZ frame probe, 2026-11-30 21:20:45 −05:00.** Henry approved a temporary RAM upload.
+The `7d67ffd` binary read back with the matching SHA-256 from OMAP RAM. With BoostDeck closed
+and the hub last confirmed attached with dongle inserted, all three `12:4402` requests received
+matching gateway ACKs (`ctrl=0002`, body `f412224402`), followed by no additional frame before
+the 302 ms deadline. No HSFZ refusal control word was observed for those reads. The next
+`12:581E` request received an ACK and a positive reply (`ctrl=0001`, body `12f462581e5e`)
+in 72 ms. Raw `5e` decodes to 22.5 °C / 72.5 °F. This rules out complete HSFZ DME silence
+across this batch. ACKs alone do not establish physical forwarding, and request order
+or changing availability can explain the difference between DIDs. No installed BoostDeck
+files changed. Local capture: `_install_work/boostdeck-frames-20261130-212045-467.log`.
 The last documented installed revision is `9563148` from 2026-11-29, with `transport.txt` set
 to `most` at that time.
 
