@@ -1,32 +1,21 @@
-# A90 / NBT Evo — confirmed facts
+# A90 / NBT Evo engineering knowledge base
 
-Single reference for this fork, shared by every agent working on it. Every statement here is
-either measured on this car, read out of this tree's source, or computed from data in `docs/`.
-Findings apply to the named build, vehicle, profile and test conditions; source line numbers refer
-to `a90-track` unless another revision is named, and the Windows checkout and the public branches
-carry different code and settings. This file is canonical on `a90-track` at
-`source/docs/A90-NBTEVO.md`; the copy at the root of the Windows checkout is a mirror of it. Each carries its evidence. Where something
-is **not** confirmed it is marked so explicitly and is confined to section 13.
+This is the project's shared engineering reference. The canonical copy is
+`source/docs/A90-NBTEVO.md` on `a90-track`. The Windows workspace copy can carry updates awaiting
+integration. `AGENT-LOG.md` records coordination and handoffs.
 
-Measurements are dated because several were taken on different days and one stale document
-previously caused a wrong conclusion.
-
-**How this file is maintained.** It is the central knowledge base for this car, and the only
-one. Every new finding lands here. A finding that contradicts something already written
-replaces it in place — the wrong statement is corrected or deleted, never left standing beside
-the right one. A finding that extends existing knowledge is folded into the section that already
-covers it rather than appended as a new note. Nothing stale stays: if a value is version- or
-branch-dependent, it says which. The point is that nothing here has to be rediscovered, so a
-fact learned and not written down is a fact that will cost the same work twice.
+Apply findings to their documented build, profile and test conditions. Source references are
+for `a90-track` unless a revision is named. Qualify owner reports, hypotheses and unverified
+leads where they appear. Correct superseded claims in place and retain dated observations
+whose conditions explain the outcome.
 
 ---
 
 ## 1. The open problem
 
-**Design goal: BoostDeck should work with the Zestek connected.** Henry prefers to drive with the
-Zestek plugged in (2026-11-29). He can disconnect it while driving, so running without the dongle
-remains a valid fallback and test condition, but a result that only holds with the dongle removed
-does not meet the goal.
+**Design goal: BoostDeck should work with the Zestek wheel hub attached to its quick-release
+base and the Zestek OBD dongle plugged in.** Henry usually leaves the hub attached. Record hub
+attachment and dongle insertion separately when testing (section 8).
 
 **Drive report, 2026-11-29 ~18:50, build `4a2e7c9`, Zestek connected** (Henry; a symptom report,
 not instrumented; after a long break, so the head unit had restarted since 14:20). IAT and Trans
@@ -63,20 +52,16 @@ all DME-sourced, and **the DME does not answer through the diagnostic tunnel at 
 Everything from here down to that result is the history of how the two collector faults were
 found and fixed.
 
-Every DID-backed tile reads `--`. Only oil temp and coolant show values. This holds with the OBD
-dongle connected or disconnected, across engine restarts and iDrive restarts. Observed
-2026-11-28.
+**Initial symptom, 2026-11-28.** Every DID-backed tile showed `--`, while oil and coolant
+showed values. The symptom persisted across engine and iDrive restarts and was reported in
+both Zestek conditions. The original labels do not establish both hardware states (section 8).
 
 Oil temp and coolant are the only two tiles fed by CDS, the in-process push API on
 `bmw::PluginApp`; they do not cross the diagnostic gateway. So the failing set is exactly "reads
 that go through the gateway", not a particular pair of signals.
 
-**The collector process is not running while the gauges are visible.** Observed 2026-11-29 with
-BoostDeck open: `on -f hu-omap pidin ar | grep -i collector` returned nothing. So nothing in the
-diagnostic path — the gateway, the dongle, the NRCs, the transport — is reached at all, and no
-explanation that depends on them can be the cause. Whether the collector never launches or
-launches and dies inside the 2-second retry window is not yet distinguished; a single snapshot
-cannot tell those apart.
+**CDS-only trial, 2026-11-29.** With BoostDeck open, `pidin ar` showed no collector at the
+sample time. The installed library identity below explains that observation.
 
 `startVisibleCollector()` returns without launching anything when `gauges_visible_` is false,
 when a collector is already recorded, when `fd_ < 0`, or inside the retry back-off.
@@ -111,9 +96,10 @@ Evidence, on the car 2026-11-29, same collector binary (85,933 bytes):
   `[dsi] target up, device 0x1002`, `transport: MOST`, and decoded reads, among them
   `ecu=12 did=4402 payload=00D1 decoded=108.75`.
 
-The only difference between the two runs is the transport. The absence of `[dsi]` lines in the
-first rules out the connect-failure path, because five failed connects would have opened MOST
-well inside 200 cycles; the absence of `NRC` lines rules out the gateway answering negatively.
+The first run supplied a host and selected auto; the second selected MOST. The logs show
+successful reads only in the latter. The old client did not log the successful HSFZ connect
+or expose all HSFZ control words and outer refusals. The missing `NRC` lines cannot establish
+whether a gateway response arrived.
 
 **Confirmed and fixed on the car, 2026-11-29 ~13:41, Zestek connected.** With `58cd926` deployed
 (tarball sha256 `20822b10…`, iDrive restarted) and the per-app `transport.txt` moved aside, the
@@ -157,8 +143,9 @@ or survey worker, only `devb-ram` and `qnxcommd`). Hand-runs of 45 s each:
 The first run held 157 tunnel replies and no positive reply at all. The 15 `78` responsePending
 replies were never followed by a reply, and the `25`/`78` counts were identical across the two
 runs. The 13:01 run with these same arguments decoded `5889`, `4402` and `4201` **with** the
-Zestek in; at 13:54 it decoded nothing without it. So neither the dongle nor the arguments
-account for the change between 13:01 and 13:48.
+Zestek reported connected; at 13:54 it decoded nothing in the condition logged as unplugged.
+Identical arguments produced different outcomes. The comparison did not isolate hub attachment,
+dongle insertion or vehicle state.
 
 Isolation probes, Zestek unplugged:
 
@@ -168,10 +155,10 @@ Isolation probes, Zestek unplugged:
 | `--probe 18:6000:5` | tunnel, gearbox | 5 of 5, 41–50 ms, raw `0x62` → 58 °C |
 | `--probe 12:4402:5` | tunnel, DME | 0 of 5, all `rc=-3`, alternating ~2059–2386 ms and ~680 ms |
 
-MOST and the tunnel are both healthy and the gearbox is reachable. **The DME does not answer
-through the tunnel, even alone and with the Zestek out.** The ~2 s failures are the no-reply path
+The CB8 service and the gearbox diagnostic route answered in this window. **The DME oil
+read gave no positive response in the isolated test.** The ~2 s failures match the no-reply path
 (`MOST_WAIT_MIN_MS` = 2000); the ~680 ms ones are busy retries exhausted (4 × 120 ms plus the
-requests). What is occupying or silencing the DME with the Zestek removed is unknown (section 13).
+requests). The cause is unknown (section 13).
 
 **Why a full scan decodes nothing while the gearbox answers alone — measured 2026-11-29, fixed in
 the next build.** With the DME DIDs removed from the loop (`--signals 16 --trace`, 30 s, Zestek
@@ -197,10 +184,11 @@ transient busy. **Refined in `e650663`:** in `4a2e7c9` "unanswered" included bus
 parked the gearbox on the car (19:09, below). Busy is now a separate code (`-4`) that parking
 ignores, and the dead-DME fake now answers NRC `0x25` (unanswered) rather than `0x21`.
 
-**The DME stays silent with every external candidate removed.** At ~14:04, Zestek out and the
-steering wheel unplugged, `--probe 12:4402:5` again answered 0 of 5 with the same timing
-(~2.06 s, 0.68 s, ~2.38 s, 0.68 s, ~2.38 s): an unanswered request, then busy while the gateway
-waits on it. Henry reports no MHD or bm3 adapter and no logging app connected, and that the
+**The isolated DME oil read still failed at ~14:04.** The record describes “Zestek out” and
+the steering wheel disconnected. Physical removal of the OBD dongle is unconfirmed.
+`--probe 12:4402:5` returned no positive result in five attempts with the same timing
+(~2.06 s, 0.68 s, ~2.38 s, 0.68 s, ~2.38 s). Henry reports no MHD or bm3 adapter and no logging
+app connected, and that the
 aftermarket wheel hub only simulates the airbag resistance — so the diag_link.c comment claiming
 the hub "polls the DME continuously" is unsupported and should not be relied on.
 
@@ -228,25 +216,25 @@ ECU 12 parked: 3 reads in a row went unanswered; retrying every 10000 ms
   then up to about 7 s of unanswered DME reads before parking, before the gearbox read is due. So
   the "gone" observation may be that restart window rather than a blanking defect. The two were
   not distinguished before the session ended (section 13).
-- **The DME is unreachable through the tunnel entirely, not just for data DIDs, and a power cycle
-  does not clear it.** `--probe 12:F190:3` — the identity DID every ECU answers — went 0 of 3
+- **The DME identity read also failed in this post-cycle window.** `--probe 12:F190:3` went 0 of 3
   with the same signature as the data reads (~2064 ms, 680 ms, ~2400 ms: an unanswered request,
   then busy while the gateway waits on it). The gearbox stays reachable through the same tunnel.
-  No external tester was connected: Zestek out, wheel out, no MHD or bm3 adapter, no logging app.
+  The wheel was reported detached. No MHD or bm3 adapter or logging app was reported.
 - A `pidin ar` sample every 2 s for 20 s showed no `bootmod3-qnx`, `engine-codes-qnx`, exhaust or
   other transient worker process. **Correction (2026-11-29 ~20:01):** this does not clear the
   Bootmod3Suite and EngineCodes **plugins**. They run in-process inside the HMI and are invisible to
   `pidin`; only their spawned workers would show. The ~13:35 deploy replaced both plugins, and the
   DME went silent after it — a correlation only. The plugin test is in section 13.
 
-**A correlation, recorded as such and not as a cause.** The DME last answered at 13:01 (3 of
+**Afternoon deployment correlation.** The last positive DME reads before the afternoon failures
+were at 13:01 (3 of
 ~55 tunnel replies, Zestek in), to a hand-run of the 2026-11-28 collector binary (85,933 bytes)
-while the native candidate plugin was installed. Every DME read since was made with the
+while the native candidate plugin was installed. The subsequent afternoon reads used the
 `58cd926` / `4a2e7c9` collector, after the ~13:35 `deploy-all.ps1` run that also replaced the
 Bootmod3Suite and EngineCodes plugins and workers. The source changes between those collectors do
 not touch the MOST request path for `0x12` versus `0x18`: `58cd926` changes the HSFZ fallback and
 stderr routing, and `4a2e7c9` adds parking, which only reduces DME requests. So the timing is
-noted and establishes nothing about the deploy.
+noted as a correlation. Positive DME reads were reported again at 19:03.
 
 **The CDS-only candidate also blanks its two working tiles, measured.** It expires an unchanged
 value after 10 s, and on this car the CDS change intervals exceed that routinely: coolant
@@ -455,14 +443,14 @@ Earlier the same day: 19:03 HSFZ, Zestek in — gearbox 1 ok (raw `6e`, 70 °C) 
 2 of 3 ok (`00d1`) then `rc=-1`. 13:56 MOST, Zestek out — gearbox 5/5 at ~45 ms, DME 0/5.
 
 What the matrix establishes:
-- The initial unplugged comparison was provisional. A later run with Zestek reported disconnected
-  reproduced the same pattern. A connected Zestek was therefore unnecessary for that failure
-  to occur. Its effect on diagnostic access in other states remains unmeasured. (Codex wording.)
+- A later run labeled “Zestek out” reproduced the failure. The log does not identify both
+  component states, so the matrix cannot isolate the effect of hub attachment or dongle insertion.
 - Our collector is not the cause during these probes; it was not running.
-- Neither route was healthy at 20:00: the MOST tunnel delivered nothing to the gearbox with or
-  without the Zestek, and HSFZ reached the gearbox (fast busy) but not the DME.
-- Module availability has varied over the day independent of the Zestek (gearbox 5/5 on MOST at
-  13:56, 0/10 at 19:54–19:57). Cause unknown.
+- The requested MOST gearbox reads gave no positive reply. The requested HSFZ gearbox reads
+  returned rapid NRC 21 and the requested HSFZ DME reads timed out. See the route caveat in
+  section 13.
+- Gearbox availability varied over the day (5/5 on requested MOST at 13:56, 0/10 at 19:54–19:57).
+  The cause is unknown.
 
 ## 2. Measured decodes — gateway DIDs
 
@@ -470,7 +458,7 @@ What the matrix establishes:
 |---|---|---|---|---|
 | `0x18` | `0x6000` | transmission oil temp | `°C = raw − 40` | raw `0x3d` → 21 °C cold, raw `0x74` → 76 °C warm; 3 of 3 answered at 48–57 ms. 2026-11-28 |
 | `0x12` | `0x581E` | intake air temp | `°C = raw × 0.75 − 48` | raw `0x57` → 63.1 °F, raw `0x59` → 65.8 °F two minutes later. 2026-11-27 |
-| `0x12` | `0x580F` | intake air temp | `°C = raw × 0.75 − 48` | answers when the dongle is quiet |
+| `0x12` | `0x580F` | intake air temp alternate | `°C = raw × 0.75 − 48` | prior reply reported; no dongle-state dependency established |
 | `0x12` | `0x4402` | DME oil temp | `°C = raw × 0.75 − 48` | in service, validated before this work |
 
 `0x4650` on the DME was the transmission DID until 2026-11-28. It tracked a warm-up —
@@ -568,7 +556,7 @@ Not decoded, and why:
 NAK, `op=F p=03`: `CE8` (`COilTemperature`), `CB2`, `627`, `CD5`, `22E`, `C77`. NAK `040c`:
 `C00`, `C03`.
 
-**The twelve ids adjacent to the confirmed engine signals are dead, measured 2026-11-29.** A
+**Twelve adjacent IDs returned NAK to Get in the 2026-11-29 survey.** A
 30-second on-car survey Get every one of `CB6` `CB7` `CB9` `CBE` `CC1` `CC7` `CC9` `CCB` `CCD`
 `CCE` `CD2` `CF4`, and all twelve returned `op F` payload `03` to every logged Get. None yielded
 data. They were previously listed here as the cheapest thing to try next, on the strength of
@@ -638,11 +626,10 @@ gateway reporting the target silent. So refusals come from more than one place, 
 them, the dongle's traffic included, is unresolved. `_install_work/fixed.txt:5–14` holds an
 earlier raw capture with the same mixture of successful reads and outer busy replies.
 
-Two later measurements bound the dongle's role (section 1). In a full scan the gearbox is refused
-too — 157 tunnel replies, none positive, in 45 s — so "the gearbox answers while the DME refuses"
-holds only for an isolated gearbox read (`--probe 18:6000:5`: 5 of 5). And at 13:48–13:56 the
-DME refused with the Zestek **unplugged** as well, alone and in a scan, so the dongle is not the
-only thing that makes the DME unavailable.
+Later measurements separate the full scan from an isolated read (section 1). A 45 s full scan
+produced 157 tunnel replies and zero positives. The isolated gearbox read gave 5 of 5 positive
+results in the afternoon window. DME failures occurred across differently labeled Zestek
+conditions, with individual hardware states unconfirmed.
 
 ---
 
@@ -665,8 +652,9 @@ fail with `mask=0`.
 gateway, which is why the exhaust flap stopped responding. It now retries a transient NRC 4 times
 at 120 ms.
 
-**This fix did not resolve section 1:** the tiles are blank with the dongle disconnected, when
-the gateway is not busy.
+**Scope of this fix.** Preserving a valid tile through a transient busy response does not provide
+an initial reading or extend a value beyond its freshness window. The later blanking cases are
+tracked in sections 1 and 13.
 
 ---
 
@@ -722,7 +710,8 @@ the gateway is not busy.
   the car it parked the gearbox while the gateway was busy, and the tile expired (section 1,
   19:09 log). Busy means alive but occupied and must not count; only genuinely unanswered
   requests (timeouts, `0x25`) should. Fixed in `e650663`: busy returns `-4`, which parking
-  ignores (section 1); car verification pending. The MOST busy back-off underneath is still
+  ignores. In the `9563148` vehicle log, EGS parked on three timeouts (`TTT`). That run did
+  not exercise parking under busy-only conditions (section 1). The MOST busy back-off is still
   per link: after `MOST_BUSY_STREAK` = 3 requests exhaust `MOST_BUSY_RETRIES` = 4, every request
   for `MOST_BUSY_QUIET_MS` = 5000 ms gets zero retries regardless of target.
 - **On HSFZ a missed reply is treated as a lost link on purpose.** A late reply on the same TCP
@@ -736,10 +725,11 @@ the gateway is not busy.
   flagged the claim beforehand as unproven, and noted that the worker also switches session mode
   on by itself when the HUD sharing port is already bound (`boost_deck_worker.c:1400`), so the
   flags on a command line are not the whole story — record the actual invocation and trace.
-- **Reply frames carry the target ECU** at `p[4]`, the byte `most_tunnel_build` writes at
-  `out[6]`. It is reported and logged, not enforced: every frame captured from this car carries
-  `0x12` and every request captured went to `0x12`, so an echo and a constant are
-  indistinguishable in the available evidence.
+- **Request and reply address fields.** `most_tunnel_build` writes the requested ECU at
+  `out[6]`. The receive path logs the reply byte at `p[4]` without enforcing it. An earlier
+  trace contained only ECU `0x12` requests, and the later EGS probe notes record outcomes and
+  payloads without a paired raw wrapper. The available evidence cannot establish whether
+  `p[4]` echoes the target.
 - `0x18` is reachable through the tunnel: `0xF190` returned the VIN 9 of 10, `0x6000` answered
   3 of 3. `0x37` answered `0xF190` 3 of 3. The guard that refused any ECU but `0x12` has been
   removed.
@@ -753,9 +743,13 @@ FBlock `0x06` instance `0xF0`, RoutineControl `31 01`, routine `0x0F0B`, FktID `
 byte `0x63`. Target ECU at `out[6]`, big-endian inner length at `out[7..8]`. Pinned by
 `test_most.c` against the frame `63 F0 31 01 0F 0B 12 00 03 22 42 05`.
 
-NRC meanings as used here: `0x21` gateway busy, `0x25` gateway forwarded and the target was
-silent, `0x31` the module answered and does not implement the DID, `0x78` response pending.
-Return codes: `-1` link lost, `-2` negative response, `-3` kept/busy/refused.
+Record the service and layer with each NRC: outer `7F 31 xx` reports the tunnel routine outcome;
+inner `7F 22 xx` reports a negative result for a DID request. `0x21` means busy,
+`0x25` no response from a subnet component, `0x31` request out of range, and `0x78` response
+pending. The code alone does not establish the physical origin or root cause. At the gauge
+worker in `9563148`, `-1` drops the link, `-3` is the counted unanswered result, and `-4`
+is a temporary busy result excluded from parking. The lower-level link can return `-2`
+for an inner negative response and uses `last_busy` to qualify a `-3` (section 1).
 
 ---
 
@@ -793,10 +787,26 @@ name ring functions.
 
 ---
 
-## 8. Zestek dongle
+## 8. Zestek hub, base and OBD dongle
 
-**Henry prefers to drive with the Zestek connected** (2026-11-29); he can remove it, so dongle-out
-remains a valid fallback and test condition. BoostDeck's goal is to work alongside it (section 1).
+**Owner report, 2026-11-29.** The three parts are the detachable steering-wheel hub, the
+column-side quick-release base adapter, and the separate OBD dongle. Henry usually leaves the
+hub attached to the base. With the OBD dongle still plugged in, detaching the hub appears to
+put the dongle into standby and improve gateway access. Dongle standby, diagnostic traffic
+and the mechanism for improved access have yet to be instrumented.
+
+**Owner terminology.** When Henry says “dongle disconnected,” he usually means the
+steering-wheel hub was detached from the quick-release base, with the OBD dongle typically
+still plugged in. Record that as the usual meaning and keep older shorthand-only test rows
+unconfirmed unless the individual component states are documented. Use “OBD dongle
+unplugged” for physical removal from the OBD port.
+
+**Parked comparison.** First record the normal setup (hub attached, dongle plugged in). To
+test the owner observation, keep the dongle plugged in and repeat with the hub detached.
+Keep ignition, build, manifests and test sequence consistent. If access changes, reattach
+the hub and repeat to test reversibility. Record actual `PROBE link=` and per-read outcomes.
+Use a separately labeled dongle-unplugged condition only if needed. The comparison measures
+diagnostic access and cannot establish the dongle's internal state.
 
 **Recorded firmware analysis** (earlier session, not re-measured): eight OBD mode 01 PIDs in two
 scheduling groups, `0C 0D 11` and `04 05 0B 5C 0F`, requested to CAN ID `0x7DF` at 30 and
@@ -925,17 +935,17 @@ The freshness behaviour alone can be checked without the full suite:
 carries 100 ms of age before receipt and checks both sides of the expiry boundary, which is the
 case the age-inclusion rule above gets wrong if it regresses.
 
-`make test` exits 0: 33 + 28 + 27 C tests, captions, CDS probe, and 40 in `test_did_scan.py` and
+`make test` passed in an earlier 2026-11-29 run: 33 + 28 + 27 C tests, captions, CDS probe, and 40 in `test_did_scan.py` and
 `test_survey.py`, two suites that were not in the target until 2026-11-28.
 
 **Suite timing**, measured 2026-11-29 on the cloud host (2 cores): compile 14 s; `test-most`
 11.3 s; `test-diag-link` 17.7 s; `test_drive_apps.py` 29.2 s; `test_oneshot_most.py` 44.3 s;
 `test_transport.py` 182.5 s; `test_did_scan.py` + `test_survey.py` 12.6 s; everything else under
-1 s. About 5 minutes in all, `test_transport.py` about 60% of it. Working practice since: during
-car sessions only the tests touching the change run before staging; the full suite runs in a
-background agent in parallel with staging, and a failure pulls the build before deploy. The full
-suite is not re-run from an extracted tarball — the tarball is a `git archive` of the tested
-commit, so packaging is verified by framework hashes and content greps instead.
+1 s. About 5 minutes in all, `test_transport.py` about 60% of it. See section 13 for later transport
+measurements. Use focused tests during iteration and one serial full run for a final candidate
+that changes shared behaviour. Staging can overlap with the run. The `9563148` candidate was
+tested from the extracted tarball in isolation after a concurrent run was invalidated. Verify
+packaging and artifact identity separately.
 
 MOST-path tests cannot run concurrently with anything binding `DIAGNOSTIC_PORT` 42861. Under
 contention a pristine `HEAD` shows the same 13 `test-diag-link` failures and 26 transport
@@ -1046,9 +1056,8 @@ open value `0x14FE` was acknowledged but the valve did not move. `0x03E8` moved 
 closed is `0x2328`. Command bytes are `2f 60 fd 03 03 E8` open and `2f 60 fd 03 23 28`
 closed.
 
-**Fault codes.** A clear that returns NRC `0x22` conditionsNotCorrect means the engine is
-running. The message reads "ignition on, engine off", and ignition alone is not enough: retry
-with the engine off, or with the dongle out.
+**Fault codes.** A clear returned NRC `0x22` (conditionsNotCorrect), and the app advised
+“ignition on, engine off.” The NRC does not identify which precondition failed.
 
 **Head-up display: dead end on this car.** No `82`/`00` HUDTerminal answered on the ring, so
 there is no HUD target to write to. The SOME/IP Ethernet cluster is reachable — service
@@ -1075,14 +1084,10 @@ and `0x23` read-by-address both came back refused.
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
 
-**`a90-track` is on the fork** (first pushed 2026-11-29 at `40dcdcf`; `9563148` is the latest code
-commit and the build installed on the unit as of 20:00 on 2026-11-29). Codex's test-only branches
-`codex/faster-transport-tests` (`8d0baf6`, T-007: transport suite 184 s → ~28 s on WSL, two cores)
-and `codex/most-prefix-guard` (`fa09c7b`, T-008), both based on `c035c7c`, are on the fork,
-unreviewed and unmerged. Codex's test-only branch `codex/hsfz-scan-abort` (`73969f3`, parent
-`2edf536`) is also on the fork, pushed through the GitHub connector because Codex's CLI has no git
-credentials; it merges cleanly onto `e650663` and is not merged. It is the branch carrying this
-car's work; `main` and `a90-development` were not touched.
+**`a90-track` carries this car's work.** It was first pushed at `40dcdcf`. The reviewed
+fork head is `1cc5ebb`, including the probe-only code in `7d67ffd` and test branches T-007,
+T-008 and the HSFZ scan-abort reproduction. The last documented installed build is `9563148`.
+See section 13 for integration results and live verification still due.
 
 A Claude session reads the fork anonymously — `git ls-remote` and `git fetch` over HTTPS work
 with no credential. Pushing needs the repository in that session's authorized set: until it is
@@ -1200,7 +1205,7 @@ the published branch; neither has been rewritten.
 Upstream issues and PRs could not be searched from this session: GraphQL is refused, and the REST
 search reports the repository is not in this session's scope.
 
-## 13. Not confirmed
+## 13. Current status and open questions
 
 **Added 2026-11-29 evening:**
 - **Transport is chosen per collector, but reachability and latency differ per route:** gearbox
@@ -1210,34 +1215,35 @@ search reports the repository is not in this session's scope.
 - **Codex T-004 risks still open (the outer NRC `0x25` defect itself is fixed in `9563148`,
   kind `G`):** every lease-acquisition failure, including stop and socket errors, is classed busy;
   and the one-shot PID 40 fuel-support check is cleared after a transient failure.
-- **Why the modules stop answering — the in-HMI plugins are ruled out (2026-11-29 ~20:06).**
+- **Plugin isolation, 2026-11-29 ~20:06.**
   With `9563148` both modules parked on pure timeouts (`TTT`, section 1). The Bootmod3Suite and
   EngineCodes plugins (replaced by the ~13:35 deploy, after which the DME went silent) were disabled
   via `*.manifest.off`, iDrive was restarted, and with the Zestek out and BoostDeck not opened the
   probe matrix was **unchanged**: HSFZ gearbox `18:6000` answered NRC `0x21` in 3–5 ms, 5 of 5;
   HSFZ DME `12:4402` gave `rc=-1` at 302 ms, 0 of 5; MOST gearbox `18:6000` gave `rc=-3` at
-  678–2391 ms, 0 of 5. So none of the plugins, our collector or the Zestek is needed to *keep* the
-  state going. That does not rule out one of them having *started* it earlier in the day: the
-  state survives head-unit and ignition cycles, so a trigger could be long gone. Candidates that
-  touched the DME earlier, all in source: our cyclic reads plus the HUD `read_pid(0x0c)` every
+  678–2391 ms, 0 of 5. The failure persisted with the two manifests disabled and BoostDeck
+  unopened. “Zestek out” does not identify both hardware states. The trigger remains unknown.
+  Candidate sources of earlier diagnostic traffic, identified in code: the collector's cyclic
+  reads and the HUD `read_pid(0x0c)` every
   150 ms on HSFZ; Bootmod3Suite's on-entry `2C 02 F3 01` / `22 F3 01` / `23` probe
   (`bootmod3_suite_worker.c:194–204`); EngineCodes' `10 03` / `10 01` around clears
   (`engine_codes_worker.c:43–101`). Which, if any, started it is unknown. A long sleep cleared the DME once before (correlation, one
-  instance). Plugins restored after the test.
+  instance). Manifest restoration was requested, and the result remains unconfirmed.
   **Scope probe (~20:10 with BoostDeck open; repeated ~20:13 with BoostDeck closed, identical
   results; whether a collector process was still alive at ~20:13 was not checked):** gateway `10:F190` over HSFZ answered the VIN
-  in 0–3 ms (VIN redacted), 3 of 3, so HSFZ and the gateway are healthy. Gearbox `18:F190`
-  also got NRC `0x21` in 3–4 ms, so the gearbox refuses every request, not just the temperature
-  DID. DME `12:F190` over HSFZ gave `rc=-1` at 302 ms, 0 of 3, and DME `12:4402` and `12:F190` over
-  MOST gave `rc=-3`, 0 of 3, so the DME answers nothing on either transport.
+  in 0–3 ms (VIN redacted), 3 of 3. Gearbox `18:F190` also got NRC `0x21` in 3–4 ms,
+  showing the refusal occurred for both tested DIDs. DME `12:F190` on requested HSFZ gave
+  `rc=-1` at 302 ms, 0 of 3, and DME `12:4402` and `12:F190` on requested
+  MOST gave `rc=-3`, 0 of 3. See the probe route and HSFZ logging caveats below.
   **Other modules (~20:14, BoostDeck closed, `pidin` confirmed no collector process):** `29`, `40`
-  and `60` each returned the VIN over HSFZ, 2 of 2, in 32–59 ms. So the fault is confined to the DME
-  (`12`) and gearbox (`18`). Timing observation: the gearbox's NRC `0x21` arrives in 3–5 ms, as fast
+  and `60` each returned the VIN on requested HSFZ, 2 of 2, in 32–59 ms. Positive replies were
+  available for those controls while DME and gearbox reads failed in the sampled window.
+  Timing observation: the gearbox's NRC `0x21` arrives in 3–5 ms, as fast
   as the gateway's own replies (0–3 ms) and much faster than the routed replies from `29`/`40`/`60`
   (32–59 ms). The fast NRC `0x21` is a refusal on that request path; timing alone does not identify
   which component generates it (gateway, a sub-bus router, or the EGS). Not yet known: whether the DME and gearbox
   answer an OBD-port tester. BimmerUtility at ~20:18 detected no control units at all, including the
-  ones that answered over HSFZ, so that attempt is inconclusive (its own link failed).
+  controls. That attempt cannot distinguish a tester setup issue from other causes.
   **Rate-limiter search (2026-11-29, background agent):** no BMW rate limiter, flood protection
   or diagnostic lockout was found in the decoded gateway SGBDs (`bdc`, `bdc_g05`, `bdc_g11`),
   `gszfbce`, `dme8ff_r`, bm3 or MHD material, or on the web. Confirmed points: (1) a standard
@@ -1280,25 +1286,14 @@ search reports the repository is not in this session's scope.
   at all (section 1 probe matrix).
 
 
-Everything above is measured or read from source. These are not, and are listed separately so
-they are not mistaken for findings.
-
 **Section 1's 2026-11-28 cause is confirmed on the car and fixed in `58cd926`**, and the scan
 starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open:
 
-- **Why the DME stopped answering the tunnel**, between 13:01 (answered, Zestek in) and 13:48
-  onward (silent to everything including `F190`, through a full ignition cycle, no external
-  tester). Discriminators for the next session, one variable each, in this order:
-  1. Whether the DME answers diagnostics on its own bus. With the Zestek plugged back in, do its
-     gauges show live DME values such as RPM or boost? Its mode-01 requests go to the DME
-     directly, not through the head unit's tunnel. ProTool or ISTA over ENET would also answer
-     it.
-  2. Rebuild the 2026-11-28 collector from `Downloads\a90track-native.2026-11-28.tar.gz` and
-     repeat `--probe 12:4402:5`. This tests the collector binary as the variable.
-  3. If (1) shows the DME answering and (2) still fails, the variable is the head unit and
-     gateway route. Compare after restoring the Bootmod3Suite and EngineCodes plugins from their
-     `.base` copies on the unit.
-     Superseded at ~20:01 by the plugin-disable test (see the current discriminator above).
+- **Why DME and EGS diagnostic access varies.** The next discriminator is the normal-wake
+  baseline below, followed by the hub-only comparison in section 8. A separate diagnostic
+  tester would be informative if it first proves its connection by reading a known-good
+  control. An older-collector comparison remains a fallback if there is evidence of
+  build-specific behaviour. The plugin-disable comparison already ran at ~20:06.
 - **With the Zestek in, whether the gearbox tile holds under parking — the 18:50 drive says it
   did not.** Trans temp showed for 2–3 minutes and never came back (section 1). Which of the two
   mechanisms there applies is unread: the drive log (`collector-drive.log`, if Henry saved it
@@ -1320,9 +1315,12 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
 Last documented vehicle baseline on 2026-11-29: build `9563148` installed and `transport.txt`
 set to `most`. Restoring Bootmod3Suite and EngineCodes was requested at ~20:07 (`on -f hu-omap`
 rename of `*.manifest.off` back); the command's output was not seen, so the restore is
-unconfirmed. The next normal-wake comparison uses the installed worker with BoostDeck closed and
-Zestek state recorded by the operator; `_install_work/boostdeck-wake-baseline.ps1` (Codex)
-captures one serial batch and records the actual `PROBE link=` per test.
+unconfirmed. The wake script reports both filenames for each plugin so the operator can see
+the current manifest state. The next normal-wake comparison uses the installed worker with
+BoostDeck closed. `_install_work/boostdeck-wake-baseline.ps1` (Codex) defaults to hub attached
+and dongle plugged in. Pass `-WheelHub Detached` for the hub-only comparison or
+`-ObdDongle Unplugged` if the dongle was physically removed. The log records both configured
+states and the actual `PROBE link=` per test.
 **Caveat on every hand-run probe of 2026-11-29 evening:** in `9563148`, `run_probe` uses
 `DIAG_AUTO` internally (`boost_deck_worker.c:757–791`), so a requested HSFZ probe can fall back to
 MOST if HSFZ cannot open (`diag_link.c:311–356`), and the grep used filtered out the `PROBE link=`
@@ -1335,10 +1333,10 @@ tunnel is healthy.
 `a90-track`. Integration fixes: duplicate imports dropped; the prefix-guard harness needed a
 `most_last_route_nrc` stub (the symbol was added in `9563148`, after T-008's base `c035c7c`).
 `test_temperatures_survive_sustained_contention` fails deterministically under the accelerated
-clock on top of `9563148` (`4300` gets 0 reads) and passes on wall time, so it runs on wall time
-until T-010 reconciles the clock with per-ECU parking. Transport suite: 32 tests, 159.5 s, all
-pass, in an isolated copy (it was ~184 s for 30 tests before T-007; ~28 s is reachable once T-010
-lands).
+clock on top of `9563148` (`4300` gets 0 reads) and passes on wall time. The integration runs
+that test on wall time while T-010 investigates. The isolated integrated transport suite passed
+32 tests in 159.5 s. The earlier ~28 s result covered 30 tests on the T-007 branch and
+does not describe the integrated suite.
 
 **Native-source inventory (T-009, 2026-11-29, local evidence only):** no native (non-UDS) source
 for IAT, transmission oil temperature, boost, AFR/lambda, oil pressure or rail pressure exists in
@@ -1411,7 +1409,6 @@ cause. Removed 2026-11-29.)
   `6A` carries no echo and the periodic frames begin with the periodicDID, which `h_report`
   drops.
 - `F4xx` DIDs on this DME — `nrc=31`.
-- Passive CAN reading from the head unit for the missing signals.
 - Signal reordering as the cause of blank tiles — `boost_signals.def` unchanged since 2026-11-20.
 - The exhaust flap fix being reverted — `FLAP_OPEN_VALUE` is `0x03E8` in this branch, the command
   bytes are `2f 60 fd 03 03 E8` open and `2f 60 fd 03 23 28` closed, and `Bootmod3Suite.xml` is
