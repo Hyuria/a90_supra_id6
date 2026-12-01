@@ -1312,12 +1312,39 @@ starvation by an unanswering ECU is fixed in `4a2e7c9` (both in section 1). Open
   existed (the tile showed, then went within seconds, with no restart and no NRC, when a `-3` read
   should hold a temperature for 45 s) and remains unexplained.
 
-Last documented vehicle baseline on 2026-11-29: build `9563148` installed and `transport.txt`
-set to `most`. Restoring Bootmod3Suite and EngineCodes was requested at ~20:07 (`on -f hu-omap`
-rename of `*.manifest.off` back); the command's output was not seen, so the restore is
-unconfirmed. The wake script reports both filenames for each plugin so the operator can see
-the current manifest state. The next normal-wake comparison uses the installed worker with
-BoostDeck closed. `_install_work/boostdeck-wake-baseline.ps1` (Codex) defaults to hub attached
+**Parked wake baseline, 2026-11-30 21:07:58 −05:00, hub attached and dongle plugged in.**
+The installed worker was 87,548 bytes, matching the local staged file size; no vehicle hash was
+collected. Both Bootmod3Suite and EngineCodes active manifest filenames were present, with neither
+`.manifest.off` present (local `_install_work/boostdeck-wake-20261130-210758-337.log:1–8`).
+
+At 21:09:30 Henry confirmed the hub was detached, the OBD dongle still plugged in, and the
+car parked in the same ignition state. Codex started the second PowerShell run. Worker size
+and manifest states matched the first run.
+
+At 21:10:51 Henry confirmed reattachment with the dongle still inserted and the parked ignition
+state unchanged. The reversal run reported the same worker size and manifest states.
+
+| Observed route | Read | Attached, 21:07:58 | Detached, 21:09:30 | Reattached, 21:10:51 |
+|---|---|---|---|---|
+| Native MOST | `05.00:CB8` Get | `6063` ×3, 48 °C coolant / 51 °C oil | `6369` ×3, then `6469`, 51–52 °C coolant / 57 °C oil | `666c`, `666d`, `676d` (54–55 °C coolant / 60–61 °C oil) |
+| HSFZ | Gateway `10:F190` | Positive, 2 ms | Positive, 2 ms | Positive, 3 ms |
+| HSFZ | DME `12:4402` | `rc=-1`, 302 ms | Positive, 21 ms, `008d` → 57.75 °C | `rc=-1`, 302 ms |
+| HSFZ | EGS `18:6000` | `rc=-1`, 302 ms | `rc=-1`, 303 ms | `rc=-1`, 302 ms |
+| MOST tunnel | EGS `18:6000` | NRC `21`, 44 ms | NRC `21`, 49 ms | NRC `21`, 38 ms |
+| MOST tunnel | DME `12:4402` | Positive, 58 ms, `0085` → 51.75 °C | Positive, 54 ms, `008d` → 57.75 °C | `rc=-3`, 2058 ms |
+
+Sources: local attached log above, lines 9–45, and
+`_install_work/boostdeck-wake-20261130-210930-292.log:1–47` and
+`_install_work/boostdeck-wake-20261130-211051-878.log:1–48`. HSFZ DME oil succeeded only with
+the hub detached in this sequence. The HSFZ read failed again on reattachment, supporting a
+hub-state association for this read. MOST DME oil varied and CB8 responded in all three runs.
+Neither EGS route yielded a temperature. One attempt per route and state cannot establish
+reliability, identify the mechanism, or confirm dongle standby.
+The last documented installed revision is `9563148` from 2026-11-29, with `transport.txt` set
+to `most` at that time.
+
+For the same comparison with BoostDeck closed, `_install_work/boostdeck-wake-baseline.ps1`
+defaults to hub attached
 and dongle plugged in. Pass `-WheelHub Detached` for the hub-only comparison or
 `-ObdDongle Unplugged` if the dongle was physically removed. The log records both configured
 states and the actual `PROBE link=` per test.
