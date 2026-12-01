@@ -1692,6 +1692,11 @@ collector loop).** Henry started `_install_work/hu-agent.ps1`; jobs and logs are
   answered at 21:15 and 21:20). EGS `18:6000` on MOST: NRC 21 in 44–48 ms, 2 of 2. So at that
   moment the DME answered nothing on either route and the gearbox refused, while native CB8
   answered. `0x4650` as a gearbox-temperature fallback remains untested against `18:6000`.
+- **Job 007, 22:55–22:59, steering-wheel hub detached (Henry, 22:55; OBD dongle presumably still
+  inserted, not stated).** Two passes, ~1.5 min apart: CB8 answered (`9a9f`, `999f`); DME
+  `4402`, `581E`, `4650` 0/2 on MOST (`rc=-3`) and 0/2 on HSFZ (`rc=-1`, 302 ms) in both passes;
+  EGS `18:6000` NRC 21 on MOST (36–48 ms) and `rc=-1` on HSFZ. Detaching the hub did not restore
+  either module within ~4 min, unlike the single HSFZ DME success at 21:09.
 
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
