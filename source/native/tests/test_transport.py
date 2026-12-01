@@ -714,8 +714,8 @@ int main(void)
                                          fake="contended", cycles=40, timeout=300,
                                          # Wall time until T-010: on top of 9563148 the accelerated
                                          # clock starves 4300 here (0 reads, deterministic on a 2-core
-                                         # host) while wall time passes. T-007 was built on c035c7c,
-                                         # before per-ECU parking (e650663).
+                                         # host) while wall time passes. Cause: fake refusal slots
+                                         # phase-lock with the 2 s retry holdoff (T-010).
                                          accelerated=False)
         self.assertEqual(rc, 0, err)
         reads = {did: err.count("did=%s payload" % did) for did in

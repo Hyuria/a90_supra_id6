@@ -1406,7 +1406,10 @@ For the same comparison with BoostDeck closed, `_install_work/boostdeck-wake-bas
 defaults to hub attached
 and dongle plugged in. Pass `-WheelHub Detached` for the hub-only comparison or
 `-ObdDongle Unplugged` if the dongle was physically removed. The log records both configured
-states and the actual `PROBE link=` per test.
+states, whether each was supplied or defaulted, and the actual `PROBE link=` per test.
+The gateway identity control filters payload fields on the head unit before SSH returns the
+output, and the wrapper also redacts those fields locally. Host-mocked checks passed, including
+the verbose frame format. The updated filter has not run on the head unit.
 **Caveat on every hand-run probe of 2026-11-29 evening:** in `9563148`, `run_probe` uses
 `DIAG_AUTO` internally (`boost_deck_worker.c:757–791`), so a requested HSFZ probe can fall back to
 MOST if HSFZ cannot open (`diag_link.c:311–356`), and the grep used filtered out the `PROBE link=`
@@ -1418,22 +1421,27 @@ tunnel is healthy.
 (`fa09c7b`, MOST prefix-guard test) and `73969f3` (HSFZ scan-abort reproduction) are merged into
 `a90-track`. Integration fixes: duplicate imports dropped; the prefix-guard harness needed a
 `most_last_route_nrc` stub (the symbol was added in `9563148`, after T-008's base `c035c7c`).
-`test_temperatures_survive_sustained_contention` fails deterministically under the accelerated
-clock on top of `9563148` (`4300` gets 0 reads) and passes on wall time. The integration runs
-that test on wall time while T-010 investigates. **Cause found (Claude audit agent, 2026-11-30; reproductions
-confirmed, mechanism inference):** not the clock shim. The `contended` fake refuses by request
-count (`seq % 10`, `tests/fake_dme.c:223–226`) and each busy read is 5 sends
-(`MOST_BUSY_RETRIES`=4), so reads alternate fail/succeed in pairs; a failed DID is held off for
-`read_retry_ms` (2000 ms), so whether it returns after 2 or 3 pairs depends on whether a pair takes
-more or less than 1000 ms. Measured per pair: wall 974 ms (passes), accelerated 1085 ms (fails),
-wall with the fake's `HOLD_US` raised 1000→6000 µs 1024 ms (fails identically, no shim). The
-wall-time pass is partly alignment luck; a slow host could fail too. Fix direction: seeded
-pseudo-random or time-based refusals in `contended`, with a negative control at `HOLD_US` 1000 and
-6000 on both clocks. Also confirmed: a busy read (`-4`) `continue`s before the scan is marked ended
-early, so the temperatures-first rotation never engages under busy-only contention, contrary to
-the test's docstring; changing that is a product decision. The isolated integrated transport suite passed
-32 tests in 159.5 s. The earlier ~28 s result covered 30 tests on the T-007 branch and
-does not describe the integrated suite.
+The integrated wall-clock workaround passed 32 tests in 159.5 s. The earlier T-007 experiment
+reduced its 30-test transport suite from 184 s to ~28 s, on a different revision.
+
+**T-010 repair candidate, 2026-11-30.** The old fake let every tenth request through. Four busy
+retries create groups of up to five sends and the 2 s retry holdoff can align with the fixed
+success slots. Claude's audit agent reproduced the missing `4300` count on an unscaled clock by increasing
+the fake mailbox hold from 1 to 6 ms (measured per fail/succeed pair: wall 974 ms passes,
+accelerated 1085 ms fails, wall +5 ms hold 1024 ms fails; the 1000 ms boundary is half of
+`read_retry_ms`). The earlier accelerated profile also reproduced the
+symptom at several rate combinations. The proposed host-test fix moves the successful slot
+within successive groups of ten, still allowing one request per group. The production
+collector is unchanged. Its temporary-busy `-4` handling continues the scan, so this test
+asserts temperature availability under contention and does not specifically test degraded
+scan order. The earlier T-007 base `c035c7c` already includes the `e650663` parking fix.
+
+The T-010 candidate `dc00e4e` passed all 32 integrated transport tests in 24.8 s on two WSL
+cores. The sustained test passed three times in ~5.9 s and passed with the 6 ms fake mailbox.
+At the same 12× scheduler and 4× mailbox scaling, the original fixture failed with zero
+`4300` reads while the staggered fixture passed in 7.75 s.
+Reintroducing the old fake's request-log exhaustion as a send error made the same test fail
+with worker exit 1. Candidate awaits integration.
 
 **Native-source inventory (T-009, 2026-11-29, local evidence only):** no native (non-UDS) source
 for IAT, transmission oil temperature, boost, AFR/lambda, oil pressure or rail pressure exists in
