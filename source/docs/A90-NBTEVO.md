@@ -1446,6 +1446,30 @@ session with the screen closed, so it does not isolate polling load from changes
 vehicle conditions. The app's settings and freshness windows were unchanged.
 Local capture: `_install_work/boostdeck-frame-reduced-20261130-214148-532.log:1–4985`.
 
+**T-012 scheduling hypothesis (awaiting host verification).** On MOST, the gauge loop
+currently visits DME DIDs in a fixed order under ordinary timeouts and busy responses.
+Three counted unanswered reads park the entire ECU, which can defer the reachable IAT
+DID along with the other DME reads. The first proposed change is to visit an eligible
+IAT slot earlier when it has no reading or its last sample is aging, while keeping
+normal read eligibility, ECU parking, freshness, and routing. EGS has continued to
+return NRC 21 even at reduced load, so an earlier opportunity does not predict an
+EGS temperature. Codex owns the candidate change; Claude independently verifies
+the hypothesis and tests the baseline. No production change made yet.
+
+**T-012 host baseline, 2026-11-30 ~22:00 (Claude; test-only, `claude/t012-fixture` @ `7e88ea5`).**
+Fixture `dme-selective` on MOST: the DME answers IAT (`581E`/`580F`) and ambient `4201` but never
+replies to `4402`, `4300`, `5889`, `56D7`, `586F`, `4205` or OBD mode 01; the gearbox answers every
+read with inner `7F 22 21`. Full mask (1023), `--session`, accelerated clock. On `a90-track` @
+`0727f59` the run covered 192.7 s simulated with **zero IAT samples**, 13 DME parks, 64 EGS NRC 21
+and 116 requests (36.1/min). The trace shows the cycle directly: ambient `4201` decodes first
+(`ECU 12 answering again`), then three muted DIDs time out and re-park the DME for 10 s before
+the IAT slot is reached. This confirms on the host that ECU-wide parking plus the fixed order can
+starve a readable IAT DID. Limits: the fixture is harsher than the car, where the other DME DIDs
+answered intermittently (the 21:31 trace decoded oil, rail and baro), which fits the 22–57 s
+gaps rather than total loss; it does not reproduce the car's MOST timing, outer-busy mix or
+session grace. Acceptance bar for a candidate: ≥ 3 IAT samples, max gap and post-last-sample tail
+≤ 30 s, EGS never valid but still attempted, and request rate within +5 % of 36.1/min.
+
 **HSFZ frame probe, 2026-11-30 21:20:45 −05:00.** Henry approved a temporary RAM upload.
 The `7d67ffd` binary read back with the matching SHA-256 from OMAP RAM. With BoostDeck closed
 and the hub last confirmed attached with dongle inserted, all three `12:4402` requests received
