@@ -1673,8 +1673,19 @@ collector loop).** Henry started `_install_work/hu-agent.ps1`; jobs and logs are
   name locally, so whether any carries IAT or ATF is unknown. Traffic seen in 20 s: `.97` NMEA
   (GPS) to OMAP over SOME/IP 0xB003, and the gateway `.16` sending UDP multicast to
   239.192.255.1:30500 about 1.5/s — the one visible broadcast stream from the gateway.
-- **Next:** decode the 30500 multicast payloads against CB8 oil/coolant references; then, if
-  candidates appear, correlate with `12:581E`/`18:6000` reads in the same window.
+- **Gateway multicast 239.192.255.1:30500 is not data (CONFIRMED, job 004, 22:43–22:44).** 92
+  datagrams in 60 s (one per ~0.64 s), every one the same 8 bytes `4010 0200 0001 1202`, not a
+  SOME/IP message. No byte matched the CB8 references (`999f` → `979f`, coolant 105 → 103 °C).
+  Likely a network-management or heartbeat frame (inference).
+- **No UDP events from `.16`/`.64`/`.6`/`.93` reached `.119` in 60 s (CONFIRMED, job 005,
+  22:45–22:46)**, despite the OMAP's subscriptions; whatever those services send was not sent in
+  that window. So passive listening at the OMAP has shown no powertrain data. Getting any of the
+  ~70 gateway services' contents would need an active SOME/IP subscription from the head unit,
+  which is a new kind of action on the vehicle network and needs Henry's approval; whether any
+  of them carries IAT or ATF is unknown.
+- These native and SOME/IP paths kept answering throughout (CB8 every time, SD traffic normal)
+  while the diagnostic route was refusing; diagnostic contention is not evidenced to affect them.
+  The hub/dongle state during 22:31–22:47 was not re-confirmed.
 
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
