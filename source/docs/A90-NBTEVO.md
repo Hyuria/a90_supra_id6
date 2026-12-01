@@ -1446,15 +1446,41 @@ session with the screen closed, so it does not isolate polling load from changes
 vehicle conditions. The app's settings and freshness windows were unchanged.
 Local capture: `_install_work/boostdeck-frame-reduced-20261130-214148-532.log:1–4985`.
 
-**T-012 scheduling hypothesis (awaiting host verification).** On MOST, the gauge loop
+**T-012 scheduling hypothesis and host result.** On MOST, the gauge loop
 currently visits DME DIDs in a fixed order under ordinary timeouts and busy responses.
 Three counted unanswered reads park the entire ECU, which can defer the reachable IAT
 DID along with the other DME reads. The first proposed change is to visit an eligible
 IAT slot earlier when it has no reading or its last sample is aging, while keeping
 normal read eligibility, ECU parking, freshness, and routing. EGS has continued to
 return NRC 21 even at reduced load, so an earlier opportunity does not predict an
-EGS temperature. Codex owns the candidate change; Claude independently verifies
-the hypothesis and tests the baseline. No production change made yet.
+EGS temperature. Codex owns the candidate change. Claude independently reproduced the
+baseline on `0727f59` using a test-only fixture that answers IAT and ambient, times out
+the other DME requests, and gives EGS inner NRC 21. It parks the DME before reaching IAT
+in this fixture. The actual car sometimes answers other DME reads, so this reproduces
+one possible mechanism.
+
+The paired Codex test uses continuous UDP capture through the final cycle. Baseline:
+zero IAT samples over 211.892 s and 123 MOST requests (34.8/min). Candidate: 14 IAT
+samples over 219.159 s, worst sample gap 16.169 s, final sample age 9.435 s, and 137 MOST
+requests (37.5/min). Both logs include 67 EGS NRC 21 results and neither showed valid
+transmission temperature. The candidate passed the sample-gap and frame freshness
+assertions, with about 7.7% more requests per simulated minute. That exceeds the
+proposed 5% comparison target. Independent candidate review and live validation are
+pending. The installed collector is unchanged.
+
+**T-012 independent verification, 2026-11-30 ~22:10 (Claude).** On clean extracts of
+`0727f59` with Codex's review patch (sha256 `4a6ac5e3…`), with and without its production
+hunk: baseline 0 IAT samples, 116 requests, 13 parks; candidate 13 IAT samples, max gap
+16.1 s, tail 13.7 s, 129 requests, 13 parks, EGS 64 NRC 21 and never valid. The +13 requests
+are exactly the now-successful IAT reads; parks and EGS attempts are unchanged. All suites
+pass on the candidate (transport 33/33, did_scan 28, test-most 168, test-diag-link 29).
+**Regression found:** with IAT itself muted (`22581E`/`22580F`) and ambient answering, the
+baseline still reads ambient after each unpark (13 parks, 13 ambient decodes in 206 s), but
+the candidate logs one park and one ambient decode in 158 s: every unpark's first read is the
+always-aging IAT, it times out, and `ecu_outcome` re-parks at once, so no other DME DID is
+read again. The underlying hazard (the first DID after an unpark decides the whole ECU)
+predates the candidate; the candidate makes it certain whenever IAT is the dead DID.
+Candidate not ready until that case is covered.
 
 **T-012 host baseline, 2026-11-30 ~22:00 (Claude; test-only, `claude/t012-fixture` @ `7e88ea5`).**
 Fixture `dme-selective` on MOST: the DME answers IAT (`581E`/`580F`) and ambient `4201` but never
