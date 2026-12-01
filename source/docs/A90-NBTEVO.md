@@ -1373,6 +1373,15 @@ oil-control requests both returned `rc=-1` in 302 ms. The oil control on MOST ti
 (`rc=-3`, 2059 ms). This establishes a positive diagnostic IAT read in that run. Collector
 delivery, diagnostic reliability, and a broadcast source for IAT remain unverified.
 Local capture: `_install_work/boostdeck-iat-20261130-211544-621.log:1–34`.
+
+**Normal BoostDeck screen, ~21:17 −05:00.** Henry reported that the IAT tile stayed at
+`--` throughout the observation. Two snapshots 10 seconds apart saw the same live collector
+PID (921713), transport MOST and mask 1023. The log showed EGS `18:6000` returning NRC `21`
+and DME parking on `TTT`, reporting “answering again,” then parking on `TTT` again.
+The log does not identify the DID behind “answering again” or show decoded IAT values and
+frame validity. The isolated IAT response shows it was possible to read the DID in this
+session. The cause of the blank IAT tile in the normal loop remains open.
+Local capture: `_install_work/boostdeck-open-20261130-211646-068.log:1–32`.
 The last documented installed revision is `9563148` from 2026-11-29, with `transport.txt` set
 to `most` at that time.
 
