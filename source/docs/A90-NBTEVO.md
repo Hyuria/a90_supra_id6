@@ -1465,7 +1465,9 @@ cores. The sustained test passed three times in ~5.9 s and passed with the 6 ms 
 At the same 12× scheduler and 4× mailbox scaling, the original fixture failed with zero
 `4300` reads while the staggered fixture passed in 7.75 s.
 Reintroducing the old fake's request-log exhaustion as a send error made the same test fail
-with worker exit 1. Candidate awaits integration.
+with worker exit 1. **Integrated** into `a90-track` as `d7592ad` (2026-11-30 ~21:40; `accelerated=True`
+restored). Isolated Linux copy: transport 32/32 in 20.8 s, `test_did_scan.py` 28/28 (it shares the
+`contended` fixture), `test-most` 168/168, `test-diag-link` 29/29.
 
 **Native-source inventory (T-009, 2026-11-29, local evidence only):** no native (non-UDS) source
 for IAT, transmission oil temperature, boost, AFR/lambda, oil pressure or rail pressure exists in
