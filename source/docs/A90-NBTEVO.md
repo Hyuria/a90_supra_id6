@@ -1465,8 +1465,36 @@ samples over 219.159 s, worst sample gap 16.169 s, final sample age 9.435 s, and
 requests (37.5/min). Both logs include 67 EGS NRC 21 results and neither showed valid
 transmission temperature. The candidate passed the sample-gap and frame freshness
 assertions, with about 7.7% more requests per simulated minute. That exceeds the
-proposed 5% comparison target. Independent candidate review and live validation are
-pending. The installed collector is unchanged.
+proposed 5% comparison target. Claude's independent paired run confirmed the gain:
+13 more requests, all successful IAT reads in that fixture, with the same park count
+and EGS refusals. Live validation is pending. The installed collector is unchanged.
+
+The isolated local candidate is `8d61bf5`. It passed 33 transport and 28 DID-scan tests
+and compiled for QNX ARM. A 20 s priority threshold reduced the synthetic rate to
+35.6 requests/min but let the worst gap reach 32.233 s, beyond the proposed 30 s test
+target. These figures compare host fixtures; on-vehicle rate and cadence are unverified.
+
+**Independent blocking case.** If IAT itself is unanswered and ambient still responds,
+`8d61bf5` can repeatedly promote IAT immediately after DME parking expires. A timed-out
+read can then re-park the ECU before ambient is read. Claude's fixture recorded one
+ambient decode over 158 s with that candidate versus 13 in 206 s on baseline. Codex
+revised the candidate to defer IAT promotion after a counted failure until another
+DME slot is attempted in a later scan. The revision does not alter the park timer or
+the result/freshness model.
+
+The revised local commit `08f2af6` passed both focused tests. The IAT-dead fixture
+requires ambient startup, refresh gaps and tail to stay within 30 s, and IAT to
+remain invalid. It fails on `8d61bf5` with just one ambient decode. With IAT responding,
+`08f2af6` had 14 IAT samples, a 16.155 s worst gap, and a 7.719 s tail. Independent
+review of this revision is pending. The `8d61bf5` ARM build was superseded without
+uploading it.
+
+`08f2af6` passed 34 transport tests and 28 DID-scan tests and built for ARM QNX
+locally (SHA-256 `df5e0113e0d741a35d47f5691d7a340fe12150721693b9980fae5cbc36dc75f1`).
+The combined fixture and collector patch is available to Claude for a second
+independent review. The paired reports count extra successful IAT reads as traffic.
+The first independent comparison observed the same count of other requests, parks,
+and EGS refusals; real-vehicle traffic still needs measurement in a controlled trial.
 
 **T-012 independent verification, 2026-11-30 ~22:10 (Claude).** On clean extracts of
 `0727f59` with Codex's review patch (sha256 `4a6ac5e3…`), with and without its production
@@ -1481,6 +1509,14 @@ always-aging IAT, it times out, and `ecu_outcome` re-parks at once, so no other 
 read again. The underlying hazard (the first DID after an unpark decides the whole ECU)
 predates the candidate; the candidate makes it certain whenever IAT is the dead DID.
 Candidate not ready until that case is covered.
+**Re-verified revision `08f2af6` (2026-11-30 ~22:20, Claude; patch sha256 `4e7ad366…`).**
+Responsive IAT: baseline fails (0 IAT), candidate passes (13 IAT, max gap 16.1 s, tail 13.2 s,
+129 requests, 13 parks, EGS never valid). Dead IAT (`dme-iat-dead`): baseline and candidate both
+pass, so the blackout is fixed. Measured cost while IAT is dead: ambient decodes fall from 13 to
+7 per ~2.6 min and its worst gap rises from 16.1 s to 28.1 s (1.9 s inside the test's 30 s bound),
+because failed IAT leads now alternate with other DME reads. All suites pass (transport 34/34,
+did_scan, test-most 168, test-diag-link 29). Judged acceptable for a supervised car trial; a
+backoff after consecutive failed leads remains an optional refinement.
 
 **T-012 host baseline, 2026-11-30 ~22:00 (Claude; test-only, `claude/t012-fixture` @ `7e88ea5`).**
 Fixture `dme-selective` on MOST: the DME answers IAT (`581E`/`580F`) and ambient `4201` but never
