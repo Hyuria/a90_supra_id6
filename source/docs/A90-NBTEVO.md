@@ -1420,7 +1420,18 @@ tunnel is healthy.
 `most_last_route_nrc` stub (the symbol was added in `9563148`, after T-008's base `c035c7c`).
 `test_temperatures_survive_sustained_contention` fails deterministically under the accelerated
 clock on top of `9563148` (`4300` gets 0 reads) and passes on wall time. The integration runs
-that test on wall time while T-010 investigates. The isolated integrated transport suite passed
+that test on wall time while T-010 investigates. **Cause found (Claude audit agent, 2026-11-30; reproductions
+confirmed, mechanism inference):** not the clock shim. The `contended` fake refuses by request
+count (`seq % 10`, `tests/fake_dme.c:223–226`) and each busy read is 5 sends
+(`MOST_BUSY_RETRIES`=4), so reads alternate fail/succeed in pairs; a failed DID is held off for
+`read_retry_ms` (2000 ms), so whether it returns after 2 or 3 pairs depends on whether a pair takes
+more or less than 1000 ms. Measured per pair: wall 974 ms (passes), accelerated 1085 ms (fails),
+wall with the fake's `HOLD_US` raised 1000→6000 µs 1024 ms (fails identically, no shim). The
+wall-time pass is partly alignment luck; a slow host could fail too. Fix direction: seeded
+pseudo-random or time-based refusals in `contended`, with a negative control at `HOLD_US` 1000 and
+6000 on both clocks. Also confirmed: a busy read (`-4`) `continue`s before the scan is marked ended
+early, so the temperatures-first rotation never engages under busy-only contention, contrary to
+the test's docstring; changing that is a product decision. The isolated integrated transport suite passed
 32 tests in 159.5 s. The earlier ~28 s result covered 30 tests on the T-007 branch and
 does not describe the integrated suite.
 
