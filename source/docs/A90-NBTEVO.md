@@ -1710,6 +1710,17 @@ the gateway ignoring SD from a source port other than 30490, replying to `.119:3
 the head unit's own SD daemon listens) instead of the sender's port, or accepting subscribers
 only from a configured list. Local log `_install_work/hu-logs/011-someip-subscribe.approved.log`.
 
+**Repeat with capture, 23:12 (Henry approved 23:11).** 8 services × eventgroups 1–8 from `.119:30611`
+while capturing all UDP between `.119` and `.16`: the 64 subscribe entries left the head unit
+(8 datagrams to `.16:30490`), and the gateway sent **nothing** in reply — no packet to `.119:30611`
+and no extra entry in its replies to `.119:30490`. Over the same 20 s the head unit's own SD daemon
+(`.119:30490`) renewed 0x5534, 0xB509 and 0xB530 eventgroup 2 about once a second, and the gateway
+acknowledged 0x5534 and 0xB530 (TTL > 0) and **refused 0xB509 (Ack with TTL 0)** every time. So the
+gateway does answer subscriptions, just not ours; "replies sent to port 30490" is ruled out. Still
+not distinguished: the gateway ignoring SD from any port but 30490, or serving only configured
+subscribers. Testing the first would mean sending from the head unit's own SD port, which risks
+its live subscriptions; not done. Local log `_install_work/hu-logs/012-someip-subscribe-capture.approved.log`.
+
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
 Keep `08f2af6` as a local diagnostic fallback and use the current installed worker for
