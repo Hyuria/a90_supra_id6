@@ -1413,6 +1413,39 @@ one diagnostic request in flight until parallel activity has been demonstrated s
 routes can show intermittent access and may contend downstream. Native CDS and non-UDS
 MOST are separate sources and remain the priority for diagnostic independence.
 
+**Live HMI loopback capture, 2026-11-30 21:38–21:41 −05:00.** Henry reported IAT displayed
+while other values flickered, then reported IAT disappeared before closing BoostDeck.
+The active collector used MOST, mask 1023 and PID 1089641. `/usr/bin/tcpdump` on OMAP
+captured the real collector-to-plugin datagrams on loopback UDP 42860 without modifying
+the installed files. `NBG7` uses a decimal valid mask and sends sample age in milliseconds.
+IAT is bit 3 (`boost_signals.def:9`), stale at 45 s including elapsed time since frame
+receipt (`gauge_core.c:329–335` and `boost_deck.cpp:779`, `9563148`).
+
+- First capture: 200 parsed frames across 35.218 s, zero kernel drops. IAT was valid and
+  fresh on all 200 sampled frames, with age up to 44.353 s. Boost, AFR, rail and oil
+  pressure were intermittently fresh. EGS oil was invalid throughout.
+- Second capture: 1,051 parsed frames across 81.203 s, zero kernel drops. The IAT valid
+  bit stayed set in every captured frame. The first fresh IAT sample went 56.656 s
+  without replacement; 202 emitted frames were stale by the display age rule, followed
+  by a fresh sample. The 45 s expiry explains a blank interval of roughly 12 s given
+  that sample gap. The exact screen transition was not externally timestamped.
+  DME oil and coolant also aged past 45 s before refresh. EGS oil remained invalid.
+- Local captures: `_install_work/boostdeck-frame-capture-20261130-213812-967.log:1–635`
+  and `_install_work/boostdeck-frame-capture-20261130-213918-035.log:1–3251`. Packet-level
+  freshness counts apply at emission, before any additional age during UI processing.
+
+**Reduced polling test, 2026-11-30 ~21:42–21:43 −05:00.** With Henry confirming the same
+parked/idling, hub-attached and dongle-inserted setup, BoostDeck was closed and the installed
+collector was run separately on MOST with mask 24, selecting IAT and EGS temperature.
+All 1,415 captured frames over 84.529 s carried fresh IAT. The 19 distinct IAT sample
+timestamps had a maximum observed interval of 22.473 s; the oldest emitted IAT age was
+22.241 s. EGS remained invalid in every frame and the trace recorded NRC 21. The test
+ended with collector and SSH exit 0 and zero kernel drops. This comparison supports
+testing a smaller diagnostic load or priority scheduling. It ran later in the same
+session with the screen closed, so it does not isolate polling load from changes in
+vehicle conditions. The app's settings and freshness windows were unchanged.
+Local capture: `_install_work/boostdeck-frame-reduced-20261130-214148-532.log:1–4985`.
+
 **HSFZ frame probe, 2026-11-30 21:20:45 −05:00.** Henry approved a temporary RAM upload.
 The `7d67ffd` binary read back with the matching SHA-256 from OMAP RAM. With BoostDeck closed
 and the hub last confirmed attached with dongle inserted, all three `12:4402` requests received
@@ -1450,10 +1483,10 @@ reduced its 30-test transport suite from 184 s to ~28 s, on a different revision
 
 **T-010 repair candidate, 2026-11-30.** The old fake let every tenth request through. Four busy
 retries create groups of up to five sends and the 2 s retry holdoff can align with the fixed
-success slots. Claude's audit agent reproduced the missing `4300` count on an unscaled clock by increasing
-the fake mailbox hold from 1 to 6 ms (measured per fail/succeed pair: wall 974 ms passes,
-accelerated 1085 ms fails, wall +5 ms hold 1024 ms fails; the 1000 ms boundary is half of
-`read_retry_ms`). The earlier accelerated profile also reproduced the
+success slots. Claude reproduced the missing `4300` count on an unscaled clock by increasing
+the fake mailbox hold from 1 to 6 ms. Measured fail/succeed pair timing was 974 ms on the
+passing wall-clock run, 1085 ms on a failing accelerated run, and 1024 ms on a failing
+wall-clock run with the longer hold. The earlier accelerated profile also reproduced the
 symptom at several rate combinations. The proposed host-test fix moves the successful slot
 within successive groups of ten, still allowing one request per group. The production
 collector is unchanged. Its temporary-busy `-4` handling continues the scan, so this test
@@ -1465,9 +1498,8 @@ cores. The sustained test passed three times in ~5.9 s and passed with the 6 ms 
 At the same 12× scheduler and 4× mailbox scaling, the original fixture failed with zero
 `4300` reads while the staggered fixture passed in 7.75 s.
 Reintroducing the old fake's request-log exhaustion as a send error made the same test fail
-with worker exit 1. **Integrated** into `a90-track` as `d7592ad` (2026-11-30 ~21:40; `accelerated=True`
-restored). Isolated Linux copy: transport 32/32 in 20.8 s, `test_did_scan.py` 28/28 (it shares the
-`contended` fixture), `test-most` 168/168, `test-diag-link` 29/29.
+with worker exit 1. Claude integrated it as `d7592ad` and verified transport 32/32 in 20.8 s,
+`test_did_scan.py` 28/28, `test-most` 168/168, and `test-diag-link` 29/29 in an isolated Linux copy.
 
 **Native-source inventory (T-009, 2026-11-29, local evidence only):** no native (non-UDS) source
 for IAT, transmission oil temperature, boost, AFR/lambda, oil pressure or rail pressure exists in
