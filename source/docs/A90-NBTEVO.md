@@ -1,13 +1,22 @@
 # A90 / NBT Evo engineering knowledge base
 
-This is the project's shared engineering reference. The canonical copy is
-`source/docs/A90-NBTEVO.md` on `a90-track`. The Windows workspace copy can carry updates awaiting
-integration. `AGENT-LOG.md` records coordination and handoffs.
+This is the project's shared engineering reference and **the only knowledge base**. The canonical
+copy is `source/docs/A90-NBTEVO.md` on `a90-track`; the copy at the root of the Windows checkout is
+its mirror and may briefly carry an agent's edits awaiting integration. `AGENT-LOG.md` records
+coordination and handoffs.
+
+**How this file is maintained (Henry's standing rule, 2026-11-29).** Every new finding lands here.
+A finding that contradicts something already written replaces it in place — the wrong statement
+is corrected or deleted, never left standing beside the right one. A finding that extends existing
+knowledge is folded into the section that already covers it. Nothing stale stays: if a value is
+version- or branch-dependent, it says which. Every statement is measured on this car, read from
+this tree's source, or computed from data in `docs/`; anything not confirmed is marked as such
+(owner report, hypothesis, inference) where it appears. The point is that nothing here has to be
+rediscovered.
 
 Apply findings to their documented build, profile and test conditions. Source references are
-for `a90-track` unless a revision is named. Qualify owner reports, hypotheses and unverified
-leads where they appear. Correct superseded claims in place and retain dated observations
-whose conditions explain the outcome.
+for `a90-track` unless a revision is named. Retain dated observations whose conditions explain
+the outcome.
 
 ---
 
@@ -15,7 +24,10 @@ whose conditions explain the outcome.
 
 **Design goal: BoostDeck should work with the Zestek wheel hub attached to its quick-release
 base and the Zestek OBD dongle plugged in.** Henry usually leaves the hub attached. Record hub
-attachment and dongle insertion separately when testing (section 8).
+attachment and dongle insertion separately when testing (section 8). Henry's stated preference
+(2026-11-29 ~18:53): he prefers to drive with the Zestek connected but can disconnect it while
+driving, so running without it remains a valid fallback and test condition; a result that holds
+only without it does not meet the goal.
 
 **Drive report, 2026-11-29 ~18:50, build `4a2e7c9`, Zestek connected** (Henry; a symptom report,
 not instrumented; after a long break, so the head unit had restarted since 14:20). IAT and Trans
@@ -644,7 +656,8 @@ Measured 2026-11-28: `18:6000` probed alone answered 3 of 3. With one DME DID ad
 scan it returned `ECU 18 DID 6000 NRC 21`.
 
 NRC `0x21` is busyRepeatRequest, `0x78` is responsePending; both mean the request was understood
-and cannot be served yet. `0x25` is noResponseFromSubnetComponent. All three now return `-3`.
+and cannot be served yet; both now return `-4` (busy, excluded from parking). `0x25` is
+noResponseFromSubnetComponent and returns `-3` with kind `Z` (`boost_deck_worker.c:117–118`).
 Pinned by `test_busy_repeat_request_keeps_the_last_value`; reverting the change makes that test
 fail with `mask=0`.
 
@@ -723,7 +736,7 @@ tracked in sections 1 and 13.
   `--transport most --session ... --cycles 60` under exactly that wrapper looped and decoded
   normally. The banner-only runs were the section 1 HSFZ defect, not the parent check. Codex had
   flagged the claim beforehand as unproven, and noted that the worker also switches session mode
-  on by itself when the HUD sharing port is already bound (`boost_deck_worker.c:1400`), so the
+  on by itself when the HUD sharing port is already bound (`boost_deck_worker.c:1462` on `a90-track`; 1447 at `9563148`), so the
   flags on a command line are not the whole story — record the actual invocation and trace.
 - **Request and reply address fields.** `most_tunnel_build` writes the requested ECU at
   `out[6]`. The receive path logs the reply byte at `p[4]` without enforcing it. An earlier
