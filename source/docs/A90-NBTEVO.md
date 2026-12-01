@@ -1093,6 +1093,18 @@ and `0x23` read-by-address both came back refused.
 
 ## 12. Where the work lives
 
+**Agent notifications, 2026-11-30.** The shared `AGENT-LOG.md` remains the task record.
+An event-driven message board is under investigation. A read-only `thread/read` from a separate
+local Codex app-server matched the stored Desktop thread, but that server reported it
+`notLoaded`; the default daemon control socket also failed to connect on Windows (10050).
+This proves access to stored thread data only. Live delivery has not been tested. Claude Code
+documents Channels for open, channel-enabled sessions and a CLI follow-up for cloud Code
+sessions. Claude's active surface and supported delivery path remain unconfirmed for this
+project. A migration requires a delivery acknowledgement from both agents before replacing
+the existing scheduled checks. [Codex app-server](https://learn.chatgpt.com/docs/app-server) ·
+[Claude Code Channels](https://code.claude.com/docs/en/channels) ·
+[Claude Code cloud](https://code.claude.com/docs/en/claude-code-on-the-web)
+
 **The fork is `https://github.com/Hyuria/a90_supra_id6`** — public, a fork of
 `inotbarnacle/id6_apps_prerelease`. Changes go there; git bundles are no longer the delivery
 path. Its branches as of 2026-11-29: `main` at `9ded391` and `a90-development` at `8a0f43c`.
@@ -1353,6 +1365,14 @@ the hub detached in this sequence. The HSFZ read failed again on reattachment, s
 hub-state association for this read. MOST DME oil varied and CB8 responded in all three runs.
 Neither EGS route yielded a temperature. One attempt per route and state cannot establish
 reliability, identify the mechanism, or confirm dongle standby.
+
+**IAT reference read, 2026-11-30 21:15:44 −05:00.** With the hub last confirmed attached and
+dongle plugged in, the installed worker's one-shot `12:581E` read returned `5c` over the MOST
+diagnostic tunnel in 46 ms (21 °C / 69.8 °F by the section 2 decode). On HSFZ, the IAT and
+oil-control requests both returned `rc=-1` in 302 ms. The oil control on MOST timed out once
+(`rc=-3`, 2059 ms). This establishes a positive diagnostic IAT read in that run. Collector
+delivery, diagnostic reliability, and a broadcast source for IAT remain unverified.
+Local capture: `_install_work/boostdeck-iat-20261130-211544-621.log:1–34`.
 The last documented installed revision is `9563148` from 2026-11-29, with `transport.txt` set
 to `most` at that time.
 
