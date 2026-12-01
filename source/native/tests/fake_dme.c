@@ -221,9 +221,11 @@ static void answer(const uint8_t *rq, size_t n, int seq)
     drop = g.drop_at && seq >= g.drop_at;
     if (drop) g.drop_at = 0;
     if (g.busy_every > 1) {
-        /* Deterministic contention spread evenly over requests, not over DIDs: whichever
-           request lands on a refused slot is refused, as the gateway does under arbitration. */
-        g.tunnel_refused = seq % g.busy_every != 0;
+        /* Accept one request in each group. Move the accepted slot between groups so a
+           periodic collector scan cannot synchronize with a fixed success position. */
+        int index = seq - 1;
+        int group = index / g.busy_every;
+        g.tunnel_refused = index % g.busy_every != group % g.busy_every;
         outer_nrc = 0x21;
     } else if (g.n_tbusy) {
         g.tunnel_refused = 0;           /* each entry answers its own request only */
@@ -365,7 +367,7 @@ void fake_dme_raw(const char *hex_request_prefix, const uint8_t *reply, size_t n
 
 /* Refuse one specific request at the tunnel layer, so the counter cannot be eaten by the
    handshake traffic that fake_dme_tunnel_refused() also answers. */
-/* Refuse every tunnel request except each k-th, by request sequence. */
+/* Allow one tunnel request per group of k, by request sequence. */
 void fake_dme_tunnel_busy_every(unsigned k)
 {
     pthread_mutex_lock(&g_mu);

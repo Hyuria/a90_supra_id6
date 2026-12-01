@@ -689,12 +689,8 @@ int main(void)
         self.assertTrue(all(m & 254 == 254 for m in shown), shown)
 
     def test_temperatures_survive_sustained_contention(self):
-        """A failed read ends the scan, so under contention the DIDs below the first failure
-        are never attempted and the temperatures -- which sit at the bottom -- get no reading
-        at all. Once scans keep ending early the order leads with the temperatures, rotating
-        which one goes first so a single temperature cannot hold the slot."""
-        # Heavy contention costs about a second a cycle: refusals, their retries and the
-        # backoff between them, so this needs a budget in minutes, not the 90 s it used to get.
+        """Each temperature must get through and share valid frames under sustained MOST busy."""
+        # Real-clock runs still need a budget in minutes for refusals and their backoff.
         #
         # This was annotated KNOWN FAILING on 2026-11-27 with the diag_link_reopen path named
         # as the prime suspect. That was wrong, and wrong in a way that was checkable without
@@ -712,11 +708,7 @@ int main(void)
         # only stops recording; see the comment in tests/fake_dsi.c.
         packets, rc, err = self.run_most(["--transport", "most", "--trace"],
                                          fake="contended", cycles=40, timeout=300,
-                                         # Wall time until T-010: on top of 9563148 the accelerated
-                                         # clock starves 4300 here (0 reads, deterministic on a 2-core
-                                         # host) while wall time passes. Cause: fake refusal slots
-                                         # phase-lock with the 2 s retry holdoff (T-010).
-                                         accelerated=False)
+                                         accelerated=True)
         self.assertEqual(rc, 0, err)
         reads = {did: err.count("did=%s payload" % did) for did in
                  ("4402", "581E", "6000", "4300", "4201", "4205")}
@@ -730,10 +722,8 @@ int main(void)
         # a minute-old coolant number on a track display is worse than no number. Over a
         # ~140 s run at ~90% refusal the tail routinely has no successful temperature read, so
         # the old form could only ever have passed by chance. (It never got the chance: the
-        # fake's request cap aborted the run long before this line.) What the docstring
-        # actually claims is that the temperature-first rotation gets every temperature a
-        # reading, so assert they were all simultaneously valid, and repeatedly rather than
-        # once -- a single lucky frame would not show the rotation working.
+        # fake's request cap aborted the run long before this line.) Require repeated frames
+        # where all four values are simultaneously valid.
         masks = [int(p[3]) for p in packets]
         together = sum(1 for m in masks if m & temps == temps)
         self.assertGreater(together, 5, masks)
