@@ -21,6 +21,7 @@
 #define MAX_PLAIN   16
 #define MAX_REFUSE  4
 #define MAX_RAW     24
+#define MAX_MUTE    16
 
 static struct {
     struct { uint16_t did; uint8_t data[DATA_MAX]; size_t n; } plain[MAX_PLAIN];
@@ -31,6 +32,8 @@ static struct {
     int n_raw;
     struct { char prefix[HEX_MAX]; uint8_t nrc; int left; } tbusy[MAX_REFUSE];
     int n_tbusy, busy_every;
+    char mute[MAX_MUTE][HEX_MAX];   /* request prefixes that get no reply at all */
+    int n_mute;
     int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
     uint8_t slot[REQ_MAX];
     uint8_t slot_ecu;        /* target from the request frame, echoed back in the reply */
@@ -238,6 +241,7 @@ static void answer(const uint8_t *rq, size_t n, int seq)
             }
     }
     silent = g.silent_from > 0 && seq >= g.silent_from && (g.silent_n < 0 || seq < g.silent_from + g.silent_n);
+    for (i = 0; i < g.n_mute && !silent; i++) silent = starts_with(hex, g.mute[i]);
     refused = g.tunnel_refused;
     pend = g.pending;
     hold = g.hold_ms;
@@ -405,6 +409,25 @@ SETTER(fake_dme_tunnel_refused, tunnel_refused)
 SETTER(fake_dme_drop_link_after, drop_at)
 SETTER(fake_dme_hold_ms, hold_ms)
 #undef SETTER
+
+/* Never answer a request starting with this prefix: no reply, no NRC, the requester's wait
+   simply expires. Models a module that acknowledges at the gateway but never responds
+   (2026-11-30 HSFZ frames: 12:4402 acked, no reply, while 12:581E answered). */
+void fake_dme_mute(const char *hex_prefix)
+{
+    pthread_mutex_lock(&g_mu);
+    if (g.n_mute < MAX_MUTE) snprintf(g.mute[g.n_mute++], HEX_MAX, "%s", hex_prefix);
+    pthread_mutex_unlock(&g_mu);
+}
+
+int fake_dme_requests(void)
+{
+    int n;
+    pthread_mutex_lock(&g_mu);
+    n = g.seq;
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
 
 void fake_dme_silent_window(int from_request, int n_requests)
 {

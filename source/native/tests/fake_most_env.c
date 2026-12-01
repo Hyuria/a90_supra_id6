@@ -20,6 +20,7 @@ static void report(void)
 {
     fprintf(stderr, "FAKE-MOST exit unregister_target=%d unregister_client=%d free=%d\n",
             fake_dsi_req_count(0x05), fake_dsi_req_count(0x10), fake_free_calls);
+    fprintf(stderr, "FAKE-MOST requests=%d\n", fake_dme_requests());
 }
 
 /* 59 02, the status mask, 127 codes of four bytes, then padding to n bytes. */
@@ -97,7 +98,7 @@ int most_fake_bind(void)
     if (strcmp(mode, "up") && strcmp(mode, "drop") && strcmp(mode, "mhd-refuse") &&
         strcmp(mode, "codes-512") && strcmp(mode, "codes-513") && strcmp(mode, "ring-walk") &&
         strcmp(mode, "bm3-unknown") && strcmp(mode, "contended") &&
-        strcmp(mode, "contended-hard") &&
+        strcmp(mode, "contended-hard") && strcmp(mode, "dme-selective") &&
         strcmp(mode, "gauge-mismatch")) return -1;
     fake_dme_start(FAKE_UP);
     if (!strcmp(mode, "ring-walk")) {
@@ -116,6 +117,18 @@ int most_fake_bind(void)
        reads answered, i.e. about 94% busy. "contended" at 90% is too generous to
        reproduce the lockout the real rate provokes. */
     if (!strcmp(mode, "contended-hard")) fake_dme_tunnel_busy_every(17);
+    /* T-012 baseline: the DME answers IAT (581E) and ambient (4201) but never replies to its
+       other DIDs or to OBD mode 01, and the gearbox answers every read with its own 7F 22 21.
+       Shaped on the 2026-11-30 car captures (HSFZ: 4402 acked/unanswered, 581E answered;
+       MOST: EGS inner NRC 21 in a wrapper addressed 0x18). A stress case: on the car the
+       other DME DIDs answered intermittently, not never. */
+    if (!strcmp(mode, "dme-selective")) {
+        static const char *const muted[] = {"224402", "224300", "225889", "2256D7", "22586F",
+                                            "224205", "01"};
+        unsigned m;
+        for (m = 0; m < sizeof muted / sizeof muted[0]; ++m) fake_dme_mute(muted[m]);
+        fake_dme_refuse("226000", 0x21, 0);
+    }
     if (!strcmp(mode, "codes-512")) long_codes(512);
     if (!strcmp(mode, "codes-513")) long_codes(513);
     for (i = 0; i < sizeof dids / sizeof dids[0]; ++i) {

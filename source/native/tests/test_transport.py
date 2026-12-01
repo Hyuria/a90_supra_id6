@@ -688,6 +688,41 @@ int main(void)
         # Boost needs a fresh ambient read too, so only the other MOST gauges are checked.
         self.assertTrue(all(m & 254 == 254 for m in shown), shown)
 
+    def test_iat_stays_fresh_when_other_dme_reads_go_unanswered(self):
+        """T-012 baseline (Claude, fixture-first). On MOST at full mask, IAT must keep being
+        sampled while the other DME DIDs never reply and the gearbox always answers 7F 22 21.
+        Measured on the car 2026-11-30: a 56.7 s IAT sample gap at full mask (tile blanked by the
+        45 s display rule) versus <= 22.5 s at mask 24. This pins the scheduler outcome, not a
+        mechanism. Times come from the worker's own RAW trace (mono_ms, the shimmed clock),
+        because on MOST a frame is sent only when a value decodes."""
+        packets, rc, err = self.run_most(["--transport", "most", "--trace", "--session",
+                                          "--signals", str((1 << 10) - 1)],
+                                         fake="dme-selective", cycles=2500, timeout=300,
+                                         accelerated=True)
+        self.assertEqual(rc, 0, err[-3000:])
+        raw = [(int(m.group(1)), m.group(2), m.group(3)) for m in
+               re.finditer(r"RAW mono_ms=(\d+) ecu=([0-9A-F]{2}) did=([0-9A-F]{4})", err)]
+        self.assertTrue(raw, err[-3000:])
+        start, end = raw[0][0], raw[-1][0]
+        iat = [t for t, ecu, did in raw if ecu == "12" and did in ("581E", "580F")]
+        gaps = [b - a for a, b in zip(iat, iat[1:])]
+        tail = end - iat[-1] if iat else end - start
+        requests = int(re.search(r"FAKE-MOST requests=(\d+)", err).group(1))
+        report = ("span=%d ms raw=%d iat_samples=%d first=%s max_gap=%s tail=%d requests=%d "
+                  "(%.1f/min) egs_nrc21=%d dme_parks=%d" %
+                  (end - start, len(raw), len(iat), iat[0] - start if iat else None,
+                   max(gaps) if gaps else None, tail, requests,
+                   requests * 60000.0 / max(end - start, 1),
+                   err.count("ECU 18 DID 6000 NRC 21"), err.count("ECU 12 parked")))
+        print("\nT-012 " + report, file=sys.stderr)
+        self.assertGreater(end - start, 90000, report)              # long enough to see the tail
+        self.assertGreaterEqual(len(iat), 3, report)                # repeated IAT samples
+        self.assertLessEqual(max(gaps), 30000, report)              # no refresh gap near 45 s
+        self.assertLessEqual(tail, 30000, report)                   # nor after the last sample
+        masks = [int(p[3]) for p in packets if p and p[0] == "NBG7"]
+        self.assertFalse(any(m & (1 << 4) for m in masks), report)  # EGS never shown as valid
+        self.assertGreater(err.count("ECU 18 DID 6000 NRC 21"), 0, report)  # EGS still attempted
+
     def test_temperatures_survive_sustained_contention(self):
         """Each temperature must get through and share valid frames under sustained MOST busy."""
         # Real-clock runs still need a budget in minutes for refusals and their backoff.
