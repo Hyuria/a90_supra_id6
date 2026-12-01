@@ -1698,6 +1698,18 @@ collector loop).** Henry started `_install_work/hu-agent.ps1`; jobs and logs are
   EGS `18:6000` NRC 21 on MOST (36–48 ms) and `rc=-1` on HSFZ. Detaching the hub did not restore
   either module within ~4 min, unlike the single HSFZ DME success at 21:09.
 
+**Active SOME/IP subscribe test, 2026-11-30 23:07 (Henry approved upload and one run at 23:05).**
+`someip_probe` (`source/native/src/tools/someip_probe.c`, a90-track `876014c`) was built in
+Henry's WSL (ARM EABI5, 57,450 bytes, sha256 `790b737e…`), uploaded to `/fs/ram5/someip-probe`
+only, and read back with a matching SHA-256. It sent 544 SubscribeEventgroup entries (68 of the
+gateway `.16`'s offered services, excluding 0x0103 and the head unit's own 0x5534/0xB509/0xB530;
+eventgroups 1–8; TTL 3 s) from `.119` UDP 30611 to `.16:30490`, with event endpoint `.119:30612`,
+and listened 30 s. **Result: no SubscribeAck, no Nack and no event at all** (`SUMMARY acked=0
+nacked=0 flows=0`). CB8 answered before and after (`989f`, `9a9f`). Not distinguished:
+the gateway ignoring SD from a source port other than 30490, replying to `.119:30490` (where
+the head unit's own SD daemon listens) instead of the sender's port, or accepting subscribers
+only from a configured list. Local log `_install_work/hu-logs/011-someip-subscribe.approved.log`.
+
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
 Keep `08f2af6` as a local diagnostic fallback and use the current installed worker for
