@@ -1730,7 +1730,34 @@ rather than a Nack, is consistent with the gateway dropping SD that does not arr
 `:30490`, or accepting only configured partners. Either way, subscribing from a separate port is
 not the intended path. The only way to use the SD port is the head unit's own SD daemon, which
 already holds `:30490` and whose subscriptions must not be disturbed; so a SOME/IP feed for IAT or
-ATF is not reachable from a side tool. Not pursued further.
+ATF is not reachable from a **side tool**. This closes the gateway-SD side-tool route only; it does
+not bear on the native MOST ring (below), which is a separate mechanism and is how oil/coolant
+already arrive.
+
+**Upstream v0.7.20 (origin/main, 2026-11-27), not yet rebased.** Three code commits ahead of
+`a90-track`'s base. Relevant: (1) `ca24fbb` serializes DSI stop with client destruction via a new
+`g_lifecycle_mu` and drops the `state_init_once`/`g_init` pattern for static mutex init
+(`common/most/dsi_client.c`) — a stop-during-teardown race fix, worth taking in the T-006 rebase;
+(2) WarmDeck now timestamps each sample when its request *starts*, so a slow diagnostic reply eats
+part of the freshness window (`SIGNALS.md`, `warm_deck_worker.c`) — the same freshness principle as
+T-012; (3) BEAMer/Road Jet speed-cutoff gating and S55 (M-engine, not B58) captured fallbacks after
+a format rejection. None addresses the DME-silent or gearbox-busy problem. `9ded391` is a portable
+`road_jet_worker.c` wait.
+
+**The native MOST ring is the open, unexplored path for IAT/ATF (reframed 2026-11-30).** The
+gateway-SD route is closed to a side tool, but the ring is a different mechanism — it is how CB8
+oil/coolant already reach the gauges, no gateway and no diagnostics. Local `ring/ring_map.json`
+holds the `05.00|000` registry (hundreds of function IDs) and 111 registered FBlock/instance pairs
+in `reg` (02.00, 03.00, 04.00, 05.00, 06.37, …); only 50 `05.00` functions were ever probed and the
+dump was cut at 12.6 min, so **71 registered FBlocks and most 05.00 function IDs are unread**. The
+230 named `05.00` functions include no intake-air or transmission-oil-temperature name, but they do
+include `C09 CTyreTemperature` — a value the stock Supra cluster does not gauge, which shows the
+ring can carry more than the visible gauges. Constraint (inference): the ring carries what the
+instrument cluster consumes, and the stock A90 cluster gauges neither IAT nor ATF, so they may
+genuinely be absent; `C09` is the counter-example that makes a full read-only ring walk worth doing.
+Next parked session (read-only, native, no gateway, no diagnostics): a full `--dump-ring`, then
+`--mfn` on the unnamed `05.00` IDs and on other registered FBlocks, each bracketed by a `CB8`
+control.
 
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
