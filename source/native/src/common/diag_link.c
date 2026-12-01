@@ -457,8 +457,9 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     }
     if (len >= 3 && reply[0] == 0x7f) { *negative = reply[2]; return -2; }
     if (len < pn || memcmp(reply, prefix, pn)) {
-        /* A reply arrived but not to this request. Every tunnel reply on this car carries ECU 0x12
-           whichever module answered, so the ECU byte cannot attribute it; the likely source is a
+        /* A reply arrived but not to this request. The wrapper's address byte is not yet a reliable
+           attribution: a 2026-11-30 trace shows 0x12 on a DME positive and 0x18 on an EGS negative,
+           but no positive EGS wrapper has been captured (KB section 13). A likely source is a
            late reply to an earlier request that had already timed out. It says nothing about the
            module this request was for, so it must not count toward parking it -- treated as busy.
            2026-11-29: the gearbox parked with no busy refusal logged, after e650663 stopped

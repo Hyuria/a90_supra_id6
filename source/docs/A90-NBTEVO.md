@@ -415,8 +415,9 @@ failures were therefore non-busy: MOST timeouts, a genuine no-route, or a reply 
 not match the request. That log cannot tell which.
 
 Hypothesis, not confirmed: a late DME reply — arriving after its own 2 s wait had expired — lands
-in the gearbox request's wait and fails the prefix check. Every tunnel reply captured on this car
-carries ECU `0x12` whichever module answered, so the ECU byte cannot attribute it.
+in the gearbox request's wait and fails the prefix check. The earlier evidence could not
+attribute replies by ECU byte. The 2026-11-30 collector trace includes a wrapped EGS negative
+with address `0x18` (section 13).
 
 **`52d0399`:** a reply whose prefix does not match the request is classed busy (`-4`), so it keeps
 the tile and does not count toward parking. The park line names the counted failures, newest last,
@@ -740,9 +741,10 @@ tracked in sections 1 and 13.
   flags on a command line are not the whole story — record the actual invocation and trace.
 - **Request and reply address fields.** `most_tunnel_build` writes the requested ECU at
   `out[6]`. The receive path logs the reply byte at `p[4]` without enforcing it. An earlier
-  trace contained only ECU `0x12` requests, and the later EGS probe notes record outcomes and
-  payloads without a paired raw wrapper. The available evidence cannot establish whether
-  `p[4]` echoes the target.
+  trace contained only ECU `0x12` requests. The 2026-11-30 trace shows the address field as
+  `0x12` for a DME positive and `0x18` for an EGS inner negative. That rules out a fixed
+  `0x12` in all wrappers. A positive raw EGS wrapper remains to be captured before
+  generalizing across reply types or enforcing the check (section 13).
 - `0x18` is reachable through the tunnel: `0xF190` returned the VIN 9 of 10, `0x6000` answered
   3 of 3. `0x37` answered `0xF190` 3 of 3. The guard that refused any ECU but `0x12` has been
   removed.
@@ -1389,6 +1391,28 @@ frame validity. The isolated IAT response shows it was possible to read the DID 
 session. The cause of the blank IAT tile in the normal loop remains open.
 Local capture: `_install_work/boostdeck-open-20261130-211646-068.log:1–32`.
 
+**Bounded collector trace, 2026-11-30 21:31:51 −05:00.** Henry confirmed parked/idling and
+BoostDeck closed. Ran the installed worker on MOST with the observed mask 1023 and
+`--session --ethanol --trace --cycles 12`. It completed with worker and SSH exit 0. The worker
+logged `12:581E` payload `65`, decoded to 27.75 °C, before the later ECU 12 `TTT` park.
+Other decoded replies included rail pressure, oil temperature and barometric pressure.
+This verifies that the collector loop can decode IAT in a hand-run. The screen was closed
+and no UDP frame was captured, so the earlier blank tile still requires a frame-validity
+and age check.
+
+The same trace has a DME IAT wrapper `f06371010f0b12000462581e65` and an EGS wrapper
+`f06371010f0b1800037f2221` (inner NRC 21, no temperature). With the two routing bytes
+skipped, `most_tunnel_parse` reads `p[4]` as the address, so these are `0x12` and
+`0x18` respectively. Local capture: `_install_work/boostdeck-collector-trace-20261130-213151-554.log:24–27,85–96`.
+
+**Dual diagnostic transport design.** The installed collector owns one diagnostic link.
+`diag_link_up` and `diag_link_request` pick one route for that link. Auto keeps HSFZ after
+an accepted diagnostic reply and cannot fall back to MOST per DID; forced MOST never opens
+HSFZ. A future scheduler could keep per-route state and select a route per signal, with only
+one diagnostic request in flight until parallel activity has been demonstrated safe. Both
+routes can show intermittent access and may contend downstream. Native CDS and non-UDS
+MOST are separate sources and remain the priority for diagnostic independence.
+
 **HSFZ frame probe, 2026-11-30 21:20:45 −05:00.** Henry approved a temporary RAM upload.
 The `7d67ffd` binary read back with the matching SHA-256 from OMAP RAM. With BoostDeck closed
 and the hub last confirmed attached with dongle inserted, all three `12:4402` requests received
@@ -1483,8 +1507,8 @@ looks fresh. The sensor's own sample time is unknown for repeated callbacks.
 
 **Open questions with a known way to settle them:**
 
-- Whether the reply frame's `p[4]` echoes the requested ECU or is a constant `0x12`. Capture a
-  reply to an `0x18` request. Until then the check stays reporting-only.
+- Whether all reply types echo the addressed ECU. The 2026-11-30 trace shows `0x18` in an
+  EGS negative wrapper. Capture a positive EGS wrapper and test the match before enforcing it.
 - Whether any unprobed `05.00` function carries intake air or transmission temperature.
   Neither appears among the 230 named functions, and CDS has neither. Of its 534 properties
   the `engine` domain is 8 names — `consumption`, `info`, `RPMSpeed`, `status`, `temperature`,
