@@ -48,8 +48,16 @@ WIDTH, HEIGHT = 1172, 400
 SETTINGS = (
     ("Pressure", 3), ("Speed", 2), ("Temperature", 2), ("Gauge style", 2),
     ("Alert mode", 2), ("Coolant high", 10), ("Oil temp high", 10),
-    ("Oil pressure low", 6),
+    ("Oil pressure low", 6), ("Intake air high", 10), ("Tire pressure low", 10),
+    ("Tire pressure high", 10), ("Tire temp high", 10),
 )
+# Rows from this one on use the next 20-ID block: slot 10's block collides with the gauge
+# colour and engine profile IDs. The plugin's settingSlot() applies the same rule.
+SETTING_SLOT_SKIP = _plugin_const("kSettingSlotSkip")
+
+
+def setting_slot(row):
+    return row if row < SETTING_SLOT_SKIP else row + 1
 
 
 def tile(i):
@@ -130,13 +138,14 @@ def update_xml():
     richtext(models, 118)
     ET.SubElement(settings, "label", id="118", model="118")
     for row, (name, count) in enumerate(SETTINGS):
-        target = 521 + row
+        slot = setting_slot(row)
+        target = 521 + slot
         goto(actions, target, target)
-        richtext(models, 120 + row)
-        button(settings, 120 + row, target, model=120 + row)
+        richtext(models, 120 + slot)
+        button(settings, 120 + slot, target, model=120 + slot)
         options = page(states, target, 520, name)
         for option in range(count):
-            offset = row * 20 + option
+            offset = slot * 20 + option
             richtext(models, 700 + offset)
             radio_model(models, 5000 + offset)
             choose(actions, 2000 + offset, 2400 + offset, 2800 + offset, 520)

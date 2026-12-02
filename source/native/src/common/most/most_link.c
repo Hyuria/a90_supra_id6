@@ -271,6 +271,11 @@ static void h_target_down(void *u)
 static int g_probe, g_probe_seen;
 static uint8_t *g_probe_out;      /* first report's payload, for a caller that parses it */
 static size_t   g_probe_out_cap, *g_probe_out_len;
+/* most_get_fn narrows the capture: only a Status (op C) report for this one FktID counts, the
+   line is not printed, and the waiter is released at the first match. 0 = most_probe_fn's
+   any-report behaviour. Needed because C02 and C09 are both 8 bytes: an unfiltered "first
+   report" let a late C09 temperature reply be decoded as pressures. */
+static unsigned g_probe_fkt;      /* 0 = any; otherwise 0x1000 | fkt */
 
 static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t n)
 {
@@ -279,6 +284,20 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     static uint8_t inner[MOST_INNER_MAX];   /* static: small DSI thread stack; reports are serialized */
     size_t ilen = 0;
     enum uds_result r;
+    if (g_probe && g_probe_fkt) {
+        pthread_mutex_lock(&g_mu);
+        if (op == 0x0C && (0x1000u | fkt) == g_probe_fkt && g_probe_seen == 0) {
+            if (g_probe_out && g_probe_out_len) {
+                size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;
+                if (cp) memcpy(g_probe_out, p, cp);
+                *g_probe_out_len = cp;
+            }
+            g_probe_seen = 1;
+            wake();
+        }
+        pthread_mutex_unlock(&g_mu);
+        return;
+    }
     if (g_probe) {
         /* One write, not one per byte. The caller prints its own lines from another thread onto
            the same unbuffered stream, and fprintf is not atomic, so a payload emitted a byte at
@@ -614,6 +633,37 @@ int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
     g_probe_out_len = 0;
     pthread_mutex_unlock(&g_mu);
     return seen;
+}
+
+int most_get_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, unsigned wait_ms,
+                uint8_t *out, size_t cap, size_t *out_len)
+{
+    struct timespec dl;
+    int seen;
+    if (!out || !out_len || fkt > 0xFFF) return -1;
+    pthread_mutex_lock(&g_mu);
+    g_probe = 1;
+    g_probe_fkt = 0x1000u | fkt;
+    g_probe_seen = 0;
+    g_probe_out = out;
+    g_probe_out_cap = cap;
+    g_probe_out_len = out_len;
+    *out_len = 0;
+    pthread_mutex_unlock(&g_mu);
+    if (dsi_send_fn(fblock, inst, fkt, 0x01, 0, 0) != 0) {
+        pthread_mutex_lock(&g_mu);
+        g_probe = 0; g_probe_fkt = 0; g_probe_out = 0; g_probe_out_len = 0;
+        pthread_mutex_unlock(&g_mu);
+        return -1;
+    }
+    deadline_in(&dl, (int)wait_ms);
+    pthread_mutex_lock(&g_mu);
+    while (!g_probe_seen && wait_until(&dl) != ETIMEDOUT)
+        ;
+    seen = g_probe_seen;
+    g_probe = 0; g_probe_fkt = 0; g_probe_out = 0; g_probe_out_len = 0;
+    pthread_mutex_unlock(&g_mu);
+    return seen ? 1 : 0;
 }
 
 int most_close(void)

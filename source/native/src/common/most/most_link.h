@@ -74,6 +74,12 @@ int most_probe_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op,
                   const uint8_t *payload, size_t n, unsigned wait_ms,
                   uint8_t *first_out, size_t first_cap, size_t *first_len);
 
+/* One Get (op 1, no payload) of fblock.inst.fkt, returning as soon as that function's Status
+   report arrives: 1 with its payload in out, 0 if none came within wait_ms, -1 if the send
+   failed. Reports of other functions in the window are ignored. Silent on stderr. */
+int most_get_fn(uint8_t fblock, uint8_t inst, uint16_t fkt, unsigned wait_ms,
+                uint8_t *out, size_t cap, size_t *out_len);
+
 int most_close(void);
 
 #endif

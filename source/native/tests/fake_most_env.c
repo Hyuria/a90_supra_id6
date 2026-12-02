@@ -63,6 +63,55 @@ static void *ring_walk_server(void *arg)
     return NULL;
 }
 
+/* "tyres" / "tyres-crossed": the Vehicle block answers Gets of C02 (pressures 34.0, 36.0, 36.0,
+   34.0 psi) and C09 (temperatures 59, 54, 52, 48 C) -- the values measured on the car. In
+   "tyres-crossed" every C02 Get is answered by a C09 report first and the C02 report second,
+   both 8 bytes, which is what a reader that takes "the first report" gets wrong. Replies go
+   out from this thread, never from the send hook, which runs under the client's send lock. */
+static volatile int g_tyres, g_tyres_crossed;
+static volatile unsigned g_tyre_pending;   /* 0x1000 | fkt of the last Get, 0 when answered */
+static int g_tyre_gets_c02, g_tyre_gets_c09;
+
+static void tyre_send(const fake_req_t *r)
+{
+    /* dsi_send_fn writes: client, transport, kind, flags, tgt, src, fblock, inst, fkt, op, ... */
+    if (r->id != 0x02 || r->n < 10) return;
+    if (r->w[6].size != 1 || r->w[8].size != 2 || r->w[9].size != 1) return;
+    if (r->w[6].bytes[0] != 0x05 || r->w[7].bytes[0] != 0x00 || r->w[9].bytes[0] != 0x01) return;
+    {
+        uint16_t fkt;
+        memcpy(&fkt, r->w[8].bytes, 2);
+        if (fkt == 0xC02) __atomic_add_fetch(&g_tyre_gets_c02, 1, __ATOMIC_RELAXED);
+        if (fkt == 0xC09) __atomic_add_fetch(&g_tyre_gets_c09, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_tyre_pending, 0x1000u | fkt, __ATOMIC_RELEASE);
+    }
+}
+
+static void *tyre_server(void *arg)
+{
+    static const uint8_t c02[] = {0x01,0x54, 0x01,0x68, 0x01,0x68, 0x01,0x54};
+    static const uint8_t c09[] = {0x00,0x63, 0x00,0x5e, 0x00,0x5c, 0x00,0x58};
+    (void)arg;
+    while (__atomic_load_n(&g_tyres, __ATOMIC_ACQUIRE)) {
+        unsigned pend = __atomic_exchange_n(&g_tyre_pending, 0u, __ATOMIC_ACQ_REL);
+        if (pend == (0x1000u | 0xC02)) {
+            ring_sleep_us(2000);
+            if (g_tyres_crossed) fake_dme_deliver_ring(0x05, 0x00, 0xC09, c09, sizeof c09);
+            fake_dme_deliver_ring(0x05, 0x00, 0xC02, c02, sizeof c02);
+        } else if (pend == (0x1000u | 0xC09)) {
+            ring_sleep_us(2000);
+            fake_dme_deliver_ring(0x05, 0x00, 0xC09, c09, sizeof c09);
+        }
+        ring_sleep_us(500);
+    }
+    return NULL;
+}
+
+static void tyre_report(void)
+{
+    fprintf(stderr, "FAKE-MOST tyre gets c02=%d c09=%d\n", g_tyre_gets_c02, g_tyre_gets_c09);
+}
+
 static void ring_walk_handshake(void)
 {
     fake_dsi_connect();
@@ -98,8 +147,18 @@ int most_fake_bind(void)
         strcmp(mode, "codes-512") && strcmp(mode, "codes-513") && strcmp(mode, "ring-walk") &&
         strcmp(mode, "bm3-unknown") && strcmp(mode, "contended") &&
         strcmp(mode, "contended-hard") &&
-        strcmp(mode, "gauge-mismatch")) return -1;
+        strcmp(mode, "gauge-mismatch") && strcmp(mode, "tyres") &&
+        strcmp(mode, "tyres-crossed")) return -1;
     fake_dme_start(FAKE_UP);
+    if (!strcmp(mode, "tyres") || !strcmp(mode, "tyres-crossed")) {
+        pthread_t t;
+        g_tyres_crossed = !strcmp(mode, "tyres-crossed");
+        fake_dsi_set_send_hook(tyre_send);
+        __atomic_store_n(&g_tyres, 1, __ATOMIC_RELEASE);
+        atexit(tyre_report);
+        if (pthread_create(&t, NULL, tyre_server, NULL) == 0) pthread_detach(t);
+        return 0;
+    }
     if (!strcmp(mode, "ring-walk")) {
         pthread_t t;
         fake_dme_set_handshake(ring_walk_handshake);

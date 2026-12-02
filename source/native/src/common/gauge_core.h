@@ -11,7 +11,15 @@ enum {
 #undef SIGNAL
     BD_COUNT
 };
-typedef char bd_channels_fit_mask[BD_COUNT < 32 ? 1 : -1];
+/* Collector channels are the signals before the tyre tiles. The frame, its wire format, the
+   valid mask and the collector's --signals mask cover only these, so they stay 32-bit and
+   NBG7 keeps its field count. Tyre tiles (BD_FRAME_COUNT .. BD_COUNT-1) arrive separately in
+   bd_tyre_frame; never index a bd_frame or shift a 32-bit mask by one of them. */
+enum { BD_FRAME_COUNT = BD_TIRE_FL };
+typedef char bd_channels_fit_mask[BD_FRAME_COUNT < 32 ? 1 : -1];
+typedef char bd_tyres_last[(BD_COUNT == BD_TIRE_RR + 1 && BD_TIRE_RR == BD_TIRE_FL + 3) ? 1 : -1];
+int bd_is_tyre(unsigned i);                 /* 1 for BD_TIRE_FL..BD_TIRE_RR */
+static inline unsigned bd_tyre_corner(unsigned i) { return i - BD_TIRE_FL; }   /* 0 FL .. 3 RR */
 const char *bd_name(unsigned i);
 /* Alternate DIDs per tile: a second (third, fourth) identifier for the same physical
    quantity on the same ECU, so a refused read has another chance in the same cycle.
@@ -27,10 +35,27 @@ typedef struct {
     uint32_t seq;
     unsigned demo, valid;
     uint64_t sent_ms; /* sender CLOCK_MONOTONIC, shared by processes on the same QNX node */
-    double value[BD_COUNT]; /* psi, gasoline-equivalent AFR, degrees, C, C, bar, bar, C
+    double value[BD_FRAME_COUNT]; /* psi, gasoline-equivalent AFR, degrees, C, C, bar, bar, C
                                extended channels: ethanol %, oil temperature C, battery V */
-    unsigned age_ms[BD_COUNT];
+    unsigned age_ms[BD_FRAME_COUNT];
 } bd_frame;
+
+/* Tyre pressures and temperatures from the --tyres worker, on their own loopback port.
+   FL/FR/RL/RR order, as bd_decode_ring returns C02 and C09. valid bit 0 = pressures,
+   bit 1 = temperatures; each set is all-or-nothing because the ring sends all four corners
+   in one report. age_ms[0] / [1] are the pressure / temperature sample ages at send time. */
+enum { BD_TYRE_PORT = 42867, BD_TYRE_STALE_MS = 30000, BD_TYRE_MAX_PACKET = 256 };
+typedef struct {
+    uint32_t seq;
+    unsigned valid;
+    uint64_t sent_ms;
+    double psi[4], celsius[4];
+    unsigned age_ms[2];
+} bd_tyre_frame;
+int bd_tyre_encode(const bd_tyre_frame *f, char *out, size_t len);
+int bd_tyre_parse(const char *data, size_t len, bd_tyre_frame *out);
+/* which: 0 pressures, 1 temperatures. elapsed: ms since the frame was received. */
+int bd_tyre_fresh(const bd_tyre_frame *f, unsigned which, uint64_t elapsed);
 uint64_t bd_mono_ms(void);
 int bd_decode_did(unsigned did, const unsigned char *data, size_t len, double *out);
 /* Standard OBD-II mode 01 PIDs (SAE J1979): data bytes after the "41 <pid>" prefix. */

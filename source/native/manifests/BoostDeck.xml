@@ -239,6 +239,250 @@
           <hmiAction id="2945" target="520" />
         </actions>
       </combinedAction>
+      <hmiAction id="529" target="529" />
+      <combinedAction id="2160">
+        <actions>
+          <raAction id="2560" />
+          <hmiAction id="2960" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2161">
+        <actions>
+          <raAction id="2561" />
+          <hmiAction id="2961" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2162">
+        <actions>
+          <raAction id="2562" />
+          <hmiAction id="2962" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2163">
+        <actions>
+          <raAction id="2563" />
+          <hmiAction id="2963" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2164">
+        <actions>
+          <raAction id="2564" />
+          <hmiAction id="2964" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2165">
+        <actions>
+          <raAction id="2565" />
+          <hmiAction id="2965" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2166">
+        <actions>
+          <raAction id="2566" />
+          <hmiAction id="2966" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2167">
+        <actions>
+          <raAction id="2567" />
+          <hmiAction id="2967" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2168">
+        <actions>
+          <raAction id="2568" />
+          <hmiAction id="2968" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2169">
+        <actions>
+          <raAction id="2569" />
+          <hmiAction id="2969" target="520" />
+        </actions>
+      </combinedAction>
+      <hmiAction id="530" target="530" />
+      <combinedAction id="2180">
+        <actions>
+          <raAction id="2580" />
+          <hmiAction id="2980" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2181">
+        <actions>
+          <raAction id="2581" />
+          <hmiAction id="2981" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2182">
+        <actions>
+          <raAction id="2582" />
+          <hmiAction id="2982" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2183">
+        <actions>
+          <raAction id="2583" />
+          <hmiAction id="2983" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2184">
+        <actions>
+          <raAction id="2584" />
+          <hmiAction id="2984" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2185">
+        <actions>
+          <raAction id="2585" />
+          <hmiAction id="2985" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2186">
+        <actions>
+          <raAction id="2586" />
+          <hmiAction id="2986" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2187">
+        <actions>
+          <raAction id="2587" />
+          <hmiAction id="2987" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2188">
+        <actions>
+          <raAction id="2588" />
+          <hmiAction id="2988" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2189">
+        <actions>
+          <raAction id="2589" />
+          <hmiAction id="2989" target="520" />
+        </actions>
+      </combinedAction>
+      <hmiAction id="532" target="532" />
+      <combinedAction id="2220">
+        <actions>
+          <raAction id="2620" />
+          <hmiAction id="3020" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2221">
+        <actions>
+          <raAction id="2621" />
+          <hmiAction id="3021" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2222">
+        <actions>
+          <raAction id="2622" />
+          <hmiAction id="3022" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2223">
+        <actions>
+          <raAction id="2623" />
+          <hmiAction id="3023" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2224">
+        <actions>
+          <raAction id="2624" />
+          <hmiAction id="3024" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2225">
+        <actions>
+          <raAction id="2625" />
+          <hmiAction id="3025" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2226">
+        <actions>
+          <raAction id="2626" />
+          <hmiAction id="3026" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2227">
+        <actions>
+          <raAction id="2627" />
+          <hmiAction id="3027" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2228">
+        <actions>
+          <raAction id="2628" />
+          <hmiAction id="3028" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2229">
+        <actions>
+          <raAction id="2629" />
+          <hmiAction id="3029" target="520" />
+        </actions>
+      </combinedAction>
+      <hmiAction id="533" target="533" />
+      <combinedAction id="2240">
+        <actions>
+          <raAction id="2640" />
+          <hmiAction id="3040" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2241">
+        <actions>
+          <raAction id="2641" />
+          <hmiAction id="3041" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2242">
+        <actions>
+          <raAction id="2642" />
+          <hmiAction id="3042" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2243">
+        <actions>
+          <raAction id="2643" />
+          <hmiAction id="3043" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2244">
+        <actions>
+          <raAction id="2644" />
+          <hmiAction id="3044" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2245">
+        <actions>
+          <raAction id="2645" />
+          <hmiAction id="3045" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2246">
+        <actions>
+          <raAction id="2646" />
+          <hmiAction id="3046" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2247">
+        <actions>
+          <raAction id="2647" />
+          <hmiAction id="3047" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2248">
+        <actions>
+          <raAction id="2648" />
+          <hmiAction id="3048" target="520" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="2249">
+        <actions>
+          <raAction id="2649" />
+          <hmiAction id="3049" target="520" />
+        </actions>
+      </combinedAction>
       <hmiAction id="104" target="104" />
       <hmiAction id="501" target="501" />
       <hmiAction id="500" target="500" />
@@ -494,6 +738,30 @@
           <hmiAction id="4530" target="500" />
         </actions>
       </combinedAction>
+      <combinedAction id="3531">
+        <actions>
+          <raAction id="631" />
+          <hmiAction id="4531" target="500" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="3532">
+        <actions>
+          <raAction id="632" />
+          <hmiAction id="4532" target="500" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="3533">
+        <actions>
+          <raAction id="633" />
+          <hmiAction id="4533" target="500" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="3534">
+        <actions>
+          <raAction id="634" />
+          <hmiAction id="4534" target="500" />
+        </actions>
+      </combinedAction>
       <hmiAction id="510" target="510" />
       <hmiAction id="511" target="511" />
       <hmiAction id="512" target="512" />
@@ -591,6 +859,90 @@
       <raBoolModel id="5144" />
       <raDataModel id="845" modelType="Richtext" />
       <raBoolModel id="5145" />
+      <raDataModel id="128" modelType="Richtext" />
+      <raDataModel id="860" modelType="Richtext" />
+      <raBoolModel id="5160" />
+      <raDataModel id="861" modelType="Richtext" />
+      <raBoolModel id="5161" />
+      <raDataModel id="862" modelType="Richtext" />
+      <raBoolModel id="5162" />
+      <raDataModel id="863" modelType="Richtext" />
+      <raBoolModel id="5163" />
+      <raDataModel id="864" modelType="Richtext" />
+      <raBoolModel id="5164" />
+      <raDataModel id="865" modelType="Richtext" />
+      <raBoolModel id="5165" />
+      <raDataModel id="866" modelType="Richtext" />
+      <raBoolModel id="5166" />
+      <raDataModel id="867" modelType="Richtext" />
+      <raBoolModel id="5167" />
+      <raDataModel id="868" modelType="Richtext" />
+      <raBoolModel id="5168" />
+      <raDataModel id="869" modelType="Richtext" />
+      <raBoolModel id="5169" />
+      <raDataModel id="129" modelType="Richtext" />
+      <raDataModel id="880" modelType="Richtext" />
+      <raBoolModel id="5180" />
+      <raDataModel id="881" modelType="Richtext" />
+      <raBoolModel id="5181" />
+      <raDataModel id="882" modelType="Richtext" />
+      <raBoolModel id="5182" />
+      <raDataModel id="883" modelType="Richtext" />
+      <raBoolModel id="5183" />
+      <raDataModel id="884" modelType="Richtext" />
+      <raBoolModel id="5184" />
+      <raDataModel id="885" modelType="Richtext" />
+      <raBoolModel id="5185" />
+      <raDataModel id="886" modelType="Richtext" />
+      <raBoolModel id="5186" />
+      <raDataModel id="887" modelType="Richtext" />
+      <raBoolModel id="5187" />
+      <raDataModel id="888" modelType="Richtext" />
+      <raBoolModel id="5188" />
+      <raDataModel id="889" modelType="Richtext" />
+      <raBoolModel id="5189" />
+      <raDataModel id="131" modelType="Richtext" />
+      <raDataModel id="920" modelType="Richtext" />
+      <raBoolModel id="5220" />
+      <raDataModel id="921" modelType="Richtext" />
+      <raBoolModel id="5221" />
+      <raDataModel id="922" modelType="Richtext" />
+      <raBoolModel id="5222" />
+      <raDataModel id="923" modelType="Richtext" />
+      <raBoolModel id="5223" />
+      <raDataModel id="924" modelType="Richtext" />
+      <raBoolModel id="5224" />
+      <raDataModel id="925" modelType="Richtext" />
+      <raBoolModel id="5225" />
+      <raDataModel id="926" modelType="Richtext" />
+      <raBoolModel id="5226" />
+      <raDataModel id="927" modelType="Richtext" />
+      <raBoolModel id="5227" />
+      <raDataModel id="928" modelType="Richtext" />
+      <raBoolModel id="5228" />
+      <raDataModel id="929" modelType="Richtext" />
+      <raBoolModel id="5229" />
+      <raDataModel id="132" modelType="Richtext" />
+      <raDataModel id="940" modelType="Richtext" />
+      <raBoolModel id="5240" />
+      <raDataModel id="941" modelType="Richtext" />
+      <raBoolModel id="5241" />
+      <raDataModel id="942" modelType="Richtext" />
+      <raBoolModel id="5242" />
+      <raDataModel id="943" modelType="Richtext" />
+      <raBoolModel id="5243" />
+      <raDataModel id="944" modelType="Richtext" />
+      <raBoolModel id="5244" />
+      <raDataModel id="945" modelType="Richtext" />
+      <raBoolModel id="5245" />
+      <raDataModel id="946" modelType="Richtext" />
+      <raBoolModel id="5246" />
+      <raDataModel id="947" modelType="Richtext" />
+      <raBoolModel id="5247" />
+      <raDataModel id="948" modelType="Richtext" />
+      <raBoolModel id="5248" />
+      <raDataModel id="949" modelType="Richtext" />
+      <raBoolModel id="5249" />
       <raDataModel id="110" modelType="Richtext" />
       <raDataModel id="360" modelType="Richtext" />
       <raBoolModel id="5200" />
@@ -635,6 +987,10 @@
       <raBoolModel id="5328" />
       <raBoolModel id="5329" />
       <raBoolModel id="5330" />
+      <raBoolModel id="5331" />
+      <raBoolModel id="5332" />
+      <raBoolModel id="5333" />
+      <raBoolModel id="5334" />
       <raDataModel id="300" modelType="Richtext" />
       <raDataModel id="340" modelType="Richtext" />
       <imageIdModel id="320" imageId="55000" />
@@ -1070,6 +1426,10 @@
           <button id="125" action="526" text="" model="125" />
           <button id="126" action="527" text="" model="126" />
           <button id="127" action="528" text="" model="127" />
+          <button id="128" action="529" text="" model="128" />
+          <button id="129" action="530" text="" model="129" />
+          <button id="131" action="532" text="" model="131" />
+          <button id="132" action="533" text="" model="132" />
           <button id="654" action="104" text="" model="110" />
           <button id="1051" action="501" text="" model="360" />
           <button id="1050" action="500" text="Configure gauges" />
@@ -1144,6 +1504,62 @@
           <radiobutton id="845" action="2145" model="5145" text="" textModel="845" />
         </components>
       </hmiState>
+      <hmiState id="529" parentId="520" text="Intake air high">
+        <components>
+          <radiobutton id="860" action="2160" model="5160" text="" textModel="860" />
+          <radiobutton id="861" action="2161" model="5161" text="" textModel="861" />
+          <radiobutton id="862" action="2162" model="5162" text="" textModel="862" />
+          <radiobutton id="863" action="2163" model="5163" text="" textModel="863" />
+          <radiobutton id="864" action="2164" model="5164" text="" textModel="864" />
+          <radiobutton id="865" action="2165" model="5165" text="" textModel="865" />
+          <radiobutton id="866" action="2166" model="5166" text="" textModel="866" />
+          <radiobutton id="867" action="2167" model="5167" text="" textModel="867" />
+          <radiobutton id="868" action="2168" model="5168" text="" textModel="868" />
+          <radiobutton id="869" action="2169" model="5169" text="" textModel="869" />
+        </components>
+      </hmiState>
+      <hmiState id="530" parentId="520" text="Tire pressure low">
+        <components>
+          <radiobutton id="880" action="2180" model="5180" text="" textModel="880" />
+          <radiobutton id="881" action="2181" model="5181" text="" textModel="881" />
+          <radiobutton id="882" action="2182" model="5182" text="" textModel="882" />
+          <radiobutton id="883" action="2183" model="5183" text="" textModel="883" />
+          <radiobutton id="884" action="2184" model="5184" text="" textModel="884" />
+          <radiobutton id="885" action="2185" model="5185" text="" textModel="885" />
+          <radiobutton id="886" action="2186" model="5186" text="" textModel="886" />
+          <radiobutton id="887" action="2187" model="5187" text="" textModel="887" />
+          <radiobutton id="888" action="2188" model="5188" text="" textModel="888" />
+          <radiobutton id="889" action="2189" model="5189" text="" textModel="889" />
+        </components>
+      </hmiState>
+      <hmiState id="532" parentId="520" text="Tire pressure high">
+        <components>
+          <radiobutton id="920" action="2220" model="5220" text="" textModel="920" />
+          <radiobutton id="921" action="2221" model="5221" text="" textModel="921" />
+          <radiobutton id="922" action="2222" model="5222" text="" textModel="922" />
+          <radiobutton id="923" action="2223" model="5223" text="" textModel="923" />
+          <radiobutton id="924" action="2224" model="5224" text="" textModel="924" />
+          <radiobutton id="925" action="2225" model="5225" text="" textModel="925" />
+          <radiobutton id="926" action="2226" model="5226" text="" textModel="926" />
+          <radiobutton id="927" action="2227" model="5227" text="" textModel="927" />
+          <radiobutton id="928" action="2228" model="5228" text="" textModel="928" />
+          <radiobutton id="929" action="2229" model="5229" text="" textModel="929" />
+        </components>
+      </hmiState>
+      <hmiState id="533" parentId="520" text="Tire temp high">
+        <components>
+          <radiobutton id="940" action="2240" model="5240" text="" textModel="940" />
+          <radiobutton id="941" action="2241" model="5241" text="" textModel="941" />
+          <radiobutton id="942" action="2242" model="5242" text="" textModel="942" />
+          <radiobutton id="943" action="2243" model="5243" text="" textModel="943" />
+          <radiobutton id="944" action="2244" model="5244" text="" textModel="944" />
+          <radiobutton id="945" action="2245" model="5245" text="" textModel="945" />
+          <radiobutton id="946" action="2246" model="5246" text="" textModel="946" />
+          <radiobutton id="947" action="2247" model="5247" text="" textModel="947" />
+          <radiobutton id="948" action="2248" model="5248" text="" textModel="948" />
+          <radiobutton id="949" action="2249" model="5249" text="" textModel="949" />
+        </components>
+      </hmiState>
       <hmiState id="104" parentId="520" text="Gauge color">
         <components>
           <radiobutton id="390" action="2200" model="5200" text="BMW Orange" />
@@ -1209,6 +1625,10 @@
           <radiobutton id="3528" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3529" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3530" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3531" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3532" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3533" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3534" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="511" parentId="500" text="Gauge 2">
@@ -1244,6 +1664,10 @@
           <radiobutton id="3568" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3569" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3570" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3571" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3572" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3573" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3574" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="512" parentId="500" text="Gauge 3">
@@ -1279,6 +1703,10 @@
           <radiobutton id="3608" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3609" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3610" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3611" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3612" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3613" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3614" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="513" parentId="500" text="Gauge 4">
@@ -1314,6 +1742,10 @@
           <radiobutton id="3648" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3649" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3650" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3651" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3652" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3653" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3654" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="514" parentId="500" text="Gauge 5">
@@ -1349,6 +1781,10 @@
           <radiobutton id="3688" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3689" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3690" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3691" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3692" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3693" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3694" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="515" parentId="500" text="Gauge 6">
@@ -1384,6 +1820,10 @@
           <radiobutton id="3728" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3729" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3730" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3731" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3732" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3733" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3734" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="516" parentId="500" text="Gauge 7">
@@ -1419,6 +1859,10 @@
           <radiobutton id="3768" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3769" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3770" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3771" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3772" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3773" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3774" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="517" parentId="500" text="Gauge 8">
@@ -1454,6 +1898,10 @@
           <radiobutton id="3808" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3809" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3810" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3811" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3812" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3813" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3814" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
       <hmiState id="518" parentId="500" text="Gauge 9">
@@ -1489,6 +1937,10 @@
           <radiobutton id="3848" action="3528" model="5328" text="Lambda target" />
           <radiobutton id="3849" action="3529" model="5329" text="Catalyst temp" />
           <radiobutton id="3850" action="3530" model="5330" text="Throttle target" />
+          <radiobutton id="3851" action="3531" model="5331" text="FL tire" />
+          <radiobutton id="3852" action="3532" model="5332" text="FR tire" />
+          <radiobutton id="3853" action="3533" model="5333" text="RL tire" />
+          <radiobutton id="3854" action="3534" model="5334" text="RR tire" />
         </components>
       </hmiState>
     </hmiStates>

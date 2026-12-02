@@ -125,6 +125,24 @@ void fake_dme_deliver_payload(uint16_t fkt, const uint8_t *payload, size_t n)
     deliver(0x80000001u, &p);
 }
 
+/* The same report from another block, as the ring's Vehicle block (05.00) sends it. */
+void fake_dme_deliver_ring(uint8_t fblock, uint8_t inst, uint16_t fkt, const uint8_t *payload, size_t n)
+{
+    pb_t p;
+    p.n = 0;
+    p32(&p, 0); p32(&p, 2); p32(&p, 0);
+    p16(&p, 0x0101); p16(&p, 0x0301);
+    p.b[p.n++] = fblock;
+    p.b[p.n++] = inst;
+    p16(&p, fkt);
+    p.b[p.n++] = 0x0C;
+    p32(&p, 0x1234);
+    p32(&p, (uint32_t)n);
+    memcpy(p.b + p.n, payload, n);
+    p.n += n;
+    deliver(0x80000001u, &p);
+}
+
 void fake_dme_deliver_tunnel_reply(uint16_t fkt, const uint8_t *inner, size_t ilen)
 {
     uint8_t data[TUNNEL_HDR + REPLY_MAX];

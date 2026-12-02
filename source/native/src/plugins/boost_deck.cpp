@@ -76,11 +76,25 @@ const unsigned kCaptionVerticalFirst = 56500;
 const unsigned kTransparent = 57000;
 const unsigned kDialFirst = 57001;
 const unsigned kCircularSteps = 12;
-const unsigned kAlertSignals[] = {BD_COOLANT, BD_OIL_TEMP, BD_OIL};
+/* The collector channel each frame alarm watches (tyre alarms read the tyre frame), and the
+   signal whose units each alarm's threshold is shown in. */
+const unsigned kAlertSignals[] = {BD_COOLANT, BD_OIL_TEMP, BD_OIL, BD_IAT};
+const unsigned kAlarmDisplaySignal[ALARM_COUNT] = {
+    BD_COOLANT, BD_OIL_TEMP, BD_OIL, BD_IAT, BD_TIRE_FL, BD_TIRE_FL, BD_IAT
+};
 const char* const kSettingLabels[] = {
     "Pressure", "Speed", "Temperature", "Gauge style", "Alert mode",
-    "Coolant high", "Oil temp high", "Oil pressure low"
+    "Coolant high", "Oil temp high", "Oil pressure low",
+    "Intake air high", "Tire pressure low", "Tire pressure high", "Tire temp high"
 };
+typedef char setting_labels_cover_settings[
+    (sizeof kSettingLabels/sizeof kSettingLabels[0] == BOOST_SETTING_COUNT) ? 1 : -1];
+/* Each settings row owns a block of 20 model and action IDs (120+slot, 700+20*slot,
+   2000/2400/2800+20*slot, 5000+20*slot). Slot 10's block would land on the gauge-colour and
+   engine-profile IDs (2200-2211, 3000-3011, 5200-5211), so slot 10 is skipped: rows from
+   kSettingSlotSkip on move up one. tools/make_boostdeck_extended.py reads this constant. */
+const unsigned kSettingSlotSkip = 10;
+inline unsigned settingSlot(unsigned row) { return row<kSettingSlotSkip ? row : row+1; }
 
 void settingValue(const BoostPreferences& prefs, unsigned row, unsigned choice, char* text, size_t size) {
     static const char* const values[][3]={
@@ -90,10 +104,10 @@ void settingValue(const BoostPreferences& prefs, unsigned row, unsigned choice, 
     if (row<BOOST_COOLANT_ALERT) snprintf(text,size,"%s",values[row][choice]);
     else if (!choice) snprintf(text,size,"Off");
     else {
-        const unsigned alarm=row-BOOST_COOLANT_ALERT, signal=kAlertSignals[alarm];
+        const unsigned alarm=row-BOOST_COOLANT_ALERT, signal=kAlarmDisplaySignal[alarm];
         const unsigned units=prefs.units(signal);
         const double value=bd_display_selected(signal,boostAlertThreshold(alarm,choice),units);
-        const int decimals=units==1 ? (alarm==2 ? 2 : 1) : 0;
+        const int decimals=units==1 ? (alarm==ALARM_OIL_PRESSURE ? 2 : 1) : 0;
         snprintf(text,size,"%.*f %s",decimals,value,bd_unit_selected(signal,units));
     }
 }
@@ -148,6 +162,25 @@ const char* const kCdsCandidates[] = {
 };
 const unsigned kCdsCandidateCount = sizeof kCdsCandidates / sizeof kCdsCandidates[0];
 
+/* "27 PSI / 100\260F": pressure in the selected pressure unit -- PSI in capitals, as the
+   tile was specified; bar to one decimal, kPa whole -- then the temperature in the selected
+   temperature unit with the degree sign. A side whose set has gone stale shows "--". */
+void tyreLabel(const BoostPreferences& prefs, unsigned signal, bool have_p, double psi,
+               bool have_t, double celsius, char* out, size_t size) {
+    char p[32], t[32];
+    if (!have_p && !have_t) { snprintf(out,size,"--"); return; }
+    if (have_p) {
+        const unsigned units=prefs.units(signal);
+        snprintf(p,sizeof p,"%.*f %s",units==1 ? 1 : 0,bd_display_selected(signal,psi,units),
+                 units==0 ? "PSI" : bd_unit_selected(signal,units));
+    } else snprintf(p,sizeof p,"--");
+    if (have_t) {
+        const int metric=prefs.choice[BOOST_TEMPERATURE]!=0;
+        snprintf(t,sizeof t,"%.0f%s",bd_display_value(BD_IAT,celsius,metric),bd_unit(BD_IAT,metric));
+    } else snprintf(t,sizeof t,"--");
+    snprintf(out,size,"%s / %s",p,t);
+}
+
 }
 
 class BoostDeck : public bmw::PluginApp {
@@ -167,6 +200,19 @@ class BoostDeck : public bmw::PluginApp {
     unsigned char signals_[2][kBarCount];
     bool diesel_;
     unsigned editing_;
+    /* Tyre tiles: their own worker (collector --tyres, MOST ring 05.00 only) and port. */
+    int tyre_fd_;
+    pid_t tyres_;
+    bool tyres_stopping_;
+    uint64_t tyre_retry_at_;
+    bd_tyre_frame tyre_;
+    uint64_t tyre_received_;
+    char banner_[256];
+    bool wantTyres() const;
+    void startTyres();
+    void stopTyres();
+    void reapTyres();
+    void pollTyres();
     void loadAssignments();
     void updateAssignments();
     bool saveAssignments();
@@ -203,9 +249,12 @@ public:
           received_(0), collector_(-1), stopping_(false), gauges_visible_(false),
           tone_(-1), last_tone_(0), alert_mask_(0),
           retry_at_(0), diesel_(false), editing_(kBarCount),
+          tyre_fd_(-1), tyres_(-1), tyres_stopping_(false), tyre_retry_at_(0), tyre_received_(0),
           cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0),
           cds_lines_(0), cds_probe_i_(0) {
         cds_last_[0] = 0;
+        banner_[0] = 0;
+        memset(&tyre_, 0, sizeof tyre_);
         resetDisplay();
     }
     virtual ~BoostDeck() { shutdown(); }
@@ -240,7 +289,9 @@ public:
         preferences_=changed;
         if (Row>=BOOST_COOLANT_ALERT) {
             alerts_.reset(Row-BOOST_COOLANT_ALERT);
-            restartCollector();
+            /* The frame alarms change what the collector is asked for; the tyre alarms only
+               decide whether the tyre worker runs, which poll() reconciles. */
+            if (!boostAlarmIsTyre(Row-BOOST_COOLANT_ALERT)) restartCollector();
         }
         updateModel(118u,bmw::BasicString<char>(""));
         updateSettings();
@@ -301,11 +352,14 @@ public:
     void shutdown() {
         gauges_visible_=false;
         stopCollector();
+        stopTyres();
         stopTone();
         if (fd_>=0) { close(fd_); fd_=-1; }
+        if (tyre_fd_>=0) { close(tyre_fd_); tyre_fd_=-1; }
     }
     void resetDisplay() {
         memset(&frame_,0,sizeof frame_); memset(labels_,0,sizeof labels_);
+        memset(&tyre_,0,sizeof tyre_); tyre_received_=0;
         memset(images_,0,sizeof images_);
         memset(dials_,0,sizeof dials_);
         received_=0;
@@ -325,6 +379,13 @@ bool BoostDeck::onInit() {
     if (fd_>=0 && (fcntl(fd_,F_SETFL,O_NONBLOCK)<0 || fcntl(fd_,F_SETFD,FD_CLOEXEC)<0 ||
         bind(fd_,reinterpret_cast<struct sockaddr*>(&a),sizeof a)<0)) {
         close(fd_); fd_=-1;
+    }
+    /* The tyre worker's own port. Failing to bind costs the tyre tiles only. */
+    tyre_fd_=socket(AF_INET,SOCK_DGRAM,0);
+    a.sin_port=htons(BD_TYRE_PORT);
+    if (tyre_fd_>=0 && (fcntl(tyre_fd_,F_SETFL,O_NONBLOCK)<0 || fcntl(tyre_fd_,F_SETFD,FD_CLOEXEC)<0 ||
+        bind(tyre_fd_,reinterpret_cast<struct sockaddr*>(&a),sizeof a)<0)) {
+        close(tyre_fd_); tyre_fd_=-1;
     }
     bmw::Delegate<bool,const bmw::Parcel&> action;
     action.m_obj=this;
@@ -359,7 +420,8 @@ bool BoostDeck::onInit() {
         {TWO(BOOST_PRESSURE), C(BOOST_PRESSURE, 2)}, {TWO(BOOST_SPEED)},
         {TWO(BOOST_TEMPERATURE)}, {TWO(BOOST_STYLE)}, {TWO(BOOST_CHIME)},
         {TEN(BOOST_COOLANT_ALERT)}, {TEN(BOOST_OIL_TEMP_ALERT)},
-        {SIX(BOOST_OIL_PRESSURE_ALERT)}
+        {SIX(BOOST_OIL_PRESSURE_ALERT)}, {TEN(BOOST_IAT_ALERT)},
+        {TEN(BOOST_TYRE_LOW_ALERT)}, {TEN(BOOST_TYRE_HIGH_ALERT)}, {TEN(BOOST_TYRE_TEMP_ALERT)}
 #undef TEN
 #undef SIX
 #undef TWO
@@ -368,7 +430,7 @@ bool BoostDeck::onInit() {
     for (unsigned row=0;row<BOOST_SETTING_COUNT;++row) {
         for (unsigned choice=0;choice<kBoostChoices[row];++choice) {
             action.m_exec=settingHandlers[row][choice];
-            addHandler(2400u+20u*row+choice,action);
+            addHandler(2400u+20u*settingSlot(row)+choice,action);
         }
     }
     action.m_exec=&Action::execImpl<BoostDeck,&BoostDeck::changeProfile<false> >;
@@ -416,9 +478,12 @@ bool BoostDeck::gaugeVisibility(const bmw::Parcel& event) {
         startVisibleCollector();
     } else {
         stopCollector();
+        stopTyres();
         stopTone();
         received_=0;
         memset(&frame_,0,sizeof frame_);
+        tyre_received_=0;
+        memset(&tyre_,0,sizeof tyre_);
         refresh();
     }
     return true;
@@ -430,9 +495,13 @@ void BoostDeck::startVisibleCollector() {
     const DiagnosticGateway gateway("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/gateway-ip.txt");
     const DiagnosticTransport transport("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/transport.txt");
     unsigned mask=0;
-    for (unsigned i=0;i<kBarCount;++i) mask |= 1u << signals_[diesel_][i];
-    for (unsigned i=0;i<3;++i)
+    /* Tyre tiles are not collector channels (and their IDs are past the 32-bit mask). */
+    for (unsigned i=0;i<kBarCount;++i)
+        if (signals_[diesel_][i]<BD_FRAME_COUNT) mask |= 1u << signals_[diesel_][i];
+    for (unsigned i=0;i<sizeof kAlertSignals/sizeof kAlertSignals[0];++i)
         if (preferences_.choice[BOOST_COOLANT_ALERT+i]) mask |= 1u<<kAlertSignals[i];
+    /* Every tile a tyre tile and no frame alarm on: there is nothing to collect. */
+    if (!mask) return;
     if (preferences_.choice[BOOST_OIL_PRESSURE_ALERT]) mask |= 1u<<BD_RPM;
     char selected[16];
     snprintf(selected,sizeof selected,"%u",mask);
@@ -461,11 +530,12 @@ void BoostDeck::updateSettings() {
         char value[32];
         settingValue(preferences_,row,preferences_.choice[row],value,sizeof value);
         snprintf(label,sizeof label,"%s: %s",kSettingLabels[row],value);
-        updateModel(120u+row,bmw::BasicString<char>(label));
+        const unsigned slot=settingSlot(row);
+        updateModel(120u+slot,bmw::BasicString<char>(label));
         for (unsigned choice=0;choice<kBoostChoices[row];++choice) {
             settingValue(preferences_,row,choice,value,sizeof value);
-            updateModel(700u+row*20u+choice,bmw::BasicString<char>(value));
-            updateModel(5000u+row*20u+choice,preferences_.choice[row]==choice);
+            updateModel(700u+slot*20u+choice,bmw::BasicString<char>(value));
+            updateModel(5000u+slot*20u+choice,preferences_.choice[row]==choice);
         }
     }
 }
@@ -483,33 +553,73 @@ void BoostDeck::stopTone() {
 }
 
 void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
-    unsigned mask=0;
+    static const char* const text[ALARM_COUNT]={
+        "Coolant hot", "Oil temp high", "Oil pressure low", "Intake air hot",
+        "Tire pressure low", "Tire pressure high", "Tire temp high"
+    };
+    /* Banner order: the conditions that damage something fastest first. */
+    static const unsigned priority[ALARM_COUNT]={
+        ALARM_OIL_PRESSURE, ALARM_TYRE_LOW, ALARM_COOLANT, ALARM_OIL_TEMP,
+        ALARM_TYRE_TEMP, ALARM_TYRE_HIGH, ALARM_IAT
+    };
+    static const char* const corner[4]={"FL","FR","RL","RR"};
+    const uint64_t tyre_elapsed=tyre_received_ ? now-tyre_received_ : static_cast<uint64_t>(BD_TYRE_STALE_MS);
+    unsigned mask=0, corners[ALARM_COUNT]={0};
     bool chime=false;
-    for (unsigned i=0;i<3;++i) {
+    for (unsigned i=0;i<ALARM_COUNT;++i) {
         const unsigned option=preferences_.choice[BOOST_COOLANT_ALERT+i];
-        const unsigned signal=kAlertSignals[i];
-        if (i==2 && received_ && bd_is_fresh(&frame_,BD_RPM,elapsed) && frame_.value[BD_RPM]<600)
-            alerts_.reset(i);
-        const bool valid=received_ && bd_is_fresh(&frame_,signal,elapsed) &&
-            (i!=2 || (bd_is_fresh(&frame_,BD_RPM,elapsed) && frame_.value[BD_RPM]>=600));
         bool entered=false;
-        const uint64_t sample=valid && received_>frame_.age_ms[signal] ?
-            received_-frame_.age_ms[signal] : 0;
-        if (alerts_.evaluate(i,option!=0,sample!=0,frame_.value[signal],
+        double value=0;
+        uint64_t sample=0;
+        if (!boostAlarmIsTyre(i)) {
+            const unsigned signal=kAlertSignals[i];
+            if (i==ALARM_OIL_PRESSURE && received_ && bd_is_fresh(&frame_,BD_RPM,elapsed) &&
+                frame_.value[BD_RPM]<600)
+                alerts_.reset(i);
+            const bool valid=received_ && bd_is_fresh(&frame_,signal,elapsed) &&
+                (i!=ALARM_OIL_PRESSURE ||
+                 (bd_is_fresh(&frame_,BD_RPM,elapsed) && frame_.value[BD_RPM]>=600));
+            sample=valid && received_>frame_.age_ms[signal] ? received_-frame_.age_ms[signal] : 0;
+            value=frame_.value[signal];
+        } else {
+            /* One setting covers all four tyres: the worst corner decides, and the banner
+               names every corner past the threshold. */
+            const unsigned which=i==ALARM_TYRE_TEMP ? 1u : 0u;
+            const double* v=which ? tyre_.celsius : tyre_.psi;
+            if (tyre_received_ && bd_tyre_fresh(&tyre_,which,tyre_elapsed) &&
+                tyre_received_>tyre_.age_ms[which]) {
+                sample=tyre_received_-tyre_.age_ms[which];
+                const double threshold=option ? boostAlertThreshold(i,option) : 0;
+                value=v[0];
+                for (unsigned c=0;c<4;++c) {
+                    if (i==ALARM_TYRE_LOW ? v[c]<value : v[c]>value) value=v[c];
+                    if (option && (i==ALARM_TYRE_LOW ? v[c]<threshold : v[c]>=threshold))
+                        corners[i]|=1u<<c;
+                }
+            }
+        }
+        if (alerts_.evaluate(i,option!=0,sample!=0,value,
                              option ? boostAlertThreshold(i,option) : 0,sample,entered))
             mask|=1u<<i;
         chime=chime || entered;
     }
-    if (mask!=alert_mask_) {
-        static const char* const text[]={"Coolant hot", "Oil temp high", "Oil pressure low"};
-        static const unsigned priority[]={2,0,1};
-        char banner[96]="";
-        for (unsigned i=0;i<3;++i) {
-            if (!(mask&(1u<<priority[i]))) continue;
-            if (*banner) strcat(banner," | ");
-            strcat(banner,text[priority[i]]);
-        }
+    char banner[sizeof banner_]="";
+    for (unsigned k=0;k<ALARM_COUNT;++k) {
+        const unsigned i=priority[k];
+        if (!(mask&(1u<<i))) continue;
+        size_t used=strlen(banner);
+        snprintf(banner+used,sizeof banner-used,"%s%s",*banner ? " | " : "",text[i]);
+        for (unsigned c=0;c<4;++c)
+            if (corners[i]&(1u<<c)) {
+                used=strlen(banner);
+                snprintf(banner+used,sizeof banner-used," %s",corner[c]);
+            }
+    }
+    if (strcmp(banner,banner_)) {
         updateModel(119u,bmw::BasicString<char>(banner));
+        strcpy(banner_,banner);
+    }
+    if (mask!=alert_mask_) {
         updateModel(68u,bmw::ImageID(mask ? 56999u : kTransparent));
         alert_mask_=mask;
     }
@@ -521,6 +631,52 @@ void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
     }
 }
 
+bool BoostDeck::wantTyres() const {
+    if (!gauges_visible_ || tyre_fd_<0) return false;
+    for (unsigned i=0;i<kBarCount;++i)
+        if (bd_is_tyre(signals_[diesel_][i])) return true;
+    for (unsigned i=0;i<ALARM_COUNT;++i)
+        if (boostAlarmIsTyre(i) && preferences_.choice[BOOST_COOLANT_ALERT+i]) return true;
+    return false;
+}
+
+void BoostDeck::reapTyres() {
+    if (tyres_<=0) return;
+    pid_t ended=waitpid(tyres_,0,WNOHANG);
+    if (ended==tyres_ || (ended<0 && errno==ECHILD)) { tyres_=-1; tyres_stopping_=false; }
+}
+
+void BoostDeck::stopTyres() {
+    reapTyres();
+    if (tyres_>0 && !tyres_stopping_) { kill(tyres_,SIGTERM); tyres_stopping_=true; }
+}
+
+void BoostDeck::startTyres() {
+    if (tyres_>0 || bd_mono_ms()<tyre_retry_at_) return;
+    const char* args[]={kCollector,"--tyres",0};
+    tyres_=launch_logged(args,-1,TYRE_LOG_PATH);
+    tyre_retry_at_=bd_mono_ms()+5000;
+}
+
+/* Starts or stops the tyre worker to match the tiles and alarms, then drains its port with
+   the same freshness rules as the collector's frames. */
+void BoostDeck::pollTyres() {
+    reapTyres();
+    if (wantTyres()) startTyres();
+    else if (tyres_>0) stopTyres();
+    char data[BD_TYRE_MAX_PACKET];
+    for (unsigned n=0;tyre_fd_>=0 && n<8;++n) {
+        ssize_t k=recv(tyre_fd_,data,sizeof data,0);
+        if (k<=0) break;
+        bd_tyre_frame next;
+        if (wantTyres() && !tyres_stopping_ && bd_tyre_parse(data,static_cast<size_t>(k),&next) &&
+            next.sent_ms && next.sent_ms<=bd_mono_ms() &&
+            (!tyre_received_ || next.sent_ms>=tyre_received_)) {
+            tyre_=next; tyre_received_=next.sent_ms;
+        }
+    }
+}
+
 void BoostDeck::postPoll() {
     // The framework copies the Message and Parcel into its own queue. Entries
     // carry only data, so clearing the queue needs no code from this module.
@@ -528,7 +684,7 @@ void BoostDeck::postPoll() {
     data.writeUInt32(kPollKey);
     data.writeUInt32(poll_generation_);
     bmw::Message message(kDataUpdateMessage, data);
-    post(message, collector_ > 0 ? kActivePollIntervalMs : kIdlePollIntervalMs);
+    post(message, collector_ > 0 || tyres_ > 0 ? kActivePollIntervalMs : kIdlePollIntervalMs);
 }
 
 bool BoostDeck::invokeDataUpdate(unsigned key, const bmw::Parcel& data) {
@@ -545,6 +701,7 @@ void BoostDeck::poll() {
     reapCollector();
     reapTone();
     startVisibleCollector();
+    pollTyres();
     // A bounded non-blocking drain: at most 8 * 512 bytes per UI tick.
     char data[BD_MAX_PACKET];
     for (unsigned n=0;fd_>=0 && n<8;++n) {
@@ -625,7 +782,7 @@ void BoostDeck::restartCollector() {
 
 void BoostDeck::assignmentsChanged() {
     restartCollector();
-    for (unsigned i=0;i<3;++i) alerts_.reset(i);
+    for (unsigned i=0;i<ALARM_COUNT;++i) alerts_.reset(i);
     updateAssignments();
 }
 
@@ -775,11 +932,34 @@ void BoostDeck::refresh() {
         /* value is hoisted out of the condition so the CDS fallback can supply it: the
            gateway refuses oil and coolant while an OBD dongle holds the bus, and CDS
            still serves both. */
-        double value;
-        bool have=received_ && bd_is_fresh(&frame_,signal,elapsed);
-        if (have) value=frame_.value[signal];
-        else have=cdsTemperature(signal,&value);
-        if (have) {
+        double value=0;
+        bool have;
+        if (bd_is_tyre(signal)) {
+            /* Pressure drives the bar or dial; the label carries both readings. */
+            const unsigned c=bd_tyre_corner(signal);
+            const uint64_t te=tyre_received_ ? now-tyre_received_ : static_cast<uint64_t>(BD_TYRE_STALE_MS);
+            const bool have_p=tyre_received_ && bd_tyre_fresh(&tyre_,0,te);
+            const bool have_t=tyre_received_ && bd_tyre_fresh(&tyre_,1,te);
+            tyreLabel(preferences_,signal,have_p,tyre_.psi[c],have_t,tyre_.celsius[c],label,sizeof label);
+            if (have_p) {
+                const unsigned color=preferences_.color;
+                const unsigned palette=color==kMulticolor ? kMulticolor+(i%8) : color;
+                const int fill=bd_bar(signal,tyre_.psi[c]);
+                if (circular) dial+=1+palette*(kCircularSteps+1)+(fill*kCircularSteps+500)/1000;
+                else {
+                    const unsigned step=(fill*steps+500)/1000;
+                    if (step) image+=(vertical ? color : palette)*steps+step;
+                }
+            }
+            have=false;
+        } else {
+            have=received_ && bd_is_fresh(&frame_,signal,elapsed);
+            if (have) value=frame_.value[signal];
+            else have=cdsTemperature(signal,&value);
+        }
+        if (bd_is_tyre(signal)) {
+            /* label, image and dial already set above */
+        } else if (have) {
             const unsigned units=preferences_.units(signal);
             const char *unit=bd_unit_selected(signal,units);
             double reading=bd_display_selected(signal,value,units);

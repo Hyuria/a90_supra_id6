@@ -230,7 +230,7 @@ int bd_encode(const bd_frame *f, char *out, size_t len) {
                  (unsigned long long)f->sent_ms);
     if (n < 0 || (size_t)n >= len) return -1;
     used = (size_t)n;
-    for (i = 0; i < BD_COUNT; ++i) {
+    for (i = 0; i < BD_FRAME_COUNT; ++i) {
         n = snprintf(out+used, len-used, " %.6f %u", f->value[i], f->age_ms[i]);
         if (n < 0 || (size_t)n >= len-used) return -1;
         used += (size_t)n;
@@ -271,7 +271,7 @@ int bd_parse(const char *data, size_t len, bd_frame *out) {
     memcpy(b, data, len); b[len] = 0;
     memset(&f, 0, sizeof f);
     if (len<5 || !isspace((unsigned char)b[4])) return 0;
-    if (!memcmp(b,"NBG7",4)) fields=BD_COUNT;
+    if (!memcmp(b,"NBG7",4)) fields=BD_FRAME_COUNT;
     else if (!memcmp(b,"NBG6",4)) fields=22;
     else if (!memcmp(b,"NBG5",4)) fields=11;
     else if (!memcmp(b,"NBG4",4)) fields=9;
@@ -328,7 +328,7 @@ static const struct { const char *name; double lo, hi; enum signal_unit unit; } 
  * signals[i].unit for an out-of-range i would not be. */
 int bd_is_fresh(const bd_frame *f, unsigned i, uint64_t elapsed) {
     unsigned limit;
-    if (!f || i >= BD_COUNT) return 0;
+    if (!f || i >= BD_FRAME_COUNT) return 0;   /* tyre tiles are never in a bd_frame */
     limit = signals[i].unit == TEMPERATURE ? BD_TEMP_STALE_MS : BD_STALE_MS;
     if (i == BD_ETHANOL) limit = 6500;
     return (f->valid & (1u << i)) &&
@@ -390,4 +390,83 @@ int bd_bar(unsigned i, double x) {
     if (y < 0) y = 0;
     if (y > 1000) y = 1000;
     return (int)(y + .5);
+}
+
+int bd_is_tyre(unsigned i) { return i >= BD_TIRE_FL && i <= BD_TIRE_RR; }
+
+int bd_tyre_encode(const bd_tyre_frame *f, char *out, size_t len) {
+    int n;
+    if (!f || !out || !len) return -1;
+    n = snprintf(out, len, "NBT1 %lu %u %llu %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %u %u\n",
+                 (unsigned long)f->seq, f->valid & 3u, (unsigned long long)f->sent_ms,
+                 f->psi[0], f->psi[1], f->psi[2], f->psi[3],
+                 f->celsius[0], f->celsius[1], f->celsius[2], f->celsius[3],
+                 f->age_ms[0], f->age_ms[1]);
+    return n < 0 || (size_t)n >= len ? -1 : n;
+}
+
+/* Same discipline as bd_parse: a bounded copy, every field range-checked, nothing trailing,
+   and *out untouched unless the whole message is good. Ranges match bd_decode_ring's gates
+   (psi 1..80, C -39..150) so a value the decoder would refuse cannot arrive by this route;
+   0 is accepted for a set that is not valid, which is what the worker sends then. */
+static int tyre_uint(char **cursor, unsigned long long max, unsigned long long *out) {
+    char *p = *cursor, *end;
+    unsigned long long u;
+    while (isspace((unsigned char)*p)) ++p;
+    if (*p < '0' || *p > '9') return 0;
+    errno = 0;
+    u = strtoull(p, &end, 10);
+    if (end == p || errno || u > max) return 0;
+    *out = u;
+    *cursor = end;
+    return 1;
+}
+
+static int tyre_real(char **cursor, double lo, double hi, double *out) {
+    char *p = *cursor, *end;
+    double v;
+    while (isspace((unsigned char)*p)) ++p;
+    v = strtod(p, &end);
+    if (end == p || !isfinite(v) || v < lo || v > hi) return 0;
+    *out = v;
+    *cursor = end;
+    return 1;
+}
+
+int bd_tyre_parse(const char *data, size_t len, bd_tyre_frame *out) {
+    char b[BD_TYRE_MAX_PACKET];
+    char *p;
+    bd_tyre_frame f;
+    unsigned long long u;
+    unsigned i;
+    if (!data || !out || len < 5 || len >= sizeof b || memchr(data, 0, len)) return 0;
+    memcpy(b, data, len); b[len] = 0;
+    if (memcmp(b, "NBT1", 4) || !isspace((unsigned char)b[4])) return 0;
+    memset(&f, 0, sizeof f);
+    p = b + 4;
+    if (!tyre_uint(&p, UINT32_MAX, &u)) return 0;
+    f.seq = (uint32_t)u;
+    if (!tyre_uint(&p, 3u, &u)) return 0;
+    f.valid = (unsigned)u;
+    if (!tyre_uint(&p, UINT64_MAX, &u)) return 0;
+    f.sent_ms = u;
+    for (i = 0; i < 4; ++i) if (!tyre_real(&p, 0.0, 80.0, &f.psi[i])) return 0;
+    for (i = 0; i < 4; ++i) if (!tyre_real(&p, -40.0, 150.0, &f.celsius[i])) return 0;
+    for (i = 0; i < 2; ++i) {
+        if (!tyre_uint(&p, 999999u, &u)) return 0;
+        f.age_ms[i] = (unsigned)u;
+    }
+    while (isspace((unsigned char)*p)) ++p;
+    if (*p) return 0;
+    for (i = 0; i < 4; ++i) {
+        if ((f.valid & 1u) && f.psi[i] < 1.0) return 0;
+        if ((f.valid & 2u) && f.celsius[i] < -39.0) return 0;
+    }
+    *out = f;
+    return 1;
+}
+
+int bd_tyre_fresh(const bd_tyre_frame *f, unsigned which, uint64_t elapsed) {
+    if (!f || which > 1 || !(f->valid & (1u << which))) return 0;
+    return elapsed < BD_TYRE_STALE_MS && f->age_ms[which] < BD_TYRE_STALE_MS - elapsed;
 }

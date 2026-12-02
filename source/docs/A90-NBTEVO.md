@@ -783,6 +783,39 @@ worker in `9563148`, `-1` drops the link, `-3` is the counted unanswered result,
 is a temporary busy result excluded from parking. The lower-level link can return `-2`
 for an inner negative response and uses `last_busy` to qualify a `-3` (section 1).
 
+### BoostDeck tyre tiles (branch `tyre-tiles`, 2026-12-02, host-tested, not yet on the car)
+
+Four selectable tiles `FL TIRE`, `FR TIRE`, `RL TIRE`, `RR TIRE` show pressure and temperature
+as one value, e.g. `27 PSI / 100°F` (bar to 1 decimal, kPa whole; `--` for a stale side). The
+pressure fills the bar or dial.
+
+- **Source:** native MOST FBlock `05.00`, not diagnostics: `C02` (psi = raw/10) and `C09`
+  (°C = raw−40), section 3. A separate worker process, `boost_deck_worker --tyres [PERIOD_MS]`
+  (default 5000 ms), sends a property Get (op 1) per FktID and accepts only an op `0x0C` status
+  with the matching FktID (`most_get_fn`). It sends `NBT1` lines on UDP **42867**
+  (`BD_TYRE_PORT`), logs to `/fs/ram5/boostdeck-tyres.log`, and a reading older than 30 s is stale.
+  The plugin runs the worker only while a tyre tile is selected or a tyre alarm is on.
+- **Why a separate process:** the tiles must stay live when the DME refuses diagnostics, and the
+  collector's NBG7 frame has a 32-bit valid mask. `BD_FRAME_COUNT = BD_TIRE_FL` (31) splits frame
+  channels from the four tyre signals, which must stay last in `boost_signals.def`.
+- **FktID filter proven by negative control:** in the fake ring's crossed mode (`C09` answered
+  before `C02`), removing the filter made the worker read the temperatures as pressures
+  (9.9/9.4/9.2/8.8 psi).
+- **Alarms (prefs v3, v2 migrates with new rows off):** IAT 110–190 °F; tyre low 20–36 psi; tyre
+  high 34–50 psi; tyre temp 140–220 °F. The tyre alarms apply to all four corners; the banner names
+  the offending corners. Hysteresis margins: tyre 1.0 psi, temperatures 3 °C, oil 0.2 bar.
+- **Settings menu IDs:** rows use 20-ID blocks per slot. Slot 10 would collide with the gauge
+  colour/profile IDs (2200–2211, 3000–3011, 5200–5211), so slot 10 is skipped
+  (`kSettingSlotSkip`). Without the skip the tyre-high row duplicated 2200–2208, 3000+ and
+  5200–5208 (negative control).
+- **Separate log path:** worker logs open with `O_TRUNC`; sharing the collector log would wipe
+  it. The existing alert-tone `launch()` still uses `DIAGNOSTIC_LOG_PATH` and therefore truncates
+  the collector log when it fires (pre-existing, not fixed).
+- **Unverified (car):** `C02` corner order (`C09` is FL/FR/RL/RR against the HMI; the `C02`
+  sample `34/36/36/34` cannot distinguish FL,FR,RL,RR from FL,RL,RR,FR); whether a second MOST
+  DSI client coexists with the collector's tunnel client; label fit in wide and vertical slots;
+  degree-glyph rendering; alarms on the car; the QNX cross-build.
+
 ---
 
 ## 7. SGBD decoding
@@ -1254,6 +1287,10 @@ Upstream issues and PRs could not be searched from this session: GraphQL is refu
 search reports the repository is not in this session's scope.
 
 ## 13. Current status and open questions
+
+**Added 2026-12-02:**
+- **Tyre tiles (section 6, branch `tyre-tiles`) await a parked car check:** `C02` corner order,
+  MOST client coexistence with the collector, label fit and glyph, alarms.
 
 **Added 2026-11-29 evening:**
 - **Transport is chosen per collector, but reachability and latency differ per route:** gearbox

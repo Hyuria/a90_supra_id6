@@ -167,6 +167,57 @@ static void test_ring_decodes(void) {
     assert(!bd_decode_ring(0xCD0,(const unsigned char[]){0x0a,0xa8},2,NULL,4));
 }
 
+/* The tyre tiles: their message codec, their freshness, and the guard that keeps tyre IDs out
+   of the collector frame (whose arrays and 32-bit masks end at BD_FRAME_COUNT). */
+static void test_tyres(void) {
+    bd_tyre_frame f, g;
+    char b[BD_TYRE_MAX_PACKET];
+    int n;
+    bd_frame frame;
+    memset(&f, 0, sizeof f);
+    f.seq = 7; f.valid = 3; f.sent_ms = 123456;
+    f.psi[0] = 34.0; f.psi[1] = 36.0; f.psi[2] = 36.0; f.psi[3] = 34.0;
+    f.celsius[0] = 59; f.celsius[1] = 54; f.celsius[2] = 52; f.celsius[3] = 48;
+    f.age_ms[0] = 120; f.age_ms[1] = 999999;
+    n = bd_tyre_encode(&f, b, sizeof b);
+    assert(n > 0 && !strcmp(b, "NBT1 7 3 123456 34.0 36.0 36.0 34.0 59.0 54.0 52.0 48.0 120 999999\n"));
+    assert(bd_tyre_parse(b, (size_t)n, &g));
+    assert(g.seq == 7 && g.valid == 3 && g.sent_ms == 123456 && g.psi[1] == 36.0 &&
+           g.celsius[3] == 48.0 && g.age_ms[0] == 120 && g.age_ms[1] == 999999);
+    /* Freshness: per set, from age at send plus time since receipt. */
+    assert(bd_tyre_fresh(&g, 0, 0) && bd_tyre_fresh(&g, 0, BD_TYRE_STALE_MS - 121));
+    assert(!bd_tyre_fresh(&g, 0, BD_TYRE_STALE_MS - 120) && !bd_tyre_fresh(&g, 1, 0));
+    assert(!bd_tyre_fresh(&g, 2, 0) && !bd_tyre_fresh(NULL, 0, 0));
+    g.valid = 2;
+    assert(!bd_tyre_fresh(&g, 0, 0));
+    /* Refusals leave *out untouched. */
+    g.seq = 99;
+#define REFUSE(text) assert(!bd_tyre_parse(text, strlen(text), &g) && g.seq == 99)
+    REFUSE("NBT2 1 3 5 34 36 36 34 59 54 52 48 0 0\n");                /* version */
+    REFUSE("NBT1 1 4 5 34 36 36 34 59 54 52 48 0 0\n");                /* valid > 3 */
+    REFUSE("NBT1 1 3 5 34 36 36 34 59 54 52 48 0\n");                  /* short */
+    REFUSE("NBT1 1 3 5 34 36 36 34 59 54 52 48 0 0 9\n");              /* trailing */
+    REFUSE("NBT1 1 3 5 34 36 36 81 59 54 52 48 0 0\n");                /* psi > 80 */
+    REFUSE("NBT1 1 3 5 34 36 36 34 59 54 52 151 0 0\n");               /* C > 150 */
+    REFUSE("NBT1 1 1 5 34 36 0.5 34 0 0 0 0 0 0\n");                   /* valid psi < 1 */
+    REFUSE("NBT1 1 3 5 34 36 36 nan 59 54 52 48 0 0\n");               /* not finite */
+    REFUSE("NBT1 1 3 5 34 36 36 34 59 54 52 48 0 1000000\n");          /* age cap */
+    REFUSE("NBT1");
+#undef REFUSE
+    /* A set the worker never read travels as zeros with its bit clear: accepted. */
+    assert(bd_tyre_parse("NBT1 2 1 9 30 30 30 30 0 0 0 0 10 999999", 39, &g) && g.valid == 1);
+    /* Tyre IDs: last, contiguous, never fresh in a collector frame, pressure units. */
+    assert((unsigned)BD_FRAME_COUNT == (unsigned)BD_TIRE_FL && (unsigned)BD_COUNT == (unsigned)BD_FRAME_COUNT + 4u && (unsigned)BD_FRAME_COUNT < 32u);
+    assert(bd_is_tyre(BD_TIRE_FL) && bd_is_tyre(BD_TIRE_RR) && !bd_is_tyre(BD_THROTTLE_TARGET) &&
+           !bd_is_tyre(BD_COUNT));
+    assert(bd_tyre_corner(BD_TIRE_FL) == 0 && bd_tyre_corner(BD_TIRE_RR) == 3);
+    memset(&frame, 0xFF, sizeof frame);   /* every bit set: still no tyre reading */
+    frame.age_ms[0] = 0;
+    assert(!bd_is_fresh(&frame, BD_TIRE_FL, 0) && !bd_is_fresh(&frame, BD_TIRE_RR, 0));
+    assert(bd_is_pressure(BD_TIRE_RL) && !strcmp(bd_unit_selected(BD_TIRE_RL, 1), "bar"));
+    assert(!strcmp(bd_name(BD_TIRE_FR), "FR tire") && bd_bar(BD_TIRE_FL, 25.0) == 500);
+}
+
 int main(void) {
     /* Actual payload examples in OBDb's 2016 3-Series captures (CC BY-SA 4.0). */
     const unsigned char baro[]={0x63,0xca}, pressure[]={0x31,0xe5}, timing[]={0,0x4e};
@@ -247,6 +298,7 @@ int main(void) {
     assert(fabs(bd_display_value(BD_BOOST,14.5037738,1)-1)<.0001);
     assert(fabs(bd_display_value(BD_IAT,100,0)-212)<.0001);
     assert(bd_bar(BD_BOOST,0)==0 && bd_bar(BD_BOOST,-100)==0 && bd_bar(BD_BOOST,999)==1000);
+    test_tyres();
     puts("Core: recorded signal payloads, OBD PIDs, MOST ring decodes, signed timing, sentinels, wire format and stale data passed.");
     return 0;
 }

@@ -204,7 +204,7 @@ static int send_frame(int sock, struct sockaddr_in *dest, bd_frame *f, uint64_t 
     unsigned i;
     int len;
     f->sent_ms=now;
-    for (i = 0; i < BD_COUNT; ++i) {
+    for (i = 0; i < BD_FRAME_COUNT; ++i) {
         uint64_t age = now - observed[i];
         f->age_ms[i] = age > 999999 ? 999999 : (unsigned)age;
     }
@@ -212,6 +212,88 @@ static int send_frame(int sock, struct sockaddr_in *dest, bd_frame *f, uint64_t 
     return len > 0 && sendto(sock, packet, (size_t)len, 0,
         (struct sockaddr *)dest, sizeof *dest) == len;
 }
+/* --tyres [PERIOD_MS]: tyre pressures and temperatures for BoostDeck's tyre tiles, from the
+   native MOST ring rather than diagnostics. Registers the Vehicle block 05.00 -- the block CB8
+   oil/coolant answers on -- and Gets C02 (pressures) and C09 (temperatures), decoded by
+   bd_decode_ring, every period. It never opens the diagnostic tunnel and never takes the
+   diagnostic lease, so the tyre tiles stay live while the gateway refuses the DME. Sends
+   bd_tyre_frame to the plugin on BD_TYRE_PORT. A set that stops answering keeps its last
+   value with a growing age, so the tile blanks after BD_TYRE_STALE_MS instead of freezing.
+   Three silent rounds in a row, or a failed send, close the link and reopen it. */
+enum { TYRE_PERIOD_MS = 5000, TYRE_WAIT_MS = 1500, TYRE_REOPEN_MS = 5000, TYRE_SILENT_REOPEN = 3 };
+static int run_tyres(unsigned period_ms, unsigned udp_port, unsigned cycles)
+{
+    static const uint16_t fkts[2] = {0xC02, 0xC09};
+    struct sockaddr_in dest;
+    bd_tyre_frame t;
+    uint64_t seen[2] = {0, 0};
+    unsigned rounds = 0, silent = 0, k;
+    int sock = socket(AF_INET, SOCK_DGRAM, 0), up = 0;
+    if (sock < 0) { perror("UDP socket"); return 1; }
+    memset(&dest, 0, sizeof dest);
+    dest.sin_family = AF_INET;
+    dest.sin_port = htons((uint16_t)udp_port);
+    inet_pton(AF_INET, "127.0.0.1", &dest.sin_addr);   /* local process IPC only */
+    memset(&t, 0, sizeof t);
+    most_set_running(&diag_running);
+    fprintf(stderr, "tyres: READ ONLY / MOST 05.00 C02+C09 every %u ms\n", period_ms);
+    while (diag_running && (!cycles || rounds < cycles)) {
+        const uint64_t start = bd_mono_ms();
+        int lost = 0, answered = 0;
+        char packet[BD_TYRE_MAX_PACKET];
+        int len;
+        if (!up) {
+            most_set_target(0x05, 0x00);
+            if (most_open(4000) == MOST_UP) {
+                up = 1;
+                fputs("tyres: MOST 05.00 up\n", stderr);
+            } else {
+                fputs("tyres: MOST 05.00 open failed; retrying\n", stderr);
+                alarm(5); most_close(); alarm(0);
+            }
+        }
+        for (k = 0; up && k < 2 && diag_running; ++k) {
+            unsigned char buf[16];
+            size_t n = 0;
+            double v[4];
+            const int rc = most_get_fn(0x05, 0x00, fkts[k], TYRE_WAIT_MS, buf, sizeof buf, &n);
+            if (rc < 0) { lost = 1; break; }
+            if (rc == 1 && bd_decode_ring(fkts[k], buf, n, v, 4) == 4) {
+                memcpy(k ? t.celsius : t.psi, v, sizeof v);
+                t.valid |= 1u << k;
+                seen[k] = bd_mono_ms();
+                answered = 1;
+            }
+        }
+        silent = answered ? 0 : silent + 1;
+        if (up && (lost || silent >= TYRE_SILENT_REOPEN)) {
+            fprintf(stderr, "tyres: %s; reopening\n", lost ? "send failed" : "no reply for 3 rounds");
+            alarm(5); most_close(); alarm(0);
+            up = 0; silent = 0;
+        }
+        {
+            const uint64_t now = bd_mono_ms();
+            t.seq++;
+            t.sent_ms = now;
+            for (k = 0; k < 2; ++k) {
+                const uint64_t age = seen[k] ? now - seen[k] : 999999;
+                t.age_ms[k] = age > 999999 ? 999999 : (unsigned)age;
+            }
+        }
+        len = bd_tyre_encode(&t, packet, sizeof packet);
+        if (len > 0) sendto(sock, packet, (size_t)len, 0, (struct sockaddr *)&dest, sizeof dest);
+        ++rounds;
+        if (diag_running && (!cycles || rounds < cycles)) {
+            const uint64_t spent = bd_mono_ms() - start;
+            pause_ms(spent >= period_ms ? 1 : (int)(period_ms - spent));
+            if (!up) pause_ms(TYRE_REOPEN_MS);
+        }
+    }
+    if (up) { alarm(5); most_close(); alarm(0); }
+    close(sock);
+    return 0;
+}
+
 static int ring_dump = 0;
 static const char *mfn_spec = 0;
 static const char *scan_spec = 0;
@@ -1309,7 +1391,7 @@ int main(int argc, char **argv) {
     pid_t parent = getppid();
     struct sockaddr_in dest;
     bd_frame f;
-    uint64_t observed[BD_COUNT] = {0};
+    uint64_t observed[BD_FRAME_COUNT] = {0};
     double ambient = 0;
     uint64_t ambient_time = 0;
     int have_ambient = 0;
@@ -1382,7 +1464,8 @@ int main(int argc, char **argv) {
     const unsigned first_delay[] = {900,0,0,1400,500,1150,0,0,1700};
     uint64_t due[sizeof dids/sizeof dids[0]] = {0};
     uint64_t failed_until[sizeof dids/sizeof dids[0]] = {0};
-    int ethanol=0, diesel=0;
+    int ethanol=0, diesel=0, tyres=0, udp_port_given=0, cycles_given=0;
+    unsigned tyre_period=TYRE_PERIOD_MS;
     int check_fuel_support=1, fuel_supported=1;
     uint64_t next_hud=0;
     unsigned selected=(1u << 8) - 1;
@@ -1395,7 +1478,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--extended")) selected |= (1u << BD_OIL_TEMP) | (1u << BD_BATTERY);
         else if (!strcmp(argv[i], "--diesel")) diesel=1;
         else if (!strcmp(argv[i], "--signals") && i+1 < (unsigned)argc)
-            selected=number(argv[++i],1,(1u << BD_COUNT)-1);
+            selected=number(argv[++i],1,(1u << BD_FRAME_COUNT)-1);
         else if (!strcmp(argv[i], "--session")) session = 1;
         else if (!strcmp(argv[i], "--trace")) trace_reads = 1;
         else if (!strcmp(argv[i], "--ring")) ring_dump = 1;
@@ -1418,19 +1501,30 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--dump-ring")) {
             dump_spec = i + 1 < (unsigned)argc && argv[i + 1][0] != '-' ? argv[++i] : "";
         }
+        else if (!strcmp(argv[i], "--tyres")) {
+            tyres = 1;
+            if (i + 1 < (unsigned)argc && argv[i + 1][0] != '-')
+                tyre_period = number(argv[++i], 200, 600000);
+        }
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < (unsigned)argc) port = number(argv[++i],1,65535);
-        else if (!strcmp(argv[i], "--udp-port") && i+1 < (unsigned)argc) udp_port = number(argv[++i],1,65535);
-        else if (!strcmp(argv[i], "--cycles") && i+1 < (unsigned)argc) cycles = number(argv[++i],1,1000000);
+        else if (!strcmp(argv[i], "--udp-port") && i+1 < (unsigned)argc) { udp_port = number(argv[++i],1,65535); udp_port_given = 1; }
+        else if (!strcmp(argv[i], "--cycles") && i+1 < (unsigned)argc) { cycles = number(argv[++i],1,1000000); cycles_given = 1; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--version] [--survey] [--probe ECU:DID[:N]] [--notify FB.INST:FKT[,FKT...][:SECS]] [--ecu-scan] [--did-scan ECU[,ECU...]:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--version] [--survey] [--probe ECU:DID[:N]] [--notify FB.INST:FKT[,FKT...][:SECS]] [--ecu-scan] [--did-scan ECU[,ECU...]:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]] [--tyres [PERIOD_MS]]\n", argv[0]); return 2; }
     }
     /* Reads a file and nothing else: no vehicle link, so it runs before the link is set up
        and without --host or --demo. */
     if (strings_spec) { diag_link_signals(); return run_strings(strings_spec); }
+    /* Its own port unless --udp-port names one, and no gateway, host or session: the tyre
+       worker is a ring client only. */
+    if (tyres) {
+        diag_link_signals();
+        return run_tyres(tyre_period, udp_port_given ? udp_port : BD_TYRE_PORT, cycles_given ? cycles : 0);
+    }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }
     if (native_android_auto_installed()) transport = DIAG_HSFZ;
@@ -1488,8 +1582,8 @@ int main(int argc, char **argv) {
             f.value[BD_STFT_B2]=1.6; f.value[BD_LTFT_B2]=-0.8;
             f.value[BD_LAMBDA_TARGET]=.95; f.value[BD_CAT_TEMP]=580;
             f.value[BD_THROTTLE_TARGET]=46;
-            f.valid=(1u<<BD_COUNT)-1;
-            for (i=0;i<BD_COUNT;++i) observed[i]=bd_mono_ms();
+            f.valid=(1u<<BD_FRAME_COUNT)-1;
+            for (i=0;i<BD_FRAME_COUNT;++i) observed[i]=bd_mono_ms();
         } else {
             int full_scan = session ? !scanned : link.fd < 0 && !diag_link_on_most(&link);
             int up, stopped = 0; /* the DID scan ended early on a failed read */
