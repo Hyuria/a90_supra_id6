@@ -1758,6 +1758,18 @@ genuinely be absent; `C09` is the counter-example that makes a full read-only ri
 Next parked session (read-only, native, no gateway, no diagnostics): a full `--dump-ring`, then
 `--mfn` on the unnamed `05.00` IDs and on other registered FBlocks, each bracketed by a `CB8`
 control.
+**Size of the unread ring (Claude, local analysis of `ring/ring_map.json`, 2026-12-02).** CONFIRMED:
+only **50** `05.00` functions have a recorded data read (`21F` … `D12`, incl. `CB8`, `C09`, `C7A`,
+`CC2`); **110** other FBlock/instance pairs are registered in `reg` (02.00, 03.00, 04.00, 06.xx,
+0F.00, 10.01, 15.xx, 20.00, 22.02, 23.03, 24.0C–24.90 (17 instances), 32.01, 40.01, 44.01,
+50.01–04, 51.01, 52.00, 54.00, 6F.01, 71.00, A0.01, BE.01, C0.01–0A, C1–CF, D1.01–D1.A0 (21
+instances), D3–DF, E0–EB, ED.01, F0.01) and essentially none of them has been read. The `05.00|000`
+registry lists several hundred function IDs against 230 names; a naive 3-hex split gives 424 IDs /
+359 unnamed, but that count is **approximate** (the report packs IDs with segment headers such as
+`001`/`002`/`003`, so a proper registry decode is needed before probing by ID). Already explored and
+excluded: `40.01` fkt `C16` matched IAT across ~88,000 candidate fields but never changed (a
+lookalike, `boost_deck_worker.c`). What each FBlock is (engine/powertrain vs audio/telephony) is
+not yet known locally — that is the catalog lookup still to do.
 
 **Ownership handover.** Henry transferred project lead to Claude after this inventory.
 The immediate task is to establish a fresh, diagnostic-independent IAT or ATF source.
