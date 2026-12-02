@@ -221,8 +221,9 @@ static int send_frame(int sock, struct sockaddr_in *dest, bd_frame *f, uint64_t 
    value with a growing age, so the tile blanks after BD_TYRE_STALE_MS instead of freezing.
    Three silent rounds in a row, or a failed send, close the link and reopen it. */
 enum { TYRE_PERIOD_MS = 5000, TYRE_WAIT_MS = 1500, TYRE_REOPEN_MS = 5000, TYRE_SILENT_REOPEN = 3 };
-static int run_tyres(unsigned period_ms, unsigned udp_port, unsigned cycles)
+static int run_tyres(unsigned period_ms, unsigned udp_port, unsigned cycles, const unsigned char order[4])
 {
+    const pid_t parent = getppid();
     static const uint16_t fkts[2] = {0xC02, 0xC09};
     struct sockaddr_in dest;
     bd_tyre_frame t;
@@ -237,7 +238,12 @@ static int run_tyres(unsigned period_ms, unsigned udp_port, unsigned cycles)
     memset(&t, 0, sizeof t);
     most_set_running(&diag_running);
     fprintf(stderr, "tyres: READ ONLY / MOST 05.00 C02+C09 every %u ms\n", period_ms);
-    while (diag_running && (!cycles || rounds < cycles)) {
+    /* Its own request-0x0F name, so the ring sees two clients rather than one name twice
+       when the diagnostic collector is also on MOST. Whether the two coexist is a car test. */
+    dsi_client_set_name("tyredeck");
+    /* Exits with its parent, like the collector's --session guard: a plugin killed outright
+       must not leave a ring client polling. */
+    while (diag_running && (!cycles || rounds < cycles) && getppid() == parent) {
         const uint64_t start = bd_mono_ms();
         int lost = 0, answered = 0;
         char packet[BD_TYRE_MAX_PACKET];
@@ -259,7 +265,9 @@ static int run_tyres(unsigned period_ms, unsigned udp_port, unsigned cycles)
             const int rc = most_get_fn(0x05, 0x00, fkts[k], TYRE_WAIT_MS, buf, sizeof buf, &n);
             if (rc < 0) { lost = 1; break; }
             if (rc == 1 && bd_decode_ring(fkts[k], buf, n, v, 4) == 4) {
-                memcpy(k ? t.celsius : t.psi, v, sizeof v);
+                unsigned c;
+                /* Corner c (FL,FR,RL,RR) takes C02 word order[c]; C09 is already in that order. */
+                for (c = 0; c < 4; ++c) (k ? t.celsius : t.psi)[c] = v[k ? c : order[c]];
                 t.valid |= 1u << k;
                 seen[k] = bd_mono_ms();
                 answered = 1;
@@ -1389,6 +1397,7 @@ int main(int argc, char **argv) {
     struct diag_link link;
     struct diag_link_cfg cfg;
     pid_t parent = getppid();
+    unsigned char c02_order[4] = {0, 1, 2, 3};
     struct sockaddr_in dest;
     bd_frame f;
     uint64_t observed[BD_FRAME_COUNT] = {0};
@@ -1506,6 +1515,16 @@ int main(int argc, char **argv) {
             if (i + 1 < (unsigned)argc && argv[i + 1][0] != '-')
                 tyre_period = number(argv[++i], 200, 600000);
         }
+        else if (!strcmp(argv[i], "--c02-order") && i+1 < (unsigned)argc) {
+            /* Four digits: the C02 word index for FL, FR, RL, RR. Must be a permutation. */
+            const char *o = argv[++i];
+            unsigned c, used = 0;
+            for (c = 0; c < 4 && o[c] >= '0' && o[c] <= '3' && !(used & (1u << (o[c] - '0'))); ++c) {
+                used |= 1u << (o[c] - '0');
+                c02_order[c] = (unsigned char)(o[c] - '0');
+            }
+            if (c != 4 || o[4]) { fprintf(stderr, "--c02-order needs a permutation of 0123, e.g. 0231\n"); return 2; }
+        }
         else if (!strcmp(argv[i], "--no-trans")) no_trans = 1;
         else if (!strcmp(argv[i], "--host") && i+1 < (unsigned)argc) host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i+1 < (unsigned)argc) port = number(argv[++i],1,65535);
@@ -1514,7 +1533,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "hsfz")) { transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i+1 < (unsigned)argc && !strcmp(argv[i+1], "most")) { transport = DIAG_MOST; ++i; }
-        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--version] [--survey] [--probe ECU:DID[:N]] [--notify FB.INST:FKT[,FKT...][:SECS]] [--ecu-scan] [--did-scan ECU[,ECU...]:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]] [--tyres [PERIOD_MS]]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "Usage: %s (--host IPv4 | --demo) [--transport auto|hsfz|most] [--port 6801] [--udp-port 42860] [--cycles N] [--no-trans] [--trace] [--session] [--scan FB.INST] [--dump-ring [SECS]] [--track FB.INST.FKT[,...][:SECS]] [--strings PATH[:MINLEN]] [--version] [--survey] [--probe ECU:DID[:N]] [--notify FB.INST:FKT[,FKT...][:SECS]] [--ecu-scan] [--did-scan ECU[,ECU...]:LO-HI] [--mfn FB.INST.FKT.OP[:hex]] [--listen FB.INST[:SECS]] [--tyres [PERIOD_MS]] [--c02-order FL,FR,RL,RR word indices e.g. 0231]\n", argv[0]); return 2; }
     }
     /* Reads a file and nothing else: no vehicle link, so it runs before the link is set up
        and without --host or --demo. */
@@ -1523,7 +1542,7 @@ int main(int argc, char **argv) {
        worker is a ring client only. */
     if (tyres) {
         diag_link_signals();
-        return run_tyres(tyre_period, udp_port_given ? udp_port : BD_TYRE_PORT, cycles_given ? cycles : 0);
+        return run_tyres(tyre_period, udp_port_given ? udp_port : BD_TYRE_PORT, cycles_given ? cycles : 0, c02_order);
     }
     if (host && demo) { fprintf(stderr, "Choose --host or --demo, never both.\n"); return 2; }
     if (!host && !demo && transport == DIAG_HSFZ) { fprintf(stderr, "--transport hsfz needs --host.\n"); return 2; }

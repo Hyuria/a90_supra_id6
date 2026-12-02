@@ -41,7 +41,10 @@ typedef struct {
 } bd_frame;
 
 /* Tyre pressures and temperatures from the --tyres worker, on their own loopback port.
-   FL/FR/RL/RR order, as bd_decode_ring returns C02 and C09. valid bit 0 = pressures,
+   Corners in FL/FR/RL/RR order. C09 is that order on the car (four distinct values matched
+   the HMI tyre page). The C02 word order is NOT yet verified: the only sample (34/36/36/34)
+   fits FL,FR,RL,RR and FL,RL,RR,FR alike; the worker's --c02-order remaps it without a
+   rebuild once a parked capture settles it. valid bit 0 = pressures,
    bit 1 = temperatures; each set is all-or-nothing because the ring sends all four corners
    in one report. age_ms[0] / [1] are the pressure / temperature sample ages at send time. */
 enum { BD_TYRE_PORT = 42867, BD_TYRE_STALE_MS = 30000, BD_TYRE_MAX_PACKET = 256 };

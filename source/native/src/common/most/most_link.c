@@ -284,8 +284,10 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     static uint8_t inner[MOST_INNER_MAX];   /* static: small DSI thread stack; reports are serialized */
     size_t ilen = 0;
     enum uds_result r;
+    /* Filtered or not is decided under g_mu: most_get_fn sets and clears the capture under it,
+       so a reply racing its timeout is classified against one consistent state. */
+    pthread_mutex_lock(&g_mu);
     if (g_probe && g_probe_fkt) {
-        pthread_mutex_lock(&g_mu);
         if (op == 0x0C && (0x1000u | fkt) == g_probe_fkt && g_probe_seen == 0) {
             if (g_probe_out && g_probe_out_len) {
                 size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;
@@ -298,6 +300,7 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
         pthread_mutex_unlock(&g_mu);
         return;
     }
+    pthread_mutex_unlock(&g_mu);
     if (g_probe) {
         /* One write, not one per byte. The caller prints its own lines from another thread onto
            the same unbuffered stream, and fprintf is not atomic, so a payload emitted a byte at

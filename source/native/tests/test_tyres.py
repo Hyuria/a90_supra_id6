@@ -17,7 +17,7 @@ PSI = [34.0, 36.0, 36.0, 34.0]
 CELSIUS = [59.0, 54.0, 52.0, 48.0]
 
 
-def run_tyres(mode, cycles=3, period_ms=300):
+def run_tyres(mode, cycles=3, period_ms=300, extra=()):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -27,7 +27,7 @@ def run_tyres(mode, cycles=3, period_ms=300):
         env["ID6_FAKE_MOST"] = mode
     try:
         proc = subprocess.run([BIN, "--tyres", str(period_ms), "--udp-port", str(port),
-                               "--cycles", str(cycles)],
+                               "--cycles", str(cycles), *extra],
                               capture_output=True, text=True, env=env, timeout=60)
         sock.settimeout(0.3)
         messages = []
@@ -87,6 +87,20 @@ class TyreWorker(unittest.TestCase):
         f = fields(messages[0])
         self.assertEqual(f["valid"], 0)
         self.assertEqual(f["age"], [999999, 999999])
+
+    def test_c02_order_remaps_pressures_only(self):
+        # FL=word 0, FR=word 2, RL=word 3, RR=word 1. Temperatures (C09) keep their order.
+        proc, messages = run_tyres("tyres", cycles=1, extra=("--c02-order", "0231"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        f = fields(messages[0])
+        self.assertEqual(f["psi"], [PSI[0], PSI[2], PSI[3], PSI[1]])
+        self.assertEqual(f["celsius"], CELSIUS)
+
+    def test_c02_order_must_be_a_permutation(self):
+        for bad in ("0012", "012", "01234", "0124", "abcd"):
+            proc = subprocess.run([BIN, "--tyres", "--c02-order", bad], capture_output=True,
+                                  text=True, timeout=10)
+            self.assertEqual(proc.returncode, 2, bad)
 
     def test_period_is_bounded(self):
         proc = subprocess.run([BIN, "--tyres", "50"], capture_output=True, text=True, timeout=10)

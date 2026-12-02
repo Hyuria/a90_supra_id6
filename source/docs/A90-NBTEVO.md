@@ -565,7 +565,7 @@ available through the head unit.
 |---|---|---|---|
 | `CB8` | coolant then oil temp, 1 byte each | `°C = raw − 48` | `999f` → 105/111 °C, matching a CDS reading of `{"engine":105,"oil":111}` byte for byte. 2026-11-25. Re-confirmed on the car 2026-11-29 across many Gets: `767b` `777b` `777c` → 70/75, 71/75, 71/76 °C; `8087` → 80/87; `838b` → 83/91; `848b` → 84/91. Ten consecutive Gets from fresh MOST clients each returned exactly one Status report (op `C`, len 2), so the service answers every Get reliably. In one 30 s survey, two further CB8 Status reports arrived between explicit Gets; that shows delivery between requests in that run, not a push cadence. `838b` then `848b` inside one 3 s probe shows the property updating during the check. CDS logged 71/75 and 71/76 at the same transitions seen in adjacent CB8 windows, which corroborates the decode. **Neither the ECU sample age of an unchanged reply nor cached-value behaviour is established** — a prompt reply proves the service is alive, not that the value is fresh (Codex, 2026-11-29) |
 | `C09` | tyre temp ×4, FL/FR/RL/RR | `°C = raw − 40` | `0063 005e 005c 0058` → 59/54/52/48 °C, four of four against the HMI tyre page, all values distinct. 2026-11-25 |
-| `C02` | tyre pressure ×4 | `psi = raw / 10` | `0154 0168 0168 0154` → 34.0/36.0/36.0/34.0 psi, same moment, exact. 2026-11-27 |
+| `C02` | tyre pressure ×4 | `psi = raw / 10` | `0154 0168 0168 0154` → 34.0/36.0/36.0/34.0 psi, matches the four HMI values as a set. The equal pairs leave the position of each C02 word unverified. 2026-11-27 |
 | `CFA` | target tyre pressure ×4 | `psi = raw / 10` | `0172` ×4 → 37.0 psi on all corners. 2026-11-27 |
 | `CD0` | engine RPM | `rpm = raw / 4`, unsigned big-endian | 672–689 rpm at idle across 31 reports returned from a single Get; to 2982 rpm revving. 2026-11-27 |
 | `CD1` | torque, units unestablished | `raw − 2048`, signed | raw `2342` at 1725 rpm, `2057` at idle, `1950` on overrun. The 2048 zero point and the sign are measured — load positive, overrun negative, idle just above zero. **The per-bit unit is not established**: reading it as 0.5 Nm/bit gives +147 / +4.5 / −49 Nm, but that scale is carried over from CAN frame `0x0A5` and has never been checked against a torque reference on this car, so the Nm figures are arithmetic, not measurements |
@@ -809,12 +809,27 @@ pressure fills the bar or dial.
   (`kSettingSlotSkip`). Without the skip the tyre-high row duplicated 2200–2208, 3000+ and
   5200–5208 (negative control).
 - **Separate log path:** worker logs open with `O_TRUNC`; sharing the collector log would wipe
-  it. The existing alert-tone `launch()` still uses `DIAGNOSTIC_LOG_PATH` and therefore truncates
-  the collector log when it fires (pre-existing, not fixed).
+  it. Before the hardening below, the alert tone also logged there and truncated the collector log
+  whenever it fired.
 - **Unverified (car):** `C02` corner order (`C09` is FL/FR/RL/RR against the HMI; the `C02`
   sample `34/36/36/34` cannot distinguish FL,FR,RL,RR from FL,RL,RR,FR); whether a second MOST
   DSI client coexists with the collector's tunnel client; label fit in wide and vertical slots;
-  degree-glyph rendering; alarms on the car; the QNX cross-build.
+  degree-glyph rendering; alarms on the car.
+- **Hardening after Codex review (2026-12-02):** the tyre worker registers its own request-`0x0F`
+  name `tyredeck` (216cc3a reused `boostdeck`); it exits when its parent dies; `--c02-order`
+  (four digits, the C02 word index for FL, FR, RL, RR, e.g. `0231`) remaps pressures without a
+  rebuild, default `0123`. Until the order is verified, pressure warnings still fire on the worst
+  tyre but name no corner (`kTyrePressureCornersVerified = false`); the tiles still show C02 word
+  0–3 as FL/FR/RL/RR. The capture filter is now classified under `g_mu`. The chime logs to
+  `/fs/ram5/boostdeck-tone.log`, so it no longer truncates the collector log. A tyre-only layout no
+  longer re-reads gateway/transport config every tick.
+- **Independent offline check (Codex, 2026-12-02, 216cc3a):** QNX 6.5 GCC 4.4.2 built the ARM
+  collector and plugin. The legacy NBG7 fixture was byte-identical to 33cec0a. Core, prefs
+  migration, 168 MOST checks and four fake-ring tyre runs passed. The regenerated manifest kept
+  existing model/action IDs and all nine pickers resolve the new captions. The image archive added
+  eight PNGs and retained all 968 existing entries byte-for-byte. Host tests passed for tyre-only
+  launch masks, unit formatting and stale halves. A fresh MOST reply timestamps the read by the
+  worker. It does not establish the age of the sensor sample inside the head unit.
 
 ---
 

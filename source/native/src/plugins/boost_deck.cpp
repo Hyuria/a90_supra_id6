@@ -492,8 +492,6 @@ bool BoostDeck::gaugeVisibility(const bmw::Parcel& event) {
 void BoostDeck::startVisibleCollector() {
     if (!gauges_visible_ || collector_>0 || fd_<0 ||
         bd_mono_ms()<retry_at_) return;
-    const DiagnosticGateway gateway("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/gateway-ip.txt");
-    const DiagnosticTransport transport("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/transport.txt");
     unsigned mask=0;
     /* Tyre tiles are not collector channels (and their IDs are past the 32-bit mask). */
     for (unsigned i=0;i<kBarCount;++i)
@@ -502,6 +500,9 @@ void BoostDeck::startVisibleCollector() {
         if (preferences_.choice[BOOST_COOLANT_ALERT+i]) mask |= 1u<<kAlertSignals[i];
     /* Every tile a tyre tile and no frame alarm on: there is nothing to collect. */
     if (!mask) return;
+    // Read only once there is a collector to start: a tyre-only layout re-enters here every tick.
+    const DiagnosticGateway gateway("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/gateway-ip.txt");
+    const DiagnosticTransport transport("/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/transport.txt");
     if (preferences_.choice[BOOST_OIL_PRESSURE_ALERT]) mask |= 1u<<BD_RPM;
     char selected[16];
     snprintf(selected,sizeof selected,"%u",mask);
@@ -562,6 +563,10 @@ void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
         ALARM_OIL_PRESSURE, ALARM_TYRE_LOW, ALARM_COOLANT, ALARM_OIL_TEMP,
         ALARM_TYRE_TEMP, ALARM_TYRE_HIGH, ALARM_IAT
     };
+    /* C02 word order is unverified on the car (A90-NBTEVO.md section 6): a pressure warning
+       still fires on the worst tyre, but names no corner until a parked capture confirms the
+       mapping. Temperatures (C09) are verified FL/FR/RL/RR. */
+    static const bool kTyrePressureCornersVerified=false;
     static const char* const corner[4]={"FL","FR","RL","RR"};
     const uint64_t tyre_elapsed=tyre_received_ ? now-tyre_received_ : static_cast<uint64_t>(BD_TYRE_STALE_MS);
     unsigned mask=0, corners[ALARM_COUNT]={0};
@@ -593,7 +598,8 @@ void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
                 value=v[0];
                 for (unsigned c=0;c<4;++c) {
                     if (i==ALARM_TYRE_LOW ? v[c]<value : v[c]>value) value=v[c];
-                    if (option && (i==ALARM_TYRE_LOW ? v[c]<threshold : v[c]>=threshold))
+                    if (option && (i==ALARM_TYRE_LOW ? v[c]<threshold : v[c]>=threshold) &&
+                        (which || kTyrePressureCornersVerified))
                         corners[i]|=1u<<c;
                 }
             }
@@ -626,7 +632,9 @@ void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
     if (chime && !preferences_.choice[BOOST_CHIME] && tone_<0 &&
         (!last_tone_ || now-last_tone_>=12000)) {
         const char* args[]={kCollector,"--alert-tone",0};
-        tone_=launch(args,-1);
+        // Its own log: launch() opens DIAGNOSTIC_LOG_PATH with O_TRUNC, so a chime used to
+        // erase the collector log recorded just before the alarm.
+        tone_=launch_logged(args,-1,"/fs/ram5/boostdeck-tone.log");
         last_tone_=now;
     }
 }
