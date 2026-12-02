@@ -823,7 +823,10 @@ pressure fills the bar or dial.
   for FL, FR, RL, RR) at each worker start and passes it as `--c02-order`. Without a valid file the
   tiles show `-- / <temp>` (pressure blank, no fill) and the pressure warnings fire on the worst
   tyre without naming a corner; temperatures and the tyre-temperature warning are unaffected
-  (C09 is verified). The file is written only after the parked capture settles the order. Every
+  (C09 is verified). The file is written only after the parked capture settles the order. The file
+  must hold exactly four digits then only whitespace to end of file, or it is ignored. Each worker
+  start clears the held tyre frame, drains queued reports and ignores any report sent before that
+  start, so a restart under a new order cannot relabel old samples. Every
   probe capture (filtered and any-report) is now classified and copied in one hold of `g_mu`; only
   the probe text is printed after release. The chime logs to
   `/fs/ram5/boostdeck-tone.log`, so it no longer truncates the collector log. A tyre-only layout no

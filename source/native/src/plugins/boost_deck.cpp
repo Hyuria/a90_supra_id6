@@ -177,15 +177,20 @@ bool readTyreOrder(char order[5]) {
     order[0]=0;
     FILE* f=fopen(kTyreOrderPath,"r");
     if (!f) return false;
-    char b[16]={0};
-    const size_t n=fread(b,1,sizeof b-1,f);
-    fclose(f);
-    unsigned used=0;
-    for (unsigned c=0;c<4;++c) {
-        if (c>=n || b[c]<'0' || b[c]>'3' || (used&(1u<<(b[c]-'0')))) return false;
-        used|=1u<<(b[c]-'0');
+    char b[4];
+    unsigned used=0, c=0;
+    int ch;
+    bool ok=true;
+    for (; ok && c<4 && (ch=fgetc(f))!=EOF; ++c) {
+        if (ch<'0' || ch>'3' || (used&(1u<<(ch-'0')))) ok=false;
+        else { used|=1u<<(ch-'0'); b[c]=static_cast<char>(ch); }
     }
-    for (size_t c=4;c<n;++c) if (!isspace(static_cast<unsigned char>(b[c]))) return false;
+    ok=ok && c==4;
+    // Whitespace only after the four digits, to the end of the file.
+    while (ok && (ch=fgetc(f))!=EOF) if (!isspace(ch)) ok=false;
+    if (ferror(f)) ok=false;
+    fclose(f);
+    if (!ok) return false;
     memcpy(order,b,4); order[4]=0;
     return true;
 }
@@ -233,7 +238,8 @@ class BoostDeck : public bmw::PluginApp {
     bd_tyre_frame tyre_;
     uint64_t tyre_received_;
     char banner_[256];
-    char c02_order_[5];   // "" until c02-order.txt names the C02 word for each corner
+    char c02_order_[5];
+    uint64_t tyre_launched_;  // reports sent before the current worker started are discarded   // "" until c02-order.txt names the C02 word for each corner
     bool wantTyres() const;
     void startTyres();
     void stopTyres();
@@ -279,7 +285,7 @@ public:
           cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0),
           cds_lines_(0), cds_probe_i_(0) {
         cds_last_[0] = 0;
-        banner_[0] = 0; c02_order_[0] = 0;
+        banner_[0] = 0; c02_order_[0] = 0; tyre_launched_ = 0;
         memset(&tyre_, 0, sizeof tyre_);
         resetDisplay();
     }
@@ -686,6 +692,11 @@ void BoostDeck::startTyres() {
     // Read at each start, so the attribution always matches the order the running worker uses.
     const char* args[]={kCollector,"--tyres",0,0,0};
     if (readTyreOrder(c02_order_)) { args[2]="--c02-order"; args[3]=c02_order_; }
+    // A new worker may run with a new order: nothing read under the old one may be shown under
+    // it. Drop the held frame and anything still queued, and accept only reports sent after now.
+    memset(&tyre_,0,sizeof tyre_); tyre_received_=0;
+    if (tyre_fd_>=0) { char junk[BD_TYRE_MAX_PACKET]; while (recv(tyre_fd_,junk,sizeof junk,0)>0) {} }
+    tyre_launched_=bd_mono_ms();
     tyres_=launch_logged(args,-1,TYRE_LOG_PATH);
     tyre_retry_at_=bd_mono_ms()+5000;
 }
@@ -702,7 +713,7 @@ void BoostDeck::pollTyres() {
         if (k<=0) break;
         bd_tyre_frame next;
         if (wantTyres() && !tyres_stopping_ && bd_tyre_parse(data,static_cast<size_t>(k),&next) &&
-            next.sent_ms && next.sent_ms<=bd_mono_ms() &&
+            next.sent_ms && next.sent_ms>=tyre_launched_ && next.sent_ms<=bd_mono_ms() &&
             (!tyre_received_ || next.sent_ms>=tyre_received_)) {
             tyre_=next; tyre_received_=next.sent_ms;
         }
