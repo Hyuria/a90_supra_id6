@@ -602,30 +602,27 @@ extraction table has 241 rows covering those 230 ids, 11 of them duplicates.
 registry entries** and **50 probed functions on `05.00`**, each with its reply. `CD0`, `CD1`,
 `C02` and `CFA` are not among those 50: they were measured in later sessions.
 
-**There is no advertised function count for `05.00`, and the two figures that have been quoted
-are both arithmetic on data that does not support either.** `run_scan` decodes a `FktID 000`
-reply as 12-bit ids packed three nibbles each, zero-padded to a byte boundary, with
-`count = bytes × 2 / 3` and a hard `ids[340]` cap. Applying that decoder to what is stored
-under `05.00|000`:
+**`05.00` advertises 113 functions; the “25 reports / 438 ids” reading was a parser bug
+(corrected 2026-12-02).** `run_scan` decodes a `FktID 000` reply as 12-bit ids packed three
+nibbles each, zero-padded to a byte boundary. The 25 lists stored under `05.00|000` are the
+function lists of about 25 *different* FBlocks: `--dump-ring` requests `FktID 000` right after a
+`BLK` line (`boost_deck_worker.c:1350–1356`), and the local parser (`tools/ringmap.py`, not in the
+repo) only tracks `FN` lines, so each block's list arrived while `cur` still held the previous
+block's last function and was filed under `05.00` by its “interleaved async report” rule. The
+first list (05.00's own) also landed there because `cur` was still empty. Checked: exactly one
+list (index 15) has 113 ids and it contains all 50 recorded `05.00` functions; the
+`001 A00 A02 C01 C02` list matches `02.00`, whose `C01` is the registry. The block-to-list
+assignment for the other lists is the research agent's matching of recorded keys, not re-checked
+one by one. The 438-id union and the “mutually inconsistent” finding are artefacts of the bug.
+In 05.00's real list, 37 ids are unnamed (28 never read, 8 answered NAK in the 2026-11-29 survey,
+`D10` read as `00000000ffffffffffff`) — agent's count. Most lists begin `003`; `02.00` begins `001`
+and `22.02` begins `002`; the meaning of that leading entry is unknown. Fix before the next walk:
+set `cur` on `BLK` lines and keep reply order.
 
-- the key holds **25 separate reports**, not one segmented reply;
-- 24 of the 25 decode as well-formed strictly ascending id lists, so the decoding is not in
-  doubt;
-- one of them is 170 bytes — exactly **113 ids**. That is the number `run_scan` printed;
-- the union of all 25 is **438 distinct ids**, which is where that figure came from;
-- the reports are not truncations of a common list. Only 1 of 25 is a subset of the largest,
-  mean pairwise overlap is 0.245, and the 113-id report holds 58 ids that appear in no other
-  report while missing 325 that do;
-- 438 ids could not arrive in one reply regardless: at 1.5 bytes each that is 657 bytes against
-  a 512-byte reply limit, and the decoder would cap at 340.
-
-So 113 is the content of one report and 438 is the union of 25 mutually inconsistent ones.
-Neither is what the block advertises, and the stored capture cannot settle it — `--scan 05.00`
-repeated on the car, reading the printed count, is what would.
-
-**Membership in those lists predicts nothing, and this is measured, not argued:** `CFA` appears
-in none of the 25 reports, and it answered on demand with a correct target pressure on all four
-corners. A function missing from every `000` reply can still be read.
+**The function list is not a complete inventory, measured:** `CFA`, `CD0`, `CD1`, `C02` and `228`
+are not in 05.00's 113-id list and all answered on demand; NBT-AAD also reads `621` and `626` from
+05.00 traffic (`linked/Supra-iDrive6-Android-Auto/milestone-7/src/car/vehicle.hpp:6–13`). Not
+listed does not mean absent.
 
 ---
 
@@ -1316,6 +1313,39 @@ search reports the repository is not in this session's scope.
 
 ## 13. Current status and open questions
 
+**Native ring and SOME/IP research (Claude research agent, 2026-12-02, offline only):**
+- **Device `0x5000` hosts the car-side FBlocks (strong inference):** `05.00`, `15.02` (MFL),
+  `15.0C`, `15.11`, `71.00`, `C0.01`, `C0.03`, `C0.05`–`C0.0A` (`C0.0A` `CD0` = ambient colour,
+  validated by NBT-AAD), `C9.00`, `CC.00`, `CD.03`, `D1.01`, `D1.48`, `DE.EC`, `DF.03`, `DF.05`,
+  `E0.01`, `E0.02`, `E2.01`, `E2.05`, `E2.06`, `E5.03` (iDrive controller), `E5.05`. Evidence: NBT-AAD
+  `most/msg.hpp:94`, `ptt.hpp`, `mfl.hpp`, `ambient_colour_observer.hpp:28–29`. **23 of these 28
+  were never reached by the walk.** The `0x10xx`/`0x20xx` devices are head-unit software (inferred
+  from known members: `0x2023` HMI, `0x2021` navigation, `0x101A` tuner, `0x203E/F` telephone,
+  `0x1016` AudioMaster, `0x1002` the `06.F0` tunnel). No public FBlock catalogue names an IAT or
+  gearbox-oil function (absence of evidence).
+- **IAT/ATF on the ring: low probability, not excluded (inference).** HmiMain3D's 230 `05.00` names
+  and CDS `engine.*` include neither; the remaining chances are the unreached `0x5000` blocks, the
+  unnamed `05.00` ids and unlisted-but-answering ids (as `CD0` is).
+- **`--dump-ring` is not UDS-free:** it runs DME `0x22` passes through `06.F0` before, during and
+  after the walk (`dump_did_pass`, `boost_deck_worker.c:1149–1172, 1342, 1379–1383`). For a
+  native-only session use per-block `--scan FB.INST`, `--mfn ….1` and `--listen`.
+- **SOME/IP-SD port verdict:** AUTOSAR PRS SOME/IP-SD R22-11 §5.1.3 PRS_SOMEIPSD_00601 requires SD
+  messages to be *sent* from SD_PORT (30490 by default), so the side tool's SD from another port was
+  itself non-conformant. No PRS rule requires a receiver to drop it; the likely mechanism is the
+  Socket Adaptor's best-match selection (SWS_SoAd_00680) dropping datagrams with no matching
+  connection (SWS_SoAd_00764) — inference; a configured-subscriber allowlist is not excluded. No
+  conformant second-port consumer exists; the only conformant route is the head unit's own SD
+  daemon config (a write). Risk: SD session/reboot state is keyed by IP (PRS_SOMEIPSD_00631), so a
+  side tool on `.119` shares state with the head unit's daemon. The SOME/IP side-tool route stays closed.
+- **Parked, read-only probe plan (not run; needs Henry's approval):** BoostDeck closed; `CB8`
+  control between every step; `--scan 05.00` (expect 113), `--mfn` on `CC3`, `C7B`, `22C`, `CE8`;
+  `--scan` on `CD.03`, `D1.01`, `D1.48`, `DE.EC`, `DF.03`, `DF.05`, `E0.01`, `E0.02`, `E2.01`,
+  `E2.05`, `E2.06`, `C9.00`, `CC.00`, `71.00`; then `--listen 05.00:30` and `--listen CD.03:30`.
+  Skip `E5.xx` and `15.xx` (registering their target might divert controller/MFL input —
+  inference). A candidate must be a 1–2 byte field decoding to a plausible, moving temperature,
+  confirmed against `12:581E` (IAT) or `18:6000` (ATF) across warm-up. Stop on two failed `CB8`
+  controls in a row, any head-unit behaviour change, or after about 15 min. Ops other than Get are never sent.
+
 **Added 2026-12-02:**
 - **Tyre tiles (section 6, branch `tyre-tiles`) await a parked car check:** `C02` corner order
   (then write `c02-order.txt`; until then tile pressures stay blank), MOST client coexistence with
@@ -1686,8 +1716,9 @@ it"; linked/idrive7-apps car_vitals) — whether the A90's vlan73 SOME/IP offers
 unknown; ID7 FES `displayBoostPressure` is a sport-display value, not a sensor. ID7 decodes
 `statusActualValueTorque2` as 12-bit, 0.5 Nm/bit, zero 2047 — corroborates `CD1`'s inherited
 0.5 Nm/bit (inference for the A90; zero point differs by one count). Negative-evidence limits: the
-ring dump stopped at 12.6 min with 71 blocks never probed; 296 unnamed ids and 165 named functions
-on 05.00 were never probed. **`--track` is not UDS-free** — each cycle sends 9 `0x22` reads to
+ring dump stopped at 12.6 min (it reached `BE.01`, block 47 of 111; 64 blocks, `C0.01`–`F0.01`,
+were never reached; `04.00`/`0F.00` returned nothing; `06.xx` are skipped by design). Corrected
+2026-12-02: 05.00 lists 113 ids, not several hundred (parser bug, §3). **`--track` is not UDS-free** — each cycle sends 9 `0x22` reads to
 0x12 via 06.F0 (`boost_deck_worker.c:1056–1068, 1195`); UDS-free modes are `--scan` (Get only),
 `--mfn ….1` and `--listen`. Stale in code: `gauge_core.c:135` cites a nonexistent
 `source/docs/ring/RING_DECODES.md`; `gauge_core.c:117–118` still asserts the HU "decodes the vehicle
@@ -1847,9 +1878,8 @@ only **50** `05.00` functions have a recorded data read (`21F` … `D12`, incl. 
 0F.00, 10.01, 15.xx, 20.00, 22.02, 23.03, 24.0C–24.90 (17 instances), 32.01, 40.01, 44.01,
 50.01–04, 51.01, 52.00, 54.00, 6F.01, 71.00, A0.01, BE.01, C0.01–0A, C1–CF, D1.01–D1.A0 (21
 instances), D3–DF, E0–EB, ED.01, F0.01) and essentially none of them has been read. The `05.00|000`
-registry lists several hundred function IDs against 230 names; a naive 3-hex split gives 424 IDs /
-359 unnamed, but that count is **approximate** (the report packs IDs with segment headers such as
-`001`/`002`/`003`, so a proper registry decode is needed before probing by ID). Already explored and
+data was misread: it holds ~25 FBlocks' function lists filed under 05.00 by a parser bug; 05.00's
+own list is 113 IDs, 37 unnamed (§3, corrected 2026-12-02). Already explored and
 excluded: `40.01` fkt `C16` matched IAT across ~88,000 candidate fields but never changed (a
 lookalike, `boost_deck_worker.c`). What each FBlock is (engine/powertrain vs audio/telephony) is
 not yet known locally — that is the catalog lookup still to do.
