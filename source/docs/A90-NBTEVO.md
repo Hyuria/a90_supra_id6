@@ -830,6 +830,11 @@ pressure fills the bar or dial.
   eight PNGs and retained all 968 existing entries byte-for-byte. Host tests passed for tyre-only
   launch masks, unit formatting and stale halves. A fresh MOST reply timestamps the read by the
   worker. It does not establish the age of the sensor sample inside the head unit.
+- **NBT1 parser hardening (Codex finding at 216cc3a, fixed after 75cdfdb):** 216cc3a accepted
+  signed numeric fields run together without a separator and a valid half whose age exceeded
+  `sent_ms`; the worker never emits either. The parser now requires whitespace before every field,
+  accepts only plain decimal (no `+`, exponent, hex, inf/nan) and rejects a valid half older than
+  its own send clock. Negative control: the new refusal cases abort `test-core` on the old parser.
 
 ---
 

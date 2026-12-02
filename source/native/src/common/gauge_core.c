@@ -409,25 +409,40 @@ int bd_tyre_encode(const bd_tyre_frame *f, char *out, size_t len) {
    and *out untouched unless the whole message is good. Ranges match bd_decode_ring's gates
    (psi 1..80, C -39..150) so a value the decoder would refuse cannot arrive by this route;
    0 is accepted for a set that is not valid, which is what the worker sends then. */
+/* Each numeric field needs at least one whitespace before it, so two fields cannot run
+   together ("34+36", "34-1"), and is plain decimal: no sign but a leading '-' on reals, no
+   exponent, hex, inf or nan. */
+static int tyre_gap(char **cursor) {
+    char *p = *cursor;
+    if (!isspace((unsigned char)*p)) return 0;
+    while (isspace((unsigned char)*p)) ++p;
+    *cursor = p;
+    return 1;
+}
+
 static int tyre_uint(char **cursor, unsigned long long max, unsigned long long *out) {
     char *p = *cursor, *end;
     unsigned long long u;
-    while (isspace((unsigned char)*p)) ++p;
-    if (*p < '0' || *p > '9') return 0;
+    if (!tyre_gap(&p) || *p < '0' || *p > '9') return 0;
     errno = 0;
     u = strtoull(p, &end, 10);
-    if (end == p || errno || u > max) return 0;
+    if (end == p || errno || u > max || (*end && !isspace((unsigned char)*end))) return 0;
     *out = u;
     *cursor = end;
     return 1;
 }
 
 static int tyre_real(char **cursor, double lo, double hi, double *out) {
-    char *p = *cursor, *end;
+    char *p = *cursor, *q, *end;
     double v;
-    while (isspace((unsigned char)*p)) ++p;
+    int digits = 0;
+    if (!tyre_gap(&p)) return 0;
+    q = p + (*p == '-');
+    while (*q >= '0' && *q <= '9') { ++q; ++digits; }
+    if (*q == '.') for (++q; *q >= '0' && *q <= '9'; ++q) ++digits;
+    if (!digits || (*q && !isspace((unsigned char)*q))) return 0;
     v = strtod(p, &end);
-    if (end == p || !isfinite(v) || v < lo || v > hi) return 0;
+    if (end != q || !isfinite(v) || v < lo || v > hi) return 0;
     *out = v;
     *cursor = end;
     return 1;
@@ -441,7 +456,7 @@ int bd_tyre_parse(const char *data, size_t len, bd_tyre_frame *out) {
     unsigned i;
     if (!data || !out || len < 5 || len >= sizeof b || memchr(data, 0, len)) return 0;
     memcpy(b, data, len); b[len] = 0;
-    if (memcmp(b, "NBT1", 4) || !isspace((unsigned char)b[4])) return 0;
+    if (memcmp(b, "NBT1", 4)) return 0;
     memset(&f, 0, sizeof f);
     p = b + 4;
     if (!tyre_uint(&p, UINT32_MAX, &u)) return 0;
@@ -462,6 +477,9 @@ int bd_tyre_parse(const char *data, size_t len, bd_tyre_frame *out) {
         if ((f.valid & 1u) && f.psi[i] < 1.0) return 0;
         if ((f.valid & 2u) && f.celsius[i] < -39.0) return 0;
     }
+    /* A read cannot predate the clock it is measured on: such an age is not a sample time. */
+    for (i = 0; i < 2; ++i)
+        if ((f.valid & (1u << i)) && f.age_ms[i] > f.sent_ms) return 0;
     *out = f;
     return 1;
 }

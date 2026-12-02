@@ -175,14 +175,14 @@ static void test_tyres(void) {
     int n;
     bd_frame frame;
     memset(&f, 0, sizeof f);
-    f.seq = 7; f.valid = 3; f.sent_ms = 123456;
+    f.seq = 7; f.valid = 3; f.sent_ms = 1234567;
     f.psi[0] = 34.0; f.psi[1] = 36.0; f.psi[2] = 36.0; f.psi[3] = 34.0;
     f.celsius[0] = 59; f.celsius[1] = 54; f.celsius[2] = 52; f.celsius[3] = 48;
     f.age_ms[0] = 120; f.age_ms[1] = 999999;
     n = bd_tyre_encode(&f, b, sizeof b);
-    assert(n > 0 && !strcmp(b, "NBT1 7 3 123456 34.0 36.0 36.0 34.0 59.0 54.0 52.0 48.0 120 999999\n"));
+    assert(n > 0 && !strcmp(b, "NBT1 7 3 1234567 34.0 36.0 36.0 34.0 59.0 54.0 52.0 48.0 120 999999\n"));
     assert(bd_tyre_parse(b, (size_t)n, &g));
-    assert(g.seq == 7 && g.valid == 3 && g.sent_ms == 123456 && g.psi[1] == 36.0 &&
+    assert(g.seq == 7 && g.valid == 3 && g.sent_ms == 1234567 && g.psi[1] == 36.0 &&
            g.celsius[3] == 48.0 && g.age_ms[0] == 120 && g.age_ms[1] == 999999);
     /* Freshness: per set, from age at send plus time since receipt. */
     assert(bd_tyre_fresh(&g, 0, 0) && bd_tyre_fresh(&g, 0, BD_TYRE_STALE_MS - 121));
@@ -202,10 +202,20 @@ static void test_tyres(void) {
     REFUSE("NBT1 1 1 5 34 36 0.5 34 0 0 0 0 0 0\n");                   /* valid psi < 1 */
     REFUSE("NBT1 1 3 5 34 36 36 nan 59 54 52 48 0 0\n");               /* not finite */
     REFUSE("NBT1 1 3 5 34 36 36 34 59 54 52 48 0 1000000\n");          /* age cap */
+    REFUSE("NBT1 1 3 5 34 36 36+34 59 54 52 48 0 0\n");                /* fields run together */
+    REFUSE("NBT1 1 3 5 34 36 36 34 59 54 52-48 0 0\n");                /* fields run together */
+    REFUSE("NBT1 1 3 5 34 36 36 +34 59 54 52 48 0 0\n");               /* explicit plus */
+    REFUSE("NBT1 1 3 5 34 36 36 3e1 59 54 52 48 0 0\n");               /* exponent */
+    REFUSE("NBT1 1 3 5 34 36 36 0x22 59 54 52 48 0 0\n");              /* hex */
+    REFUSE("NBT1 1 3 5 34 36 36 . 59 54 52 48 0 0\n");                 /* no digits */
+    REFUSE("NBT1 1 3 5x 34 36 36 34 59 54 52 48 0 0\n");               /* junk after uint */
+    REFUSE("NBT11 3 5 34 36 36 34 59 54 52 48 0 0\n");                 /* no gap after tag */
+    REFUSE("NBT1 1 1 9 30 30 30 30 0 0 0 0 10 999999\n");              /* psi age > sent */
+    REFUSE("NBT1 1 2 9 0 0 0 0 59 54 52 48 999999 10\n");              /* temp age > sent */
     REFUSE("NBT1");
 #undef REFUSE
     /* A set the worker never read travels as zeros with its bit clear: accepted. */
-    assert(bd_tyre_parse("NBT1 2 1 9 30 30 30 30 0 0 0 0 10 999999", 39, &g) && g.valid == 1);
+    assert(bd_tyre_parse("NBT1 2 1 90000 30 30 30 30 0 0 0 0 10 999999", 43, &g) && g.valid == 1);
     /* Tyre IDs: last, contiguous, never fresh in a collector frame, pressure units. */
     assert((unsigned)BD_FRAME_COUNT == (unsigned)BD_TIRE_FL && (unsigned)BD_COUNT == (unsigned)BD_FRAME_COUNT + 4u && (unsigned)BD_FRAME_COUNT < 32u);
     assert(bd_is_tyre(BD_TIRE_FL) && bd_is_tyre(BD_TIRE_RR) && !bd_is_tyre(BD_THROTTLE_TARGET) &&
