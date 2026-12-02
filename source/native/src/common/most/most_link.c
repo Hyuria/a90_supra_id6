@@ -284,46 +284,53 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     static uint8_t inner[MOST_INNER_MAX];   /* static: small DSI thread stack; reports are serialized */
     size_t ilen = 0;
     enum uds_result r;
-    /* Filtered or not is decided under g_mu: most_get_fn sets and clears the capture under it,
-       so a reply racing its timeout is classified against one consistent state. */
-    pthread_mutex_lock(&g_mu);
-    if (g_probe && g_probe_fkt) {
-        if (op == 0x0C && (0x1000u | fkt) == g_probe_fkt && g_probe_seen == 0) {
-            if (g_probe_out && g_probe_out_len) {
+    /* Which capture a report belongs to -- filtered Get, any-report probe, or neither -- is
+       decided and acted on in one hold of g_mu: most_get_fn and most_probe_fn arm and clear
+       the capture under it, so a report cannot be classified against one state and copied
+       under another. Only the probe's text is written after the lock is released. */
+    {
+        int generic = 0;
+        pthread_mutex_lock(&g_mu);
+        if (g_probe && g_probe_fkt) {
+            if (op == 0x0C && (0x1000u | fkt) == g_probe_fkt && g_probe_seen == 0) {
+                if (g_probe_out && g_probe_out_len) {
+                    size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;
+                    if (cp) memcpy(g_probe_out, p, cp);
+                    *g_probe_out_len = cp;
+                }
+                g_probe_seen = 1;
+                wake();
+            }
+            pthread_mutex_unlock(&g_mu);
+            return;
+        }
+        if (g_probe) {
+            if (g_probe_seen == 0 && g_probe_out && g_probe_out_len) {
                 size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;
                 if (cp) memcpy(g_probe_out, p, cp);
                 *g_probe_out_len = cp;
             }
-            g_probe_seen = 1;
+            g_probe_seen++;
             wake();
+            generic = 1;
         }
         pthread_mutex_unlock(&g_mu);
-        return;
-    }
-    pthread_mutex_unlock(&g_mu);
-    if (g_probe) {
-        /* One write, not one per byte. The caller prints its own lines from another thread onto
-           the same unbuffered stream, and fprintf is not atomic, so a payload emitted a byte at
-           a time gets cut in half by whatever the other thread writes next. A ring walk produced
-           exactly that, and a spliced payload is indistinguishable from a short one. */
-        static char line[1200];
-        size_t k, used = 0;
-        used = (size_t)snprintf(line, sizeof line, "[probe] fkt=%03X op=%X len=%u p=",
-                                (unsigned)fkt, (unsigned)op, (unsigned)n);
-        for (k = 0; k < n && k < 512 && used + 3 < sizeof line; k++)
-            used += (size_t)snprintf(line + used, sizeof line - used, "%02x", p[k]);
-        snprintf(line + used, sizeof line - used, "%s\n", n > 512 ? "..." : "");
-        fputs(line, stderr);
-        pthread_mutex_lock(&g_mu);
-        if (g_probe_seen == 0 && g_probe_out && g_probe_out_len) {
-            size_t cp = n < g_probe_out_cap ? n : g_probe_out_cap;
-            if (cp) memcpy(g_probe_out, p, cp);
-            *g_probe_out_len = cp;
+        if (generic) {
+            /* One write, not one per byte. The caller prints its own lines from another thread
+               onto the same unbuffered stream, and fprintf is not atomic, so a payload emitted
+               a byte at a time gets cut in half by whatever the other thread writes next. A ring
+               walk produced exactly that, and a spliced payload is indistinguishable from a
+               short one. */
+            static char line[1200];
+            size_t k, used = 0;
+            used = (size_t)snprintf(line, sizeof line, "[probe] fkt=%03X op=%X len=%u p=",
+                                    (unsigned)fkt, (unsigned)op, (unsigned)n);
+            for (k = 0; k < n && k < 512 && used + 3 < sizeof line; k++)
+                used += (size_t)snprintf(line + used, sizeof line - used, "%02x", p[k]);
+            snprintf(line + used, sizeof line - used, "%s\n", n > 512 ? "..." : "");
+            fputs(line, stderr);
+            return;
         }
-        g_probe_seen++;
-        wake();
-        pthread_mutex_unlock(&g_mu);
-        return;
     }
     (void)op;
     pthread_mutex_lock(&g_mu);

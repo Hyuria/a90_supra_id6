@@ -818,9 +818,14 @@ pressure fills the bar or dial.
 - **Hardening after Codex review (2026-12-02):** the tyre worker registers its own request-`0x0F`
   name `tyredeck` (216cc3a reused `boostdeck`); it exits when its parent dies; `--c02-order`
   (four digits, the C02 word index for FL, FR, RL, RR, e.g. `0231`) remaps pressures without a
-  rebuild, default `0123`. Until the order is verified, pressure warnings still fire on the worst
-  tyre but name no corner (`kTyrePressureCornersVerified = false`); the tiles still show C02 word
-  0–3 as FL/FR/RL/RR. The capture filter is now classified under `g_mu`. The chime logs to
+  rebuild, default `0123`. **Pressure is attributed to corners only from a recorded order:** the
+  plugin reads `/var/opt/hmi/data/ID5/Plugins/BoostDeck/c02-order.txt` (four digits, the C02 word
+  for FL, FR, RL, RR) at each worker start and passes it as `--c02-order`. Without a valid file the
+  tiles show `-- / <temp>` (pressure blank, no fill) and the pressure warnings fire on the worst
+  tyre without naming a corner; temperatures and the tyre-temperature warning are unaffected
+  (C09 is verified). The file is written only after the parked capture settles the order. Every
+  probe capture (filtered and any-report) is now classified and copied in one hold of `g_mu`; only
+  the probe text is printed after release. The chime logs to
   `/fs/ram5/boostdeck-tone.log`, so it no longer truncates the collector log. A tyre-only layout no
   longer re-reads gateway/transport config every tick.
 - **Independent offline check (Codex, 2026-12-02, 216cc3a):** QNX 6.5 GCC 4.4.2 built the ARM
@@ -1309,8 +1314,9 @@ search reports the repository is not in this session's scope.
 ## 13. Current status and open questions
 
 **Added 2026-12-02:**
-- **Tyre tiles (section 6, branch `tyre-tiles`) await a parked car check:** `C02` corner order,
-  MOST client coexistence with the collector, label fit and glyph, alarms.
+- **Tyre tiles (section 6, branch `tyre-tiles`) await a parked car check:** `C02` corner order
+  (then write `c02-order.txt`; until then tile pressures stay blank), MOST client coexistence with
+  the collector, label fit and glyph, alarms.
 
 **Added 2026-11-29 evening:**
 - **Transport is chosen per collector, but reachability and latency differ per route:** gearbox

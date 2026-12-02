@@ -7,6 +7,7 @@
 #include "diagnostic_gateway.h"
 #include "boost_preferences.h"
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -165,6 +166,30 @@ const unsigned kCdsCandidateCount = sizeof kCdsCandidates / sizeof kCdsCandidate
 /* "27 PSI / 100\260F": pressure in the selected pressure unit -- PSI in capitals, as the
    tile was specified; bar to one decimal, kPa whole -- then the temperature in the selected
    temperature unit with the degree sign. A side whose set has gone stale shows "--". */
+/* The C02 word for each corner (FL, FR, RL, RR) as four digits, e.g. "0231", written once a
+   parked capture against the stock tyre page has settled it (A90-NBTEVO.md section 6). With
+   no valid file the pressures are not attributed to corners at all: the tiles show "--" for
+   pressure and the pressure warnings fire on the worst tyre without naming one. The order
+   in a build is not evidence; this file is the recorded result of that capture. */
+const char kTyreOrderPath[]="/var/opt/hmi/data/ID5/Plugins/" "BoostDeck" "/c02-order.txt";
+
+bool readTyreOrder(char order[5]) {
+    order[0]=0;
+    FILE* f=fopen(kTyreOrderPath,"r");
+    if (!f) return false;
+    char b[16]={0};
+    const size_t n=fread(b,1,sizeof b-1,f);
+    fclose(f);
+    unsigned used=0;
+    for (unsigned c=0;c<4;++c) {
+        if (c>=n || b[c]<'0' || b[c]>'3' || (used&(1u<<(b[c]-'0')))) return false;
+        used|=1u<<(b[c]-'0');
+    }
+    for (size_t c=4;c<n;++c) if (!isspace(static_cast<unsigned char>(b[c]))) return false;
+    memcpy(order,b,4); order[4]=0;
+    return true;
+}
+
 void tyreLabel(const BoostPreferences& prefs, unsigned signal, bool have_p, double psi,
                bool have_t, double celsius, char* out, size_t size) {
     char p[32], t[32];
@@ -208,6 +233,7 @@ class BoostDeck : public bmw::PluginApp {
     bd_tyre_frame tyre_;
     uint64_t tyre_received_;
     char banner_[256];
+    char c02_order_[5];   // "" until c02-order.txt names the C02 word for each corner
     bool wantTyres() const;
     void startTyres();
     void stopTyres();
@@ -253,7 +279,7 @@ public:
           cds_oil_(0), cds_coolant_(0), cds_oil_ms_(0), cds_coolant_ms_(0),
           cds_lines_(0), cds_probe_i_(0) {
         cds_last_[0] = 0;
-        banner_[0] = 0;
+        banner_[0] = 0; c02_order_[0] = 0;
         memset(&tyre_, 0, sizeof tyre_);
         resetDisplay();
     }
@@ -563,10 +589,6 @@ void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
         ALARM_OIL_PRESSURE, ALARM_TYRE_LOW, ALARM_COOLANT, ALARM_OIL_TEMP,
         ALARM_TYRE_TEMP, ALARM_TYRE_HIGH, ALARM_IAT
     };
-    /* C02 word order is unverified on the car (A90-NBTEVO.md section 6): a pressure warning
-       still fires on the worst tyre, but names no corner until a parked capture confirms the
-       mapping. Temperatures (C09) are verified FL/FR/RL/RR. */
-    static const bool kTyrePressureCornersVerified=false;
     static const char* const corner[4]={"FL","FR","RL","RR"};
     const uint64_t tyre_elapsed=tyre_received_ ? now-tyre_received_ : static_cast<uint64_t>(BD_TYRE_STALE_MS);
     unsigned mask=0, corners[ALARM_COUNT]={0};
@@ -599,7 +621,7 @@ void BoostDeck::updateAlerts(uint64_t now, uint64_t elapsed) {
                 for (unsigned c=0;c<4;++c) {
                     if (i==ALARM_TYRE_LOW ? v[c]<value : v[c]>value) value=v[c];
                     if (option && (i==ALARM_TYRE_LOW ? v[c]<threshold : v[c]>=threshold) &&
-                        (which || kTyrePressureCornersVerified))
+                        (which || c02_order_[0]))
                         corners[i]|=1u<<c;
                 }
             }
@@ -661,7 +683,9 @@ void BoostDeck::stopTyres() {
 
 void BoostDeck::startTyres() {
     if (tyres_>0 || bd_mono_ms()<tyre_retry_at_) return;
-    const char* args[]={kCollector,"--tyres",0};
+    // Read at each start, so the attribution always matches the order the running worker uses.
+    const char* args[]={kCollector,"--tyres",0,0,0};
+    if (readTyreOrder(c02_order_)) { args[2]="--c02-order"; args[3]=c02_order_; }
     tyres_=launch_logged(args,-1,TYRE_LOG_PATH);
     tyre_retry_at_=bd_mono_ms()+5000;
 }
@@ -946,7 +970,8 @@ void BoostDeck::refresh() {
             /* Pressure drives the bar or dial; the label carries both readings. */
             const unsigned c=bd_tyre_corner(signal);
             const uint64_t te=tyre_received_ ? now-tyre_received_ : static_cast<uint64_t>(BD_TYRE_STALE_MS);
-            const bool have_p=tyre_received_ && bd_tyre_fresh(&tyre_,0,te);
+            // Pressure is shown per corner only with a recorded C02 order (readTyreOrder).
+            const bool have_p=c02_order_[0] && tyre_received_ && bd_tyre_fresh(&tyre_,0,te);
             const bool have_t=tyre_received_ && bd_tyre_fresh(&tyre_,1,te);
             tyreLabel(preferences_,signal,have_p,tyre_.psi[c],have_t,tyre_.celsius[c],label,sizeof label);
             if (have_p) {
