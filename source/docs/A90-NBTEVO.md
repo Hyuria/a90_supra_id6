@@ -22,6 +22,23 @@ the outcome.
 
 ## 1. The open problem
 
+**Owner drive observation, 2026-12-01.** With the hub initially attached, oil and coolant
+were visible and other BoostDeck values flickered. Henry detached the wheel hub at a stop.
+He reports all fields returned about 5–10 s later. He reattached the hub and reported that
+all fields remained populated and updated for the remaining 5–10 minutes of the ride.
+No physical OBD dongle removal or app restart was reported. No synchronized packet or
+collector capture accompanies the report. The reported persistence exceeds the documented
+45 s temperature hold, and the owner saw values update. This supports testing recovery that
+persists after reattachment. It does not identify what changed or establish that a hub
+cycle always restores access.
+
+For a parked repeat, keep BoostDeck open and the OBD dongle inserted. Collect loopback
+`NBG7` frames and collector PID/transport/log before detaching, while detached, and after
+reattaching and leaving the display open for several minutes. Record the transition times.
+Compare new sample timestamps per signal, including IAT and EGS oil, against the hub state
+and any collector restart or ECU park/recovery. A hub/dongle transition, a gateway state
+change, and a collector state change remain candidate explanations.
+
 **Design goal: BoostDeck should work with the Zestek wheel hub attached to its quick-release
 base and the Zestek OBD dongle plugged in.** Henry usually leaves the hub attached. Record hub
 attachment and dongle insertion separately when testing (section 8). Henry's stated preference
@@ -1623,7 +1640,7 @@ leads; the calling ABI and registered interfaces have not been verified.
 The extracted `HmiMain3D` catalogue has 230 distinct named FBlock `05.00` functions,
 and the retained ring dump has 111 registered block/instance pairs and 50 probed
 `05.00` functions (canonical `source/docs/ring/fblock05_functions.json`, `ring_map.json`).
-`05.00:228` (`GearBox`) is named in firmware and has no retained reply. `CC2`
+`05.00:228` (`GearBox`) is named in firmware; it had no retained reply before 2026-11-30 22:31, when job `001-native-228-cb8` read `op C len 1 p=03` while parked (`hu-logs/001-native-228-cb8.log:14–15`), interpreted as gear P (see the native-session paragraph). `CC2`
 (`CGearIndicator`) returned `00`; `CB8` supplies oil and coolant. No named member
 establishes IAT or ATF. A parked, read-only `228` Get with `CB8` as control can
 test whether `228` has a payload to investigate. A name or one response cannot
