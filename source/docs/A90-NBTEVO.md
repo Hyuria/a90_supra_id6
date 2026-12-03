@@ -780,7 +780,16 @@ worker in `9563148`, `-1` drops the link, `-3` is the counted unanswered result,
 is a temporary busy result excluded from parking. The lower-level link can return `-2`
 for an inner negative response and uses `last_busy` to qualify a `-3` (section 1).
 
-### BoostDeck tyre tiles (branch `tyre-tiles`, 2026-12-02, host-tested, not yet on the car)
+### BoostDeck tyre tiles (branch `tyre-tiles`, installed on the car 2026-12-02 as build `a8cbc4b`)
+
+**Installed 2026-12-02 22:44 (parked, Henry's approval):** `libBoostDeck.so` 137,421 B
+`8f5dd657…`, `boostdeck-collector-qnx` 93,574 B `0a9226a5…`, `BoostDeck.xml` 85,903 B `6e88557e…`,
+`BoostDeck_ALL_Images.zip` 557,363 B `8a8b5d95…`; installed concatenation re-read and hashed
+`9aa392c7…d602`. The previous (Nov 30) files are kept as `*.pre-tyre`; the Nov 21 originals stay
+as `*.base`. Restarted with `/opt/car/bin/OnOffDSICommander appreset`, run on the Jacinto, where
+it exists locally; SSH dropped about 15 s later. The unit has no `sync` binary. On-car checks
+(corner order, coexistence, fit, glyph, alarms) are still to do.
+
 
 Four selectable tiles `FL TIRE`, `FR TIRE`, `RL TIRE`, `RR TIRE` show pressure and temperature
 as one value, e.g. `27 PSI / 100°F` (bar to 1 decimal, kPa whole; `--` for a stale side). The
