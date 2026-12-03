@@ -43,7 +43,7 @@ The Diesel profile uses `01 05` coolant, `01 0F` intake air, `01 23` direct-inje
 
 ## BoostDeck tyre tiles
 
-`FL TIRE`, `FR TIRE`, `RL TIRE` and `RR TIRE` read the car's own tyre-pressure system over the MOST ring (FBlock `05.00`: `C02` pressure in 0.1 psi, `C09` temperature as °F + 40), not the diagnostic bus, so they need no DME or OBD session. Each tile shows both values, e.g. `27 PSI / 100°F`. The tyre low, tyre high and tyre temperature alerts in Settings apply to all four corners. Which pressure word belongs to which corner is still to be confirmed on the car. Until `c02-order.txt` in the plugin's data folder records that order, the tiles show temperature only and a pressure warning does not name a corner ([A90-NBTEVO.md](A90-NBTEVO.md), section 6).
+`FL TIRE`, `FR TIRE`, `RL TIRE` and `RR TIRE` read the car's own tyre-pressure system over the MOST ring (FBlock `05.00`: `C02` pressure in 0.1 psi, `C09` temperature as °F + 40), not the diagnostic bus, so they need no DME or OBD session. Each tile shows pressure then temperature, e.g. `34/43°F` (the HMI value font is fixed, and the longer `34 PSI / 109°F` overflowed the tile). The tyre low, tyre high and tyre temperature alerts in Settings apply to all four corners. Which pressure word belongs to which corner is still to be confirmed on the car. Until `c02-order.txt` in the plugin's data folder records that order, the tiles show temperature only and a pressure warning does not name a corner ([A90-NBTEVO.md](A90-NBTEVO.md), section 6).
 
 
 ## MHD+ setting display

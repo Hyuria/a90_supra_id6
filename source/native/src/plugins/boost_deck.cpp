@@ -195,20 +195,23 @@ bool readTyreOrder(char order[5]) {
     return true;
 }
 
+/* "34/109\260F": pressure without its unit, then temperature with its degree unit (Henry,
+   2026-12-02). The HMI draws the value in a fixed font that ignores markup, and
+   "34 PSI / 109\260F" overflowed the tile on the car. Units follow the BoostDeck settings
+   (psi/bar/kPa, F/C); "--" for a stale side. */
 void tyreLabel(const BoostPreferences& prefs, unsigned signal, bool have_p, double psi,
                bool have_t, double celsius, char* out, size_t size) {
     char p[32], t[32];
     if (!have_p && !have_t) { snprintf(out,size,"--"); return; }
     if (have_p) {
         const unsigned units=prefs.units(signal);
-        snprintf(p,sizeof p,"%.*f %s",units==1 ? 1 : 0,bd_display_selected(signal,psi,units),
-                 units==0 ? "PSI" : bd_unit_selected(signal,units));
+        snprintf(p,sizeof p,"%.*f",units==1 ? 1 : 0,bd_display_selected(signal,psi,units));
     } else snprintf(p,sizeof p,"--");
     if (have_t) {
         const int metric=prefs.choice[BOOST_TEMPERATURE]!=0;
         snprintf(t,sizeof t,"%.0f%s",bd_display_value(BD_IAT,celsius,metric),bd_unit(BD_IAT,metric));
     } else snprintf(t,sizeof t,"--");
-    snprintf(out,size,"%s / %s",p,t);
+    snprintf(out,size,"%s/%s",p,t);
 }
 
 }

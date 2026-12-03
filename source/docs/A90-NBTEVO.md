@@ -792,8 +792,10 @@ it exists locally; SSH dropped about 15 s later. The unit has no `sync` binary. 
 
 
 Four selectable tiles `FL TIRE`, `FR TIRE`, `RL TIRE`, `RR TIRE` show pressure and temperature
-as one value, e.g. `27 PSI / 100°F` (bar to 1 decimal, kPa whole; `--` for a stale side). The
-pressure fills the bar or dial.
+as one value, `34/43°F`: pressure without its unit, then temperature with its unit (bar to 1
+decimal, kPa whole; `--` for a stale side). The first format, `34 PSI / 109°F`, overflowed the
+tile on the car (2026-12-02): the HMI draws the value in a fixed font that ignores markup, so
+only shorter text helps. The pressure fills the bar or dial.
 
 - **Source:** native MOST FBlock `05.00`, not diagnostics: `C02` (psi = raw/10) and `C09`
   (°F = raw−40, corrected 2026-12-02), section 3. A separate worker process, `boost_deck_worker --tyres [PERIOD_MS]`
