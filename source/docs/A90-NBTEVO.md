@@ -1068,10 +1068,16 @@ all been seen — so do not treat it as fixed. The tunnel target is device `0x10
 
 **Display: 1280 x 480**, read 2026-11-29 from
 `on -f hu-omap /opt/sys/bin/LayerManagerControl get screen 0`, which reports screen 0 with
-`resolution: x=1280, y=480` and a hardware layer count of 0.
+`resolution: x=1280, y=480` and a hardware layer count of 0. Re-read 2026-12-02 (same result); the
+tool needs `LD_LIBRARY_PATH=/opt/sys/lib:/usr/lib:/lib` inside `sh -c`, or it fails with
+`ldd:FATAL: Could not load library libilmClient.cpp-ne.so.1`. There is no `head` on this unit.
 
-**Firmware pair: `NBTevo_X20511I`, confirmed 2026-11-28.** The two framework libraries read off
-this unit hash to
+**Firmware code `NBTevo_T20454I`; framework pair identical to the audited X20511I pair.**
+`/etc/nbt_version.txt` (Jacinto) and `/opt/sys/etc/nbt_version.txt` (OMAP) both read
+`NBTevo_T20454I` (2026-12-02; also recorded 2026-11-16 in `native/BUILD_PREP.md`). Earlier text
+here called the unit X20511I; that name belongs to the framework pair, not to this unit's firmware
+code. The two framework libraries in `/opt/hmi/ID5/lib` hash to (re-checked 2026-12-02 by a
+read-only download, concatenation SHA-256 `d900a426…0fce`, 147,068 bytes)
 
 | library | bytes | SHA-256 |
 |---|---|---|
