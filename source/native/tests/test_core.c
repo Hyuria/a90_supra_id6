@@ -139,15 +139,19 @@ static void test_ring_decodes(void) {
     assert(fabs(v[0]-37)<1e-9 && fabs(v[3]-37)<1e-9);
 
     /* C09 CTyreTemperature, measured: four of four against the HMI, all four distinct, which
-       is what rules out a slot or byte-order error that identical corners could not. */
+       is what rules out a slot or byte-order error that identical corners could not. The HMI
+       shows raw - 40 in degrees F (59/54/52/48 F on 2026-11-25; 43 F for raw 83 on 2026-12-02). */
     assert(bd_decode_ring(0xC09,(const unsigned char[]){0x00,0x63,0x00,0x5e,
                                                         0x00,0x5c,0x00,0x58},8,v,4)==4);
-    assert(v[0]==59 && v[1]==54 && v[2]==52 && v[3]==48);
-    assert(bd_decode_ring(0xC09,(const unsigned char[]){0x00,0xbe,0x00,0x01,
+    assert(fabs(v[0]-15.0)<1e-9 && fabs(v[1]-(22/1.8))<1e-9 &&
+           fabs(v[2]-(20/1.8))<1e-9 && fabs(v[3]-(16/1.8))<1e-9);   /* 59/54/52/48 F */
+    assert(bd_decode_ring(0xC09,(const unsigned char[]){0x00,0x53,0,0x53,0,0x53,0,0x51},8,v,4)==4);
+    assert(fabs(v[0]*1.8+32-43)<1e-9 && fabs(v[3]*1.8+32-41)<1e-9);     /* 2026-12-02: 43/41 F */
+    assert(bd_decode_ring(0xC09,(const unsigned char[]){0x01,0x56,0x00,0x01,
                                                         0x00,0x5c,0x00,0x58},8,v,4)==4);
-    assert(v[0]==150 && v[1]==-39);                          /* both gates, inclusive */
-    ring_rejects(0xC09,(const unsigned char[]){0x00,0xbf,0x00,0x5e,
-                                               0x00,0x5c,0x00,0x58},8,4);   /* 151 C */
+    assert(fabs(v[0]-150)<1e-9 && v[1] > -39.5 && v[1] < -39.4);  /* both gates, inclusive */
+    ring_rejects(0xC09,(const unsigned char[]){0x01,0x57,0x00,0x5e,
+                                               0x00,0x5c,0x00,0x58},8,4);   /* 150.6 C */
     ring_rejects(0xC09,(const unsigned char[]){0xff,0xff,0x00,0x5e,
                                                0x00,0x5c,0x00,0x58},8,4);
     ring_rejects(0xC09,(const unsigned char[]){0,0,0,0,0,0,0,0},8,4);       /* all zero */

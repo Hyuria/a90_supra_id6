@@ -64,7 +64,7 @@ static void *ring_walk_server(void *arg)
 }
 
 /* "tyres" / "tyres-crossed": the Vehicle block answers Gets of C02 (pressures 34.0, 36.0, 36.0,
-   34.0 psi) and C09 (temperatures 59, 54, 52, 48 C) -- the values measured on the car. In
+   34.0 psi) and C09 (temperatures 59, 54, 52, 48 F) -- the values measured on the car. In
    "tyres-crossed" every C02 Get is answered by a C09 report first and the C02 report second,
    both 8 bytes, which is what a reader that takes "the first report" gets wrong. Replies go
    out from this thread, never from the send hook, which runs under the client's send lock. */

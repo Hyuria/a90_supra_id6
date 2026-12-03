@@ -120,7 +120,10 @@ int bd_decode_obd(unsigned pid, const unsigned char *p, size_t n, double *out) {
 
    PROVENANCE, per function, because it differs and the difference matters:
      CB8, C09   measured 2026-11-25. CB8's 105/111 C agreed with an independent CDS reading;
-                C09 matched the HMI's own tyre display on all four corners.
+                C09 matched the HMI's own tyre display on all four corners -- in DEGREES F:
+                raw - 40 equals the number the HMI shows with its unit set to F. It was
+                recorded as C until 2026-12-02, when the tiles read 109 F against the HMI's
+                43 F (raw 83) on a cold night; corrected to C = (raw - 72) / 1.8.
      C02, CFA   measured 2026-11-27, same-moment exact against the HMI (34.0/36.0/36.0/34.0).
      CD0, CD1   measured 2026-11-27 on this car: CD0 streamed 31 reports from a single Get,
                 672-689 rpm at idle and up to 2982 rpm revving; CD1 read +147 Nm mid-pull,
@@ -212,8 +215,9 @@ int bd_decode_ring(unsigned fkt, const unsigned char *p, size_t n, double *out, 
     case 0xCFA:   /* CTargetTyrePressure, same encoding. Reads identically on all four
                      corners, which is how a setpoint behaves rather than a measurement. */
         return ring_u16x4(p, n, out, cap, 0.1, 0.0, 1.0, 80.0);
-    case 0xC09:   /* CTyreTemperature, four corners, C = raw - 40, FL/FR/RL/RR. */
-        return ring_u16x4(p, n, out, cap, 1.0, -40.0, -39.0, 150.0);
+    case 0xC09:   /* CTyreTemperature, four corners FL/FR/RL/RR, F = raw - 40, so
+                     C = (raw - 72) / 1.8 = raw / 1.8 - 40. raw 1 = -39.4 C. */
+        return ring_u16x4(p, n, out, cap, 1.0 / 1.8, -40.0, -40.0, 150.0);
     default:
         return 0;
     }
@@ -475,7 +479,7 @@ int bd_tyre_parse(const char *data, size_t len, bd_tyre_frame *out) {
     if (*p) return 0;
     for (i = 0; i < 4; ++i) {
         if ((f.valid & 1u) && f.psi[i] < 1.0) return 0;
-        if ((f.valid & 2u) && f.celsius[i] < -39.0) return 0;
+        if ((f.valid & 2u) && f.celsius[i] < -39.5) return 0;   /* C09 raw 1 = -39.4 C */
     }
     /* A read cannot predate the clock it is measured on: such an age is not a sample time. */
     for (i = 0; i < 2; ++i)

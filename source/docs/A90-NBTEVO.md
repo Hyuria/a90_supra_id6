@@ -564,7 +564,7 @@ available through the head unit.
 | fkt | quantity | formula | evidence |
 |---|---|---|---|
 | `CB8` | coolant then oil temp, 1 byte each | `°C = raw − 48` | `999f` → 105/111 °C, matching a CDS reading of `{"engine":105,"oil":111}` byte for byte. 2026-11-25. Re-confirmed on the car 2026-11-29 across many Gets: `767b` `777b` `777c` → 70/75, 71/75, 71/76 °C; `8087` → 80/87; `838b` → 83/91; `848b` → 84/91. Ten consecutive Gets from fresh MOST clients each returned exactly one Status report (op `C`, len 2), so the service answers every Get reliably. In one 30 s survey, two further CB8 Status reports arrived between explicit Gets; that shows delivery between requests in that run, not a push cadence. `838b` then `848b` inside one 3 s probe shows the property updating during the check. CDS logged 71/75 and 71/76 at the same transitions seen in adjacent CB8 windows, which corroborates the decode. **Neither the ECU sample age of an unchanged reply nor cached-value behaviour is established** — a prompt reply proves the service is alive, not that the value is fresh (Codex, 2026-11-29) |
-| `C09` | tyre temp ×4, FL/FR/RL/RR | `°C = raw − 40` | `0063 005e 005c 0058` → 59/54/52/48 °C, four of four against the HMI tyre page, all values distinct. 2026-11-25 |
+| `C09` | tyre temp ×4, FL/FR/RL/RR | **`°F = raw − 40`** (`°C = raw/1.8 − 40`) | `0063 005e 005c 0058` → 59/54/52/48, four of four against the HMI tyre page, all values distinct (2026-11-25). **Corrected 2026-12-02:** those HMI numbers were °F, not °C (HMI unit set to °F); the tiles then read 109 °F against the HMI's 43 °F on a cold night (raw 83). Order FL/FR/RL/RR re-confirmed: 43/43/43/41 °F on HMI and tiles. |
 | `C02` | tyre pressure ×4 | `psi = raw / 10` | `0154 0168 0168 0154` → 34.0/36.0/36.0/34.0 psi, matches the four HMI values as a set. The equal pairs leave the position of each C02 word unverified. 2026-11-27 |
 | `CFA` | target tyre pressure ×4 | `psi = raw / 10` | `0172` ×4 → 37.0 psi on all corners. 2026-11-27 |
 | `CD0` | engine RPM | `rpm = raw / 4`, unsigned big-endian | 672–689 rpm at idle across 31 reports returned from a single Get; to 2982 rpm revving. 2026-11-27 |
@@ -796,7 +796,7 @@ as one value, e.g. `27 PSI / 100°F` (bar to 1 decimal, kPa whole; `--` for a st
 pressure fills the bar or dial.
 
 - **Source:** native MOST FBlock `05.00`, not diagnostics: `C02` (psi = raw/10) and `C09`
-  (°C = raw−40), section 3. A separate worker process, `boost_deck_worker --tyres [PERIOD_MS]`
+  (°F = raw−40, corrected 2026-12-02), section 3. A separate worker process, `boost_deck_worker --tyres [PERIOD_MS]`
   (default 5000 ms), sends a property Get (op 1) per FktID and accepts only an op `0x0C` status
   with the matching FktID (`most_get_fn`). It sends `NBT1` lines on UDP **42867**
   (`BD_TYRE_PORT`), logs to `/fs/ram5/boostdeck-tyres.log`, and a reading older than 30 s is stale.

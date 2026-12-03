@@ -14,7 +14,8 @@ BIN = os.path.join(HERE, "..", "build", "boost-deck")
 # The values the fake ring returns, which are the ones measured on the car: C02
 # 0154 0168 0168 0154, C09 0063 005e 005c 0058.
 PSI = [34.0, 36.0, 36.0, 34.0]
-CELSIUS = [59.0, 54.0, 52.0, 48.0]
+# C09 is degrees F + 40 (59/54/52/48 F), so these are C to the one decimal NBT1 carries.
+CELSIUS = [15.0, 12.2, 11.1, 8.9]
 
 
 def run_tyres(mode, cycles=3, period_ms=300, extra=()):
