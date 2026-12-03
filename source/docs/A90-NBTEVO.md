@@ -572,6 +572,16 @@ available through the head unit.
 | `52.00.440` | GPS position and UTC | `deg = int32 / (2³²/360)`, then u16 year, u8 month/day/hour/min/sec | the timestamp matched the capture window to the second |
 | `40.01.C2D` | tuner | ASCII station URL | — |
 
+
+**Tyre wire-unit scope (2026-12-02):** `C02` PSI and `C09` Fahrenheit match paired A90
+evidence with the stock HMI configured for imperial units. Whether the wire units stay fixed
+when the stock HMI changes to metric remains unknown. The [ID7 M Vitals source](https://github.com/cauliflowermossgrape/idrive7-apps/blob/4cc115c941c9ae4a844d71162155b63729c057b9/apps/car_vitals/main.js#L109-L137)
+reports unit-dependent TPMS on a different platform. The [NBT Evo CDS catalogue](https://github.com/NBTFoundry/manager/blob/22799f35381a973e53b547db3f73cbc7e347e5fb/docs/car-data-properties.tsv#L256-L258)
+lists `vehicle.units` fields for temperature and pressure on `Y21432J`. Decisive parked validation
+would pair raw C02/C09 replies with the stock page before and after changing the stock units,
+and record this car's `vehicle.units` callback if available. Keep BoostDeck display preferences
+separate from stock units in that comparison. No decoder change from this cross-platform lead.
+
 `CD0` returned 31 reports from one Get: that function streams.
 
 Not decoded, and why:
@@ -780,7 +790,7 @@ worker in `9563148`, `-1` drops the link, `-3` is the counted unanswered result,
 is a temporary busy result excluded from parking. The lower-level link can return `-2`
 for an inner negative response and uses `last_busy` to qualify a `-3` (section 1).
 
-### BoostDeck tyre tiles (branch `tyre-tiles`, installed on the car 2026-12-02 as build `a8cbc4b`)
+### BoostDeck tyre tiles (branch `tyre-tiles`, current plugin `73e0e02` and worker `a804c1c` as of 2026-12-02)
 
 **Installed 2026-12-02 22:44 (parked, Henry's approval):** `libBoostDeck.so` 137,421 B
 `8f5dd657…`, `boostdeck-collector-qnx` 93,574 B `0a9226a5…`, `BoostDeck.xml` 85,903 B `6e88557e…`,
@@ -791,11 +801,14 @@ it exists locally; SSH dropped about 15 s later. The unit has no `sync` binary. 
 (corner order, coexistence, fit, glyph, alarms) are still to do.
 
 
+**Update 2026-12-02 at 23:15 ET:** Claude installed the `a804c1c` QNX plugin and worker; XML and images remained those from `a8cbc4b`. Job 033 read back both installed binaries. Codex independently compared the concatenated file with the local stage: 230,907 B, SHA-256 `54f48567c7066214b28c674773374a65c36bf8598ecaedbd36426dca1880c8b6`, byte-identical. This verifies installed files. After the restart, Henry reported the compact label fit and displayed 39 °F. Claude then installed the spacing-only plugin `73e0e02` via job 041; job 042 read back the plugin and Codex matched all 137,333 B against the stage (SHA-256 `d7a757e69785f6e53f15e9b08e8c8ad1d24700134be91e5a5734d60fbf426298`). The worker and resources were unchanged. The spacing build renders `34 / 39 °F`; host strings passed and its live fit was still pending at the install report.
+
 Four selectable tiles `FL TIRE`, `FR TIRE`, `RL TIRE`, `RR TIRE` show pressure and temperature
 as one value, `34 / 43 °F`: pressure without its unit, then temperature with its unit (bar to 1
-decimal, kPa whole; `--` for a stale side). The first format, `34 PSI / 109°F`, overflowed the
-tile on the car (2026-12-02); `34/39°F` fitted, and the spaces were added back at Henry's request: the HMI draws the value in a fixed font that ignores markup, so
-only shorter text helps. The pressure fills the bar or dial.
+decimal, kPa whole; `--` for a stale side). The pressure fills the bar or dial. The HMI draws the
+value in a fixed font that ignores markup, so only shorter text helps: `34 PSI / 109°F`
+(`a8cbc4b`) overflowed on the car; `34/39°F` (`a804c1c`) fitted (owner-reported); the spaced
+`34 / 39 °F` (`73e0e02`) is installed and its live fit is still to be confirmed.
 
 - **Source:** native MOST FBlock `05.00`, not diagnostics: `C02` (psi = raw/10) and `C09`
   (°F = raw−40, corrected 2026-12-02), section 3. A separate worker process, `boost_deck_worker --tyres [PERIOD_MS]`
@@ -820,7 +833,7 @@ only shorter text helps. The pressure fills the bar or dial.
   it. Before the hardening below, the alert tone also logged there and truncated the collector log
   whenever it fired.
 - **Unverified (car):** `C02` corner order (`C09` is FL/FR/RL/RR against the HMI; the `C02`
-  sample `34/36/36/34` cannot distinguish FL,FR,RL,RR from FL,RL,RR,FR); whether a second MOST
+  sample `34/36/36/34` leaves the permutations `0123`, `0213`, `3120`, and `3210` indistinguishable); whether a second MOST
   DSI client coexists with the collector's tunnel client; label fit in wide and vertical slots;
   degree-glyph rendering; alarms on the car.
 - **Hardening after Codex review (2026-12-02):** the tyre worker registers its own request-`0x0F`
@@ -831,7 +844,7 @@ only shorter text helps. The pressure fills the bar or dial.
   for FL, FR, RL, RR) at each worker start and passes it as `--c02-order`. Without a valid file the
   tiles show `-- / <temp>` (pressure blank, no fill) and the pressure warnings fire on the worst
   tyre without naming a corner; temperatures and the tyre-temperature warning are unaffected
-  (C09 is verified). The file is written only after the parked capture settles the order. The file
+  (C09 is verified). Job 027 set `0123` with owner approval for trial use on 2026-12-02. Its position mapping remains provisional. The file
   must hold exactly four digits then only whitespace to end of file, or it is ignored. Each worker
   start clears the held tyre frame, drains queued reports and ignores any report sent before that
   start, so a restart under a new order cannot relabel old samples. Every
@@ -856,6 +869,9 @@ only shorter text helps. The pressure fills the bar or dial.
   All four copies match their source hashes. The generated XML matches the tracked manifest after
   line-ending normalization and the archive contains 976 unique entries, including all eight new
   captions, with valid CRCs. Vehicle verification and installation remain separate.
+- **Verified local stage (Codex, 2026-12-02, `a804c1c`):** `_install_work/tyre-a804c1c/` holds the
+  rebuilt QNX worker and plugin with byte-identical XML and image assets from `a8cbc4b`.
+  See its SHA256SUMS and shared agent log for the verified identities. Core and six tyre integration tests passed.
 
 ---
 
@@ -1175,10 +1191,12 @@ closed.
 **Fault codes.** A clear returned NRC `0x22` (conditionsNotCorrect), and the app advised
 “ignition on, engine off.” The NRC does not identify which precondition failed.
 
-**Head-up display: dead end on this car.** No `82`/`00` HUDTerminal answered on the ring, so
-there is no HUD target to write to. The SOME/IP Ethernet cluster is reachable — service
-`0xB006` BMW.IC.Guidance, instance `0xC8`, at `160.48.199.96:30502` on vlan73 — but nothing
-there drives the HUD.
+**Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
+`82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,
+instance `0xC8`, at `160.48.199.96:30502` on vlan73. We have not verified custom drawing on
+this `NBTevo_T20454I` unit. A separate 2026 Supra 6MT owner demonstrated a persistent windshield
+tach on `NBTevo_T24081I` using the same Ethernet guidance endpoint and native MOST RPM.
+See the December GitHub survey in section 14 for the firmware and factory-ownership limits.
 
 **Tunnel-level refusals are invisible in the collector's NRC lines.** The collector prints
 `NRC` only for an inner `7F 22 xx`. A tunnel-level `7F 31 xx` does not appear as an NRC line,
@@ -1370,7 +1388,7 @@ search reports the repository is not in this session's scope.
 
 **Added 2026-12-02:**
 - **Tyre tiles (section 6, branch `tyre-tiles`) await a parked car check:** `C02` corner order
-  (then write `c02-order.txt`; until then tile pressures stay blank), MOST client coexistence with
+  (`c02-order.txt` currently has provisional `0123` for trial use), MOST client coexistence with
   the collector, label fit and glyph, alarms.
 
 **Added 2026-11-29 evening:**
@@ -1987,3 +2005,85 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
 | [CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced) and [Supra Android Auto](https://github.com/NBTFoundry/Supra-iDrive6-Android-Auto) | Useful head-unit integration references. Their navigation and projection pipelines do not establish a source for engine or gearbox telemetry. |
 | [Petrel Supra CAN library](https://www.petreldata.com/support/vehicle-can-library/) and [AiM Supra Gen5](https://www.aim-sportline.com/download/ecu/stock/toyota/Toyota_Supra_ECU_100_eng.pdf) | Petrel explicitly lists IAT for the JN29/DB powertrain CAN harness feed. AiM lists oil and engine temperatures on its direct Supra Gen5 profile and IAT on its separate OBD profile. Petrel publishes no frame encoding here. Neither establishes IAT availability at NBT Evo or which intake sensor the Petrel channel represents. PT-CAN is a credible separate IAT route to verify with a listen-only receiver and a timestamped link to QNX. |
 | [Racelogic Supra CAN](https://www.racelogic.co.uk/_downloads/vbox/Vehicles/Other/Docs/Toyota-Supra%20%28Mk5%20J29%20DB%29%202019-.pdf) and [AiM BMW G-series CAN](https://www.aim-sportline.com/download/ecu/stock/bmw/BMW_G_Series_ecu_100.pdf) | Racelogic lists ambiguous Air Pressure and Air Temperature on a passive vehicle profile. AiM's generic BMW F_Series profile lists gearbox temperature, barometric pressure, and rail pressure with variant caveats. These are discovery leads. Do not carry their names, scales, or availability over to this A90. |
+
+### GitHub updates, 2026-12-02
+
+- **Supra windshield tach:** [supra-native-hud V1](https://github.com/bryanmishkin/supra-native-hud/releases/tag/v1-baseline-2026-11-18)
+  is owner-reported working on a 2026 GR Supra 6MT, `NBTevo_T24081I`. The
+  [validation notes](https://github.com/bryanmishkin/supra-native-hud/blob/e9cd92d0d2e418116ed1a38ae32cb1c109b89141/docs/V1-BASELINE.md#L25-L31)
+  record a restart and one drive with six clean factory handoffs. The
+  [implementation](https://github.com/bryanmishkin/supra-native-hud/blob/e9cd92d0d2e418116ed1a38ae32cb1c109b89141/docs/APP-ARCHITECTURE.md#L17-L47)
+  draws a bitmap on the Ethernet guidance service already observed here, prioritizes factory nav
+  and radio, and takes RPM from periodic native MOST `05.00:CD0` Gets. It does not rely on the
+  diagnostic gateway for RPM. Its target-specific profile is private and the exact firmware
+  compatibility and Zestek behavior on this car are open. The read-only next comparison is
+  local factory process and guidance-traffic behavior before choosing a renderer or sending HUD traffic.
+- **Other HUD work:** the [F32 6WA windshield shift lights](https://github.com/jdog-35/nbtevo-hud-shiftlight/blob/a34d340ae337de8d47bfeabbffeeec9db88d346b/README.md#L34-L58)
+  used unsolicited CD0 on one `NBTevo_Y22292I` unit. Its renderer is a distinct BMW MOST path.
+  [CarPlay Advanced v1.5.0](https://github.com/st1ng/nbtevo-carplay-advanced/releases/tag/v1.5.0)
+  adds 6WB windshield guidance and Ethernet lane rendering refinements.
+  [NBT-AAD v1.9.120 and later](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases)
+  add F15 HUD handling and cluster media features. The
+  [shared HUD service #251](https://github.com/inotbarnacle/iDriveDeck/issues/251) is an open
+  ownership and IPC proposal initially targeting 6WA. It describes why one renderer should
+  arbitrate shared guidance while preserving factory navigation and media priority.
+- **Bench reference:** [HMIEmu Supra cluster](https://github.com/st1ng/HMIEmu/blob/4323d0bd9c0cc57b5239618a5ed2f24f325939c6/docs/families/supra-mid.md)
+  reports running the real Supra cluster processors from Toyota PSdZData J29/S18T
+  `IC_MID-BO_G4` 006_001_002. It shows speed on the emulated HUD and SOME/IP guidance/PiP
+  on the instrument cluster. Z4's `IC_B-G4_5` uses a different cluster. The custom Supra tach
+  has not been run in this emulator. IDEmu separately exercises the head-unit HMI.
+- **Cross-firmware data catalogues:** [NBTFoundry Manager](https://github.com/NBTFoundry/manager/blob/22799f35381a973e53b547db3f73cbc7e347e5fb/docs/head-unit-interfaces.md)
+  gives a reproducible `NBTevo_Y21432J` reference from firmware. Checked its 258 CDS names,
+  2,148 MOST functions, and seven reviewed parameter rows. Its
+  [CDS table](https://github.com/NBTFoundry/manager/blob/22799f35381a973e53b547db3f73cbc7e347e5fb/docs/car-data-properties.tsv#L117-L126)
+  names oil/coolant, RPM, and torque; no additional IAT, ATF, or pressure channel was identified
+  in the reviewed catalogue. Its [MOST function names](https://github.com/NBTFoundry/manager/blob/22799f35381a973e53b547db3f73cbc7e347e5fb/docs/most-functions.tsv)
+  corroborate `05:C02`, `C09`, `CB8`, `CD0`, and `228` without establishing the A90
+  payload scales. [nf-gauges 0.6.2](https://github.com/NBTFoundry/nf-gauges/blob/8d11c1babbcda639a2cde6de36479b5b37a08fb8/README.md#L67-L82)
+  obtains richer DME fields through HSFZ or a MOST UDS tunnel.
+  [MGD4096 December change](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2/commit/9e2357759ef872c4cb2ffbdfe1e541e4f84ecdbf)
+  is an action-ID fix, with live CDS evidence on EntryNav2 F40. [SportDeck #239](https://github.com/inotbarnacle/iDriveDeck/pull/239)
+  is an open diagnostic gauge proposal. The named ID7 `BasicDataSet.valueTemperatureTransmissionOil`
+  remains a cross-generation lead with no A90 mapping.
+- **Direct road-Supra CAN reference:** [AiM-derived Gen5 DBC](https://github.com/billyjack2/CAN-DBC-Collection/blob/6e2f88fd6cd9c1f47d0db7bd022711b106f27027/TOYOTA/Supra_Gen5/can1.dbc)
+  specifies `0x0A5` RPM/torque, `0x0D9` throttle and `0x3F9` coolant/oil/gear. It lists
+  ambient temperature separately. It contributes no road-Supra IAT/ATF map and does not show
+  that QNX can receive those CAN frames. The separately catalogued GT4 signals do not validate
+  road-car mappings. The previously noted Petrel IAT listing still lacks a public frame map.
+- **Community builds and coexistence:** [bugfinderx A90 v0.7.31](https://github.com/bugfinderx/iDriveDeck---A90-Supra-Experimental/releases/tag/iDriveDeckSupra7)
+  reports an emulator-tested ethanol diagnostic fallback. Earlier releases describe layout,
+  Android Auto coexistence and EGS fixes. Their tested/listed firmware range and diagnostic
+  transport do not establish compatibility on `T20454I` or immunity to Zestek. [Issue #254](https://github.com/inotbarnacle/iDriveDeck/issues/254)
+  documents a G01 with diagnostic telemetry returning after ENET wake without reinstall; issues
+  [#250](https://github.com/inotbarnacle/iDriveDeck/issues/250) and [#262](https://github.com/inotbarnacle/iDriveDeck/issues/262)
+  are Toyota menu registration and Android Auto coexistence reports, respectively. These are
+  comparison cases with unproven common cause. [PR #166](https://github.com/inotbarnacle/iDriveDeck/pull/166)
+  reports that value-line font markup printed literally on a BMW and moves its change to
+  captions. That agrees with using shorter strings for the Supra value lines.
+
+- **Tyre-position cross-check lead:** the [OBDb road Supra catalogue](https://github.com/obdb/Toyota-Supra/blob/577f758b675c870ff654341892cbdfd0f805155c/signalsets/v3/default.json#L196-L226)
+  describes DSC `29` reads `DC98`–`DC9B` with sensor position, pressure, temperature, target
+  and battery fields. All four commands are flagged debug. The position field could corroborate
+  C02 mapping in a separate approved diagnostic session, after checking against stock HMI.
+  It does not establish a native or dongle-immune path. The
+  [A90 IAT catalogue](https://github.com/obdb/Toyota-Supra/blob/577f758b675c870ff654341892cbdfd0f805155c/signalsets/v3/default.json#L92-L119)
+  and [G29](https://github.com/obdb/BMW-Z4/blob/f77898dd1c72cf0daf160a4691c2d95bf0b2c387/signalsets/v3/default.json#L243-L265)
+  add diagnostic references, not broadcast evidence.
+- **Emulator upstream deltas:** [IDEmu PR #16](https://github.com/herrbimmer/IDEmu/pull/16)
+  remains open. Its Dec 2 [pinned setup](https://github.com/FreZZZeR/IDEmu/blob/7eb8444a52e7da406bea453e156b62ab4bdc9352/docs/verification/NBT_EMULATION_SETUP.md)
+  documents five fingerprinted sets, a stock-service fixture and synthetic HSFZ. No `T20454I`
+  set is listed. [PR #18](https://github.com/herrbimmer/IDEmu/pull/18) reports a 1280×480
+  guest boot with QNX Screen and LayerManager on a modeled display subsystem. That author's
+  report leaves GPU/EGL and Windows/WSL runtime open.
+  [bimmulator](https://github.com/agent00jackson/bimmulator/blob/2770bd319edbde5da53b22bd15b7705fcfea04d9/README.md)
+  adds a separate F32 X20511I head-unit profile and experimental Bosch BO03 6WB guest.
+  The profile is a bench comparator, and the framework label does not establish exact hashes.
+- **Native app lifecycle and freshness:** iDriveDeck main still points to `9ded391` in the survey.
+  [PR #143](https://github.com/inotbarnacle/iDriveDeck/pull/143) is open and includes per-car
+  DME/EGS selection, a host BMW framework test harness, worker lifecycle checks, and an NBG8
+  intercooler coolant field. Its richer fields still use diagnostic traffic. [PR #138](https://github.com/inotbarnacle/iDriveDeck/pull/138)
+  narrows the Android Auto installation check to process activity; our worker in `73e0e02`
+  still forces HSFZ when its installation marker is present (boost_deck_worker.c:1549).
+  Simultaneous AAD/MOST support remains unverified. [NBTFoundry's freshness work](https://github.com/NBTFoundry/nf-gauges/commit/9ac7864067502681dc90221610cb93fddc16d40f)
+  independently rejects no-sample sentinels and keeps per-source freshness. [ShiftDeck TPMS #191](https://github.com/inotbarnacle/iDriveDeck/pull/191)
+  remains a diagnostic prototype with uncaptured placeholders.
