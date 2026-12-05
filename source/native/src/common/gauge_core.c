@@ -2,6 +2,7 @@
 #include "gauge_core.h"
 #include <ctype.h>
 #include <errno.h>
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -223,11 +224,44 @@ int bd_decode_ring(unsigned fkt, const unsigned char *p, size_t n, double *out, 
     }
 }
 
+enum { NUMERIC_RADIX_SIZE = 32 };
+
+/* Use libc's conversion/rounding without changing the HMI's global locale.
+   A bounded snapshot also supports multibyte decimal separators. */
+static int numeric_radix(char radix[NUMERIC_RADIX_SIZE]) {
+    const struct lconv *locale=localeconv();
+    const char *point=locale ? locale->decimal_point : NULL;
+    size_t n=0;
+    if (!point) return 0;
+    while (point[n] && n+1<NUMERIC_RADIX_SIZE) { radix[n]=point[n]; ++n; }
+    if (!n || point[n]) return 0;
+    radix[n]=0;
+    return 1;
+}
+
+static int fixed_decimal(double value, const char *radix, char *out, size_t size) {
+    char *p;
+    const size_t width=strlen(radix);
+    int n=snprintf(out,size,"%.6f",value);
+    if (n<0 || (size_t)n>=size) return 0;
+    p=out;
+    if (*p=='-') ++p;
+    if (*p<'0' || *p>'9') return 0; /* includes nonfinite input */
+    while (*p>='0' && *p<='9') ++p;
+    if (strncmp(p,radix,width) || strlen(p+width)!=6) return 0;
+    for (unsigned i=0;i<6;++i)
+        if (p[width+i]<'0' || p[width+i]>'9') return 0;
+    memmove(p+1,p+width,7); /* six fractional digits and terminator */
+    *p='.';
+    return 1;
+}
+
 int bd_encode(const bd_frame *f, char *out, size_t len) {
     int n;
     size_t used;
     unsigned i;
-    if (!f || !out || !len) return -1;
+    char radix[NUMERIC_RADIX_SIZE], number[BD_MAX_PACKET];
+    if (!f || !out || !len || !numeric_radix(radix)) return -1;
     const char *version = "NBG7";
     n = snprintf(out, len, "%s %lu %u %u %llu", version,
                  (unsigned long)f->seq, f->demo, f->valid,
@@ -235,7 +269,8 @@ int bd_encode(const bd_frame *f, char *out, size_t len) {
     if (n < 0 || (size_t)n >= len) return -1;
     used = (size_t)n;
     for (i = 0; i < BD_FRAME_COUNT; ++i) {
-        n = snprintf(out+used, len-used, " %.6f %u", f->value[i], f->age_ms[i]);
+        if (!fixed_decimal(f->value[i],radix,number,sizeof number)) return -1;
+        n = snprintf(out+used, len-used, " %s %u", number, f->age_ms[i]);
         if (n < 0 || (size_t)n >= len-used) return -1;
         used += (size_t)n;
     }
@@ -255,23 +290,42 @@ static int unsigned_field(char **cursor, uint64_t max, uint64_t *out) {
     if (errno==ERANGE || end==p || (*end && !isspace((unsigned char)*end)) || value>max) return 0;
     *cursor=end; *out=(uint64_t)value; return 1;
 }
-static int double_field(char **cursor, double *out, double limit) {
+static int double_field(char **cursor, double *out, double limit, const char *radix) {
+    char number[BD_MAX_PACKET+NUMERIC_RADIX_SIZE];
     char *p=*cursor, *end;
+    size_t used=0, width=strlen(radix);
+    unsigned points=0;
     double value;
     while (isspace((unsigned char)*p)) ++p;
-    errno=0; value=strtod(p,&end);
-    if (errno==ERANGE || end==p || (*end && !isspace((unsigned char)*end)) ||
+    while (*p && !isspace((unsigned char)*p)) {
+        /* Preserve decimal/exponent/hex grammar, but never accept a localized
+           separator or grouping in the ASCII wire format. */
+        if (!strchr("0123456789abcdefABCDEFxXpP+-.",*p)) return 0;
+        if (*p=='.') {
+            if (++points>1 || used+width>=sizeof number) return 0;
+            memcpy(number+used,radix,width); used+=width;
+        } else {
+            if (used+1>=sizeof number) return 0;
+            number[used++]=*p;
+        }
+        ++p;
+    }
+    number[used]=0;
+    errno=0; value=strtod(number,&end);
+    if (errno==ERANGE || end==number || *end ||
         !isfinite(value) || fabs(value)>limit) return 0;
-    *cursor=end; *out=value; return 1;
+    *cursor=p; *out=value; return 1;
 }
 
 int bd_parse(const char *data, size_t len, bd_frame *out) {
     char b[BD_MAX_PACKET];
+    char radix[NUMERIC_RADIX_SIZE];
     char *cursor;
     bd_frame f;
     uint64_t integer;
     unsigned i, fields;
-    if (!data || !out || len == 0 || len >= sizeof b || memchr(data, 0, len)) return 0;
+    if (!data || !out || len == 0 || len >= sizeof b || memchr(data, 0, len) ||
+        !numeric_radix(radix)) return 0;
     memcpy(b, data, len); b[len] = 0;
     memset(&f, 0, sizeof f);
     if (len<5 || !isspace((unsigned char)b[4])) return 0;
@@ -294,7 +348,7 @@ int bd_parse(const char *data, size_t len, bd_frame *out) {
     for (i = 0; i < fields; ++i) {
         double limit=20000;
         if (i==BD_ABS_LOAD) limit=25700;
-        if (!double_field(&cursor,&f.value[i],limit) || !unsigned_field(&cursor,999999,&integer)) return 0;
+        if (!double_field(&cursor,&f.value[i],limit,radix) || !unsigned_field(&cursor,999999,&integer)) return 0;
         f.age_ms[i]=(unsigned)integer;
     }
     while (isspace((unsigned char)*cursor)) ++cursor;
@@ -398,13 +452,33 @@ int bd_bar(unsigned i, double x) {
 
 int bd_is_tyre(unsigned i) { return i >= BD_TIRE_FL && i <= BD_TIRE_RR; }
 
+/* One decimal with an ASCII point whatever the process locale, like bd_encode's
+   fixed_decimal: the plugin runs inside the HMI, whose numeric locale is not ours to assume. */
+static int tyre_decimal(double value, const char *radix, char *out, size_t size) {
+    char *p;
+    const size_t width = strlen(radix);
+    int n = snprintf(out, size, "%.1f", value);
+    if (n < 0 || (size_t)n >= size) return 0;
+    p = out + (*out == '-');
+    if (*p < '0' || *p > '9') return 0;            /* includes nonfinite input */
+    while (*p >= '0' && *p <= '9') ++p;
+    if (strncmp(p, radix, width) || p[width] < '0' || p[width] > '9' || p[width+1]) return 0;
+    memmove(p + 1, p + width, 2);                  /* one fractional digit and terminator */
+    *p = '.';
+    return 1;
+}
+
 int bd_tyre_encode(const bd_tyre_frame *f, char *out, size_t len) {
+    char radix[NUMERIC_RADIX_SIZE], v[8][32];
+    unsigned i;
     int n;
-    if (!f || !out || !len) return -1;
-    n = snprintf(out, len, "NBT1 %lu %u %llu %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %u %u\n",
+    if (!f || !out || !len || !numeric_radix(radix)) return -1;
+    for (i = 0; i < 4; ++i)
+        if (!tyre_decimal(f->psi[i], radix, v[i], sizeof v[i]) ||
+            !tyre_decimal(f->celsius[i], radix, v[4+i], sizeof v[4+i])) return -1;
+    n = snprintf(out, len, "NBT1 %lu %u %llu %s %s %s %s %s %s %s %s %u %u\n",
                  (unsigned long)f->seq, f->valid & 3u, (unsigned long long)f->sent_ms,
-                 f->psi[0], f->psi[1], f->psi[2], f->psi[3],
-                 f->celsius[0], f->celsius[1], f->celsius[2], f->celsius[3],
+                 v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
                  f->age_ms[0], f->age_ms[1]);
     return n < 0 || (size_t)n >= len ? -1 : n;
 }
@@ -437,18 +511,31 @@ static int tyre_uint(char **cursor, unsigned long long max, unsigned long long *
 }
 
 static int tyre_real(char **cursor, double lo, double hi, double *out) {
-    char *p = *cursor, *q, *end;
+    char *p = *cursor, *q, *end, radix[NUMERIC_RADIX_SIZE], number[64];
     double v;
     int digits = 0;
-    if (!tyre_gap(&p)) return 0;
+    size_t used = 0, width;
+    if (!tyre_gap(&p) || !numeric_radix(radix)) return 0;
+    width = strlen(radix);
     q = p + (*p == '-');
     while (*q >= '0' && *q <= '9') { ++q; ++digits; }
     if (*q == '.') for (++q; *q >= '0' && *q <= '9'; ++q) ++digits;
     if (!digits || (*q && !isspace((unsigned char)*q))) return 0;
-    v = strtod(p, &end);
-    if (end != q || !isfinite(v) || v < lo || v > hi) return 0;
+    /* The wire always uses '.'; strtod reads the process locale's separator. */
+    for (end = p; end < q; ++end) {
+        if (*end == '.') {
+            if (used + width >= sizeof number) return 0;
+            memcpy(number + used, radix, width); used += width;
+        } else {
+            if (used + 1 >= sizeof number) return 0;
+            number[used++] = *end;
+        }
+    }
+    number[used] = 0;
+    v = strtod(number, &end);
+    if (*end || !isfinite(v) || v < lo || v > hi) return 0;
     *out = v;
-    *cursor = end;
+    *cursor = q;
     return 1;
 }
 

@@ -1888,8 +1888,19 @@ ATF is not reachable from a **side tool**. This closes the gateway-SD side-tool 
 not bear on the native MOST ring (below), which is a separate mechanism and is how oil/coolant
 already arrive.
 
-**Upstream v0.7.20 (origin/main, 2026-11-27), not yet rebased.** Three code commits ahead of
-`a90-track`'s base. Relevant: (1) `ca24fbb` serializes DSI stop with client destruction via a new
+**Upstream v0.7.20 merged 2026-12-05 on branch `a90-v0720`** (merge of `origin/main` `9ded391`
+into `tyre-tiles` `73e0e02`; upstream had no newer commits or tags on 2026-12-05). Seven conflicts,
+resolved by keeping both sides: ring decoders plus upstream's locale-safe `NBG7` encode/parse
+(the loop bounded by `BD_FRAME_COUNT`); plugin paths via `ID6_MENU_NAME` for both gateway and
+transport files; the A90 alternate-DID/ECU logic plus upstream's DCT option, which now applies to
+the transmission slot (`DID_TRANS` or `0xda12`) only when `--dct-temp` or the DCT preference is on;
+BM3 patience/cache plus upstream's byte-wide marker stores; both MOST test sets; upstream's
+`telemetry_socket()` with our 1 MiB receive buffer and the dead-DME fixture. Upstream's new flap
+tests were pointed at the A90 open value `0x03E8` instead of `0x14FE`. The tyre `NBT1` codec was
+made locale-safe the same way (ASCII point on the wire, round-trip under `de_DE.UTF-8` added to
+`test_core_locale`). Full `make test` exit 0; all plugins compile against the SDK headers; the
+manifest and image archive regenerate identically (976 entries). Not yet built for QNX or installed.
+Previously: three code commits ahead of `a90-track`'s base. Relevant: (1) `ca24fbb` serializes DSI stop with client destruction via a new
 `g_lifecycle_mu` and drops the `state_init_once`/`g_init` pattern for static mutex init
 (`common/most/dsi_client.c`) — a stop-during-teardown race fix, worth taking in the T-006 rebase;
 (2) WarmDeck now timestamps each sample when its request *starts*, so a slow diagnostic reply eats
