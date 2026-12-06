@@ -1205,6 +1205,25 @@ are gone. Same API the Supra-iDrive6-Android-Auto plugin uses on this platform, 
 fills its list with `TextID` cells: **string cells, controller scrolling and row width are
 unverified on the car.** The sdk `Map` gained the exported `operator[]` and `~Map`.
 
+`fb3de3e` imports resolve in the locally paired X20511I framework libraries. Five focused host
+fault read/clear cases passed. The renderer caps the list at 256 visual rows, so the worker's
+truncation notice can fall beyond the screen's data model on a dense result. Runtime scrolling,
+focus, string rendering and row width still need parked validation.
+
+**DME fault wording (T-015, 2026-12-05).** The private `dme8ff_r.prg` FORTTEXTE extraction has
+3,994 unique German codes. All 331 codes from existing English summaries were present. A first
+English translation draft covers all 3,994 in source order with 60-character short fields in
+`_install_work/dme-texts/dme8ff_r-en.tsv`. It was generated with an offline translation model
+and reviewed structurally. 157 existing summaries are verbatim, 1,948 rows carry review notes,
+123 are flagged for possible remaining German, and 237 short fields refer to the full text.
+The translation awaits a semantic review before use in EngineCodes (independent Claude review started 2026-12-05, results in `_install_work/dme-texts/review.tsv`). Keep the table private.
+
+[NBTFoundry's ISTA 4.39.20 catalogue](https://github.com/NBTFoundry/nf-diagnostics/blob/ed96e777321b18dd173350cf31c30cc7057d5c3d/data/fault_text/README.md)
+has 3,774 of these codes at DME address `0x12`. Joining exact normalized German titles and
+corresponding fault/label IDs produces 845 unique English matches and 372 ambiguous matches.
+The private coverage TSV records join results. Code overlaps alone do not validate wording.
+No redistribution grant was found for the catalogue titles.
+
 **Transport failover (Henry 2026-12-05: “autoswap between MOST and Ethernet and constantly test
 the other connection”; branch `a90-v0720`, host-tested, not on the car).** Applies only when the
 transport is `auto` (no `transport.txt`, or `auto`); `most`/`hsfz` stay fixed.
@@ -1231,7 +1250,8 @@ transport is `auto` (no `transport.txt`, or `auto`); `most`/`hsfz` stay fixed.
 instance `0xC8`, at `160.48.199.96:30502` on vlan73. We have not verified custom drawing on
 this `NBTevo_T20454I` unit. A separate 2026 Supra 6MT owner demonstrated a persistent windshield
 tach on `NBTevo_T24081I` using the same Ethernet guidance endpoint and native MOST RPM.
-See the December GitHub survey in section 14 for the firmware and factory-ownership limits.
+As of December 5, the reference car reportedly runs V2.1 persistently. See the December 5
+GitHub follow-up in section 14 for current release, reliability and firmware limits.
 
 **Tunnel-level refusals are invisible in the collector's NRC lines.** The collector prints
 `NRC` only for an inner `7F 22 xx`. A tunnel-level `7F 31 xx` does not appear as an NRC line,
@@ -1944,7 +1964,12 @@ With both new flags removed in a temporary script copy, all 25 standard QNX ARM 
 Those binaries are isolated verification output. The tracked recipe and full-screen equivalent
 still need correction before shared staging. **Fixed 2026-12-05 (Claude):** both flags removed from
 `source/native/build.sh` and the two full-screen build scripts (comment in `build.sh`); needs a
-fresh QNX build from the corrected commit.
+fresh QNX build from the corrected commit. **Verified 2026-12-05 (Codex):** the corrected
+standard build at `fb3de3e` linked all 25 QNX ARM payloads from the tracked script after
+normalizing Windows line endings in an isolated WSL copy. Staged eight requested app/worker
+binaries, two XML files and the unchanged 976-entry BoostDeck image archive with verified
+hashes in `_install_work/a90-v0720-fb3de3e/`. No vehicle installation. This build verification
+covers the standard payloads.
 
 The new full-screen option uses a separate upstream BoostDeck worker. Its oil DID is `4A49`,
 its ATF DID is `DA12`, and it skips that ATF request on MOST. It lacks the standard A90 CDS
@@ -2075,6 +2100,46 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
 | [CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced) and [Supra Android Auto](https://github.com/NBTFoundry/Supra-iDrive6-Android-Auto) | Useful head-unit integration references. Their navigation and projection pipelines do not establish a source for engine or gearbox telemetry. |
 | [Petrel Supra CAN library](https://www.petreldata.com/support/vehicle-can-library/) and [AiM Supra Gen5](https://www.aim-sportline.com/download/ecu/stock/toyota/Toyota_Supra_ECU_100_eng.pdf) | Petrel explicitly lists IAT for the JN29/DB powertrain CAN harness feed. AiM lists oil and engine temperatures on its direct Supra Gen5 profile and IAT on its separate OBD profile. Petrel publishes no frame encoding here. Neither establishes IAT availability at NBT Evo or which intake sensor the Petrel channel represents. PT-CAN is a credible separate IAT route to verify with a listen-only receiver and a timestamped link to QNX. |
 | [Racelogic Supra CAN](https://www.racelogic.co.uk/_downloads/vbox/Vehicles/Other/Docs/Toyota-Supra%20%28Mk5%20J29%20DB%29%202019-.pdf) and [AiM BMW G-series CAN](https://www.aim-sportline.com/download/ecu/stock/bmw/BMW_G_Series_ecu_100.pdf) | Racelogic lists ambiguous Air Pressure and Air Temperature on a passive vehicle profile. AiM's generic BMW F_Series profile lists gearbox temperature, barometric pressure, and rail pressure with variant caveats. These are discovery leads. Do not carry their names, scales, or availability over to this A90. |
+
+### Supra native HUD follow-up, 2026-12-05
+
+- **Public release and branch state.** Git refs checked on December 5: `main` is still
+  `e9cd92d`, and the latest public release is still the
+  [November 18 V1 baseline](https://github.com/bryanmishkin/supra-native-hud/releases/tag/v1-baseline-2026-11-18).
+  Active V2/V3 reporting is on [`v2-ux` at `a12e1f0`](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/APP-STATUS.md).
+  Separate V4 work is at `81aef46` on `v4-live-navigation`.
+- **Physical reference car.** The author reports persistent 230×36 V2 installed December 4,
+  with factory radio/navigation handoff, return and post-commit restart. The repaired V2.1
+  worker is now installed with boost incident logging. It passed shortened parked boot and
+  guidance-return checks. December 5 owner reports say boost was blank on both legs of a
+  roughly 15-minute-each-way drive and the performance row intermittently disappeared while
+  factory speed remained visible. Root cause and any relationship between the two symptoms
+  are open. No incident log analysis was reported at `a12e1f0`.
+  [V2 install](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/docs/V2-INSTALLED-2026-12-04.md)
+  [V2.1 install](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/docs/V2-1-INSTALLED-2026-12-04.md)
+  [Incident notes](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/docs/V2-1-INCIDENT-LOG-PULL-2026-12-05.md).
+- **Telemetry scope.** Native `CD0` RPM is independent of the pressure worker. The
+  December 2 parked trial showed moving boost and factory sport power/torque readings.
+  The sport inputs use `C7A` scale metadata and `C7B` normalized values, so they do
+  not establish independent physical measurements. Boost uses paired diagnostic DME
+  `4205`/`4201` reads through the gateway. There is no verified Zestek-independent
+  boost or new IAT/ATF route from this work. Manual gear is disabled, and DME `5940`
+  is a documented lever-sensor candidate with no reference-Supra reply yet.
+  [Parked performance run](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/docs/V2-PERFORMANCE-LIVE-2026-12-02.md)
+  [Sport property audit](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/docs/V2-TORQUE-SOURCE.md)
+  [Gear candidate](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/docs/V2-1-GEAR-DIAGNOSTIC-2026-12-04.md).
+- **V3/V4 evidence.** Full 408×132 custom windshield rendering is unproven on a stock
+  Supra receiver. The reproduced G30 Mid bitmap route was rejected by the running Supra
+  008 emulator. V4 replayed recorded map motion into the ordinary 460×237 cluster input
+  and demonstrated a full-width map under the factory gauges by host composition.
+  The stock full-width route and actual iPhone second-display negotiation are open.
+  [Surface routing](https://github.com/bryanmishkin/supra-native-hud/blob/81aef4649fc1950456d0c9a8771411e2cb578bca/docs/V4-CLUSTER-HUD-SURFACE-ROUTING.md)
+  [Map replay](https://github.com/bryanmishkin/supra-native-hud/blob/81aef4649fc1950456d0c9a8771411e2cb578bca/docs/V4-MAP-REPLAY.md).
+- **Our T-014 applicability.** The reference is still `NBTevo_T24081I`, 2026 Supra 6MT.
+  Our locally observed B006 endpoint supports a comparison on `NBTevo_T20454I`. Runtime
+  ABI, factory handoff, drawing profile and Zestek behavior remain unverified here. The
+  release requires private target-specific inputs, and the original project has no public
+  source license grant. [Compatibility](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f08e324f5bd8de3871d90908b5703bbe63e/COMPATIBILITY.md).
 
 ### GitHub updates, 2026-12-02
 
