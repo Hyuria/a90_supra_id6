@@ -1262,6 +1262,18 @@ transport is `auto` (no `transport.txt`, or `auto`); `most`/`hsfz` stay fixed.
   `test_drive_apps.py` unconfirmed-clear fixtures; `test_diag_link.c`. Full `make test` passes on
   the host. Not yet built for QNX or run on the car.
 
+**Independent failover review (Codex, e7096da).** The exact standard QNX build passed and
+the four requested app/worker pairs, two XML and the image archive are staged in
+`_install_work/a90-v0720-e7096da` with hashes. Six shipped host failover tests passed.
+A separate loopback control answered HSFZ TesterPresent, received SID 14, and closed the link
+before acknowledging. The worker then replayed the clear over synthetic MOST and reported that
+the clear was accepted. This reproduces automatic retransmission after ambiguous delivery.
+Source inspection also shows that a MOST-to-HSFZ NRC 22 retry switches the route before restoring
+an open MOST session, and that a latched HSFZ success can block startup fallback when subsequent
+connection attempts fail. Hold the EngineCodes candidate pending correction. No vehicle result.
+**Addressed in `299736a`** (all four findings; see the failover bullets above). It needs a
+Codex re-review and QNX rebuild before install.
+
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,
 instance `0xC8`, at `160.48.199.96:30502` on vlan73. We have not verified custom drawing on
@@ -2152,6 +2164,17 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   The stock full-width route and actual iPhone second-display negotiation are open.
   [Surface routing](https://github.com/bryanmishkin/supra-native-hud/blob/81aef4649fc1950456d0c9a8771411e2cb578bca/docs/V4-CLUSTER-HUD-SURFACE-ROUTING.md)
   [Map replay](https://github.com/bryanmishkin/supra-native-hud/blob/81aef4649fc1950456d0c9a8771411e2cb578bca/docs/V4-MAP-REPLAY.md).
+- **iDrive on/off control.** At `a12e1f0`, V1/V2.1 activation is maintained by the
+  persistent supervisor. No tested iDrive master control for the aftermarket tach was found.
+  The separate prototype **Performance HUD** page has one **Flash shift light** checkbox
+  (steady/flash), was only tested offline, and was excluded from the V2 installation kit.
+  iDrive plugin discovery, XML loading and physical controller events remain unverified for
+  that prototype. A custom tach toggle in our app is an implementation option. It would
+  require a renderer command for admission and acknowledged removal of the owned display
+  resources while keeping factory arbitration. No toggle is implemented on this car.
+  [Prototype XML](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f0/settings/SupraV2Settings/SupraV2Settings.xml#L3-L14)
+  [Validation](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f0/docs/V2-NATIVE-SETTINGS-VERIFICATION.md)
+  [V2 kit scope](https://github.com/bryanmishkin/supra-native-hud/blob/a12e1f0/docs/V2-INSTALL-READY-2026-12-04.md).
 - **Our T-014 applicability.** The reference is still `NBTevo_T24081I`, 2026 Supra 6MT.
   Our locally observed B006 endpoint supports a comparison on `NBTevo_T20454I`. Runtime
   ABI, factory handoff, drawing profile and Zestek behavior remain unverified here. The
