@@ -103,7 +103,7 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
     unsigned char reply[4094];
     unsigned negative;
     unsigned supported_fault_status;
-    int n, i, count=0, shown=0, full, extended=0;
+    int n, i, count=0, shown=0, full, extended=0, unconfirmed=0;
     if (!diag_link_up(link)) { puts("Diagnostic gateway unavailable"); return; }
     if (clear) {
         n=send_clear(link,reply,sizeof reply,&negative,&extended);
@@ -111,17 +111,28 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
         /* NRC 22 over the MOST tunnel while the Ethernet path is untried: upstream clears over
            HSFZ, and on the A90 the refusal may be the tunnel's, not the DME's (2026-12-05).
            Try the clear once over the other transport before reporting it refused. */
+        if (n==-2 && negative==0x22 && diag_link_on_most(link)) {
+            /* The session was opened on MOST: close it there before trying the other route. */
+            if (extended) { restore_code_session(link); extended=0; }
+        }
         if (n==-2 && negative==0x22 && diag_link_on_most(link) && diag_link_switch_transport(link)) {
             unsigned other_negative=0;
             int other_extended=0, other;
-            if (extended) { restore_code_session(link); extended=0; }
             other=send_clear(link,reply,sizeof reply,&other_negative,&other_extended);
             if (other==-3) return;
-            if (other==1 || (other==-2 && !diag_link_on_most(link))) {
-                n=other; negative=other_negative; extended=other_extended;
-            } else if (other_extended) restore_code_session(link);
+            /* The HSFZ answer stands, including no answer: a clear sent there may have run. */
+            n=other; negative=other_negative; extended=other_extended;
         }
-        if (n!=1) {
+        if (n==-1) {
+            /* The clear was sent and no reply matched: it may or may not have run. Never resend
+               it; close the session on the route it was opened on, then read what the DME holds
+               now without claiming the read proves anything about the clear (Codex, 2026-12-05). */
+            if (extended) { restore_code_session(link); extended=0; }
+            unconfirmed=1;
+            /* A fresh connection, so a late clear reply cannot be mistaken for the read's. */
+            if (!diag_link_on_most(link)) diag_link_drop(link);
+            if (!diag_link_up(link)) { puts("Clear unconfirmed\nRead codes before retrying"); return; }
+        } else if (n!=1) {
             /* The plugin shows the first line as the header and each later line as a row, in a
                fixed font: one line ran past the screen edge ("Park with igni...", 2026-12-05),
                so each message is a short header plus a short row. */
@@ -136,16 +147,17 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
         }
         // The acknowledgement confirms the request. Allow fault memory to settle
         // and verify in the same session before restoring its default.
-        code_wait(350);
+        if (!unconfirmed) code_wait(350);
     }
     n=read_codes(link,reply,sizeof reply,&negative,trace);
-    if (clear && n<3 && diag_running) {
+    if (clear && !unconfirmed && n<3 && diag_running) {
         // Recheck is read-only. Reconnect on a lost HSFZ link without issuing another clear.
         if (n==-1 && !diag_link_on_most(link)) diag_link_drop(link);
         if (diag_link_up(link))
             n=read_codes(link,reply,sizeof reply,&negative,trace);
     }
     if (extended) restore_code_session(link);
+    if (unconfirmed && (n<3 || (n-3)%4!=0)) { puts("Clear unconfirmed\nRead codes before retrying"); return; }
     if (n==-2) {
         printf(clear ? "Clear accepted; recheck refused (NRC %02X)\n" : "Read rejected (NRC %02X)\n",negative);
         return;
@@ -156,7 +168,8 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
     supported_fault_status=reply[2] & fault_status;
     for (i=3;i<n;i+=4)
         if (reply[i+3] & supported_fault_status) ++count;
-    if (clear) printf("Clear accepted; %d engine %s remain%s\n",count,
+    if (unconfirmed) printf("Clear unconfirmed; %d %s now\n",count,count==1 ? "code" : "codes");
+    else if (clear) printf("Clear accepted; %d engine %s remain%s\n",count,
                       count==1 ? "code" : "codes",count==1 ? "s" : "");
     else printf("Engine: %d %s\n",count,count==1 ? "code" : "codes");
     for (i=3;i<n && shown<128;i+=4) {

@@ -46,6 +46,9 @@ class DriveAppsTest(unittest.TestCase):
                             size, control = struct.unpack(">IH", header)
                             self.assertEqual(control, 1)
                             self.assertEqual(exact(conn, size), bytes.fromhex("f4"+ecu+request))
+                            if responses is None:   # swallow it and drop the connection
+                                conn.shutdown(socket.SHUT_RDWR)
+                                continue
                             for response in responses:
                                 conn.sendall(frame(1, bytes.fromhex(ecu+"f4"+response)))
                         if transactions and not transactions[-1][1]:
@@ -110,7 +113,14 @@ class DriveAppsTest(unittest.TestCase):
     def test_clear_fault_memory_does_not_retry_an_unconfirmed_write(self):
         result=self.run_worker("engine-codes", ["--clear"], [
             ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
-            ("14ffffff", [])])
+            ("14ffffff", None), ("1902af", ["5902ff1234562f"])], reconnect=True)
+        # The clear may have run: never resent, never claimed; the fresh read shows what is held now.
+        self.assertEqual(result,"Clear unconfirmed; 1 code now\n123456  status 2F\n")
+
+    def test_unconfirmed_clear_with_a_failed_read_asks_for_a_read(self):
+        result=self.run_worker("engine-codes", ["--clear"], [
+            ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
+            ("14ffffff", None), ("1902af", ["7f1922"])], reconnect=True)
         self.assertEqual(result,"Clear unconfirmed\nRead codes before retrying\n")
 
     def test_clear_refused_for_conditions_fits_the_screen(self):

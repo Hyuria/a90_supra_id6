@@ -1227,23 +1227,40 @@ No redistribution grant was found for the catalogue titles.
 **Transport failover (Henry 2026-12-05: “autoswap between MOST and Ethernet and constantly test
 the other connection”; branch `a90-v0720`, host-tested, not on the car).** Applies only when the
 transport is `auto` (no `transport.txt`, or `auto`); `most`/`hsfz` stay fixed.
-- **Per request:** a request the active transport leaves unanswered (HSFZ: no reply; MOST: lost,
-  timeout, or route NRC 0x25 — not a busy refusal) is sent once on the other transport; an answer
-  there makes it active (`transport: switched to …`). The active transport's busy/park
-  bookkeeping is kept from its own attempt.
+- **Per request:** a read (`19`, `22`, `01`–`0A`) or TesterPresent the active transport leaves
+  unanswered (HSFZ: no reply; MOST: lost, timeout, or route NRC 0x25 — not a busy refusal) is sent
+  once on the other transport; an answer there makes it active (`transport: switched to …`). The
+  active transport's busy/park bookkeeping is kept from its own attempt. **Clears, writes,
+  actuators, routines and session changes (`14`, `2E`, `2F`, `31`, `10`) never fail over on a
+  timeout:** with no reply they may still have run, and a session must stay on the route it was
+  opened on (Codex review of 3a633ba, 2026-12-05 — the old code resent a swallowed clear over MOST
+  and printed “Clear accepted”). The one exception is a request the `check_first` preflight kept
+  from being sent at all.
 - **Standby probe (loop workers):** every 30 s one TesterPresent (`3E 00` → `7E 00`) to the DME on
   the standby, 600 ms timeout on HSFZ (MOST keeps its 2 s floor); after 3 silent probes, every
-  120 s. First probe one interval after start.
+  120 s. First probe one interval after start. Only a remote reply counts as answering: a MOST busy
+  refusal from the gateway (`'B'`) does; a local lease failure (`'L'`) or a mismatched reply
+  (`'M'`) does not.
 - **EngineCodes:** `check_first` sends a 600 ms TesterPresent to an HSFZ gateway that has never
   answered before a long request, so a clear (15 s) or read is not sent into the A90's silent
-  gateway; it goes straight to MOST. A clear that MOST answers with **NRC 22** is tried once over
-  HSFZ if HSFZ answers TesterPresent (the path upstream clears on) — whether that succeeds on the
-  car is untested; if the gateway is silent, “Clear refused (NRC 22)” is reported as before.
-- **Unchanged:** once HSFZ has answered, losing the connection still does not make `diag_link_up`
-  open MOST (pinned by `test_hsfz_seen_never_most`); failover is per request. Henry: reading fails
-  with the steering-wheel hub attached; the target is reliable read/clear with the hub detached.
-- Tests: `tests/test_failover.py` (6; the read/clear-over-MOST ones fail on the old link —
-  negative control run), EngineCodes HSFZ fixtures answer the TesterPresent check.
+  gateway; it goes straight to MOST. A clear that MOST answers with **NRC 22** (explicit refusal,
+  under the worker's control): the extended session it opened on MOST is closed there (`10 01`)
+  first, then the clear is tried once over HSFZ if HSFZ answers TesterPresent (the path upstream
+  clears on) — whether that succeeds on the car is untested; if the gateway is silent, “Clear
+  refused (NRC 22)” is reported as before. **A clear sent with no matching reply** (either route):
+  never resent; the session is closed on its route, the link reconnects, and a fresh read is shown
+  as `Clear unconfirmed; N codes now` — the read shows what the DME holds, not whether the clear
+  ran. If that read fails: `Clear unconfirmed` / `Read codes before retrying`.
+- **HSFZ proven, then refusing connections:** MOST now takes over after `LOOP_FAILS_TO_MOST`
+  refused connects (1 for a one-shot) even after HSFZ has answered (was: never; pinned by
+  `test_hsfz_seen_then_refused_reaches_most`). Silence on a connected, proven gateway is handled
+  per request. Henry: reading fails with the steering-wheel hub attached; the target is reliable
+  read/clear with the hub detached.
+- Tests: `tests/test_failover.py` (8: read/clear failover over a silent gateway, fixed-HSFZ never
+  fails over, NRC 22 MOST → HSFZ, NRC 22 with a silent gateway, both silent, swallowed clear sent
+  once and reported unconfirmed, MOST session closed before the HSFZ clear);
+  `test_drive_apps.py` unconfirmed-clear fixtures; `test_diag_link.c`. Full `make test` passes on
+  the host. Not yet built for QNX or run on the car.
 
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,

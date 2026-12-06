@@ -357,8 +357,11 @@ int diag_link_up(struct diag_link *l) {
         }
     }
     if (l->fd >= 0) return 1;
-    /* Once HSFZ has answered a request, this process stays on it. */
-    if (l->most_usable && !l->hsfz_seen && l->cfg.transport != DIAG_HSFZ && diag_running &&
+    /* A gateway that has answered is preferred, but only while it still accepts connections:
+       once it has refused LOOP_FAILS_TO_MOST connects in a row (one for a one-shot) MOST may take
+       over even after HSFZ was proven (Codex T-006 review, 2026-12-05). The standby probe brings
+       HSFZ back when it answers again. */
+    if (l->most_usable && l->cfg.transport != DIAG_HSFZ && diag_running &&
         now >= l->most_retry_at &&
         (!l->cfg.host || hsfz_mute ||
          l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
@@ -399,6 +402,15 @@ static int request_on(struct diag_link *l, int most, unsigned ecu, const unsigne
                       unsigned cap, unsigned timeout_ms, unsigned *negative) {
     return most ? most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative)
                 : hsfz_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+}
+
+/* Only requests that are safe to send twice fail over by themselves: reads and TesterPresent.
+   A clear (14), write (2E), actuator (2F), routine (31) or session change (10) that drew no reply
+   may still have run, and a session must stay on the route it was opened on (Codex T-006 review,
+   2026-12-05). Those report the timeout to their caller, which decides. */
+static int failover_safe(const unsigned char *uds, unsigned n) {
+    return n > 0 && (uds[0] == 0x19 || uds[0] == 0x22 || uds[0] == 0x3e ||
+                     (uds[0] >= 0x01 && uds[0] <= 0x0a));
 }
 
 /* No answer at all: a lost or silent link, a timeout, or the gateway reporting the target silent
@@ -482,7 +494,9 @@ static int answers(struct diag_link *l, int most) {
     const char kind = l->last_kind;
     const int rc = request_on(l, most, 0x12, tester_present, sizeof tester_present, positive,
                               sizeof positive, reply, sizeof reply, DIAG_PROBE_TIMEOUT_MS, &refused);
-    const int answered = rc >= 0 || rc == -2 || (most && rc == -3 && l->last_busy);
+    /* A busy refusal from the gateway ('B') is the far end answering; a lease we could not take
+       locally ('L') or a reply meant for another request ('M') proves nothing about the route. */
+    const int answered = rc >= 0 || rc == -2 || (most && rc == -3 && l->last_kind == 'B');
     l->last_busy = busy;
     l->last_kind = kind;
     return answered;
@@ -587,7 +601,7 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
 int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                       const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                       unsigned timeout_ms, unsigned *negative) {
-    int rc;
+    int rc, sent = 1;
     *negative = 0;
     l->last_busy = 0;
     l->last_kind = 0;
@@ -595,9 +609,12 @@ int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *ud
        a long request (a clear waits 15 s): on the A90 the HSFZ socket opens and nothing ever comes back, and
        sending the real request into it only delays the failover. */
     if (!l->on_most && l->cfg.transport == DIAG_AUTO && l->cfg.check_first &&
-        !l->hsfz_seen && l->fd >= 0 && timeout_ms > DIAG_PROBE_TIMEOUT_MS && !answers(l, 0)) rc = -1;
-    else rc = request_on(l, l->on_most, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
-    if (l->cfg.transport == DIAG_AUTO && diag_running && unanswered(l, l->on_most, rc) &&
+        !l->hsfz_seen && l->fd >= 0 && timeout_ms > DIAG_PROBE_TIMEOUT_MS && !answers(l, 0)) {
+        rc = -1;
+        sent = 0;      /* never transmitted: safe to send on the other route, whatever it is */
+    } else rc = request_on(l, l->on_most, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    if (l->cfg.transport == DIAG_AUTO && diag_running && (!sent || failover_safe(uds, n)) &&
+        unanswered(l, l->on_most, rc) &&
         (l->cfg.kind == DIAG_ONESHOT || l->standby_ok || bd_mono_ms() >= l->probe_at)) {
         const int to_most = !l->on_most, busy = l->last_busy;
         const char kind = l->last_kind;

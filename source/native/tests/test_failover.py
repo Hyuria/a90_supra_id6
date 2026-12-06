@@ -25,9 +25,11 @@ ANSWERS = {  # what an answering gateway's DME says, by request
 
 class SilentGateway:
     """Accepts every HSFZ connection and never answers, like the A90's gateway. With
-    silent_connections=N, connections after the first N answer (the gateway coming back)."""
-    def __init__(self, silent_connections=None):
+    silent_connections=N, connections after the first N answer (the gateway coming back).
+    answers overrides what an answering connection says; a request missing from it is swallowed."""
+    def __init__(self, silent_connections=None, answers=None):
         self.silent_connections = silent_connections
+        self.answers = ANSWERS if answers is None else answers
         self.answered = []
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
@@ -73,7 +75,7 @@ class SilentGateway:
                 body, buffer = buffer[6:6 + size], buffer[6 + size:]
                 request = body[2:].hex()
                 self.answered.append(request)
-                reply = ANSWERS.get(request)
+                reply = self.answers.get(request)
                 if reply:
                     conn.sendall(hsfz_frame(bytes.fromhex("12f4" + reply)))
 
@@ -149,6 +151,35 @@ class FailoverTest(unittest.TestCase):
         self.assertEqual(proc.stdout, "Clear refused (NRC 22)\nEngine off, ignition on, parked\n",
                          proc.stderr)
         self.assertLess(elapsed, 60)
+
+    def test_clear_with_no_reply_is_never_resent_or_claimed(self):
+        # Codex reproduction, 2026-12-05: the gateway proves itself, swallows the clear, and the old
+        # code resent it over MOST and printed "Clear accepted". The clear may have run; it is sent
+        # once, reported unconfirmed, and a fresh read shows what the DME holds now.
+        self.gateway.close()
+        answers = {k: v for k, v in ANSWERS.items() if k != "14ffffff"}
+        self.gateway = SilentGateway(silent_connections=0, answers=answers)
+        proc, _ = run_codes(["--clear"], gateway=self.gateway, timeout=40)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.gateway.answered.count("14ffffff"), 1, self.gateway.answered)
+        self.assertTrue(proc.stdout.startswith("Clear unconfirmed; 1 code now\n"), proc.stdout + proc.stderr)
+        self.assertIn("123456", proc.stdout)
+        self.assertNotIn("Clear accepted", proc.stdout)
+        self.assertNotIn("switched to MOST", proc.stderr)
+
+    def test_clear_session_is_closed_on_most_before_trying_the_gateway(self):
+        # MOST refuses with NRC 22 in both sessions. The extended session it opened there is closed
+        # there; the gateway sees TesterPresent and the default-session clear, never a session
+        # change it did not open.
+        self.gateway.close()
+        self.gateway = SilentGateway(silent_connections=1)
+        proc, _ = run_codes(["--clear"], fake="clear-refuse", gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(proc.stdout.startswith("Clear accepted"), proc.stdout + proc.stderr)
+        first_clear = self.gateway.answered.index("14ffffff")
+        self.assertEqual(self.gateway.answered[:first_clear + 1], ["3e00", "14ffffff"],
+                         self.gateway.answered)
+        self.assertNotIn("1001", self.gateway.answered)
 
     def test_both_silent_reports_no_response_without_hanging(self):
         proc, elapsed = run_codes(["--codes"], fake="no-server", gateway=self.gateway)

@@ -16,8 +16,8 @@ struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
     int on_most, most_usable, lost, gauge_most_lock;
-    int hsfz_seen;                    /* HSFZ has ANSWERED a request: only then never switch to MOST.
-                                         Latching this on connect alone stranded the gauges on a
+    int hsfz_seen;                    /* HSFZ has ANSWERED a request: MOST then takes over only after
+                                         repeated connect failures, never for silence. Latching this on connect alone stranded the gauges on a
                                          gateway that accepted the socket and returned nothing. */
     unsigned hsfz_fails;              /* failed HSFZ connects in a row */
     unsigned hsfz_mute;               /* consecutive HSFZ requests that drew no reply at all */

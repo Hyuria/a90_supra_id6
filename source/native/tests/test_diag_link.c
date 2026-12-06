@@ -589,10 +589,11 @@ static void test_link_sigterm_during_request(void)
     close(err[0]); close(up[0]);
 }
 
-/* Once HSFZ has ANSWERED, losing it never moves the process to MOST. The qualifier matters: this
-   used to latch on the connect, and on the A90 the gateway accepts the socket and answers
-   nothing, which stranded every gauge on a transport that returned no data. */
-static void test_hsfz_seen_never_most(void)
+/* A gateway that has ANSWERED and then stops accepting connections must not pin the process to
+   it: after LOOP_FAILS_TO_MOST refused connects, MOST takes over (Codex T-006 review, 2026-12-05).
+   The reply, not the connect, is still what marks HSFZ proven: a connect-only latch once
+   stranded every gauge on the A90's gateway, which accepts the socket and answers nothing. */
+static void test_hsfz_seen_then_refused_reaches_most(void)
 {
     static const unsigned char rq[] = {0x22,0x42,0x05}, pfx[] = {0x62,0x42,0x05};
     static const unsigned char rsp[] = {0x62,0x42,0x05,0x12,0x34};
@@ -608,10 +609,11 @@ static void test_hsfz_seen_never_most(void)
     CHECK(l.hsfz_seen);                  /* the reply is what proves it */
     diag_link_drop(&l);
     CHECK(exited_ok(server));
-    for (i = 0; i < 12; ++i) CHECK(diag_link_up(&l) == 0);
-    CHECK(l.hsfz_fails >= 10);
-    CHECK(!diag_link_on_most(&l));
-    CHECK(fake_most_binds == 0);
+    for (i = 0; i < 12 && !diag_link_on_most(&l); ++i) (void)diag_link_up(&l);
+    CHECK(diag_link_on_most(&l));
+    CHECK(l.hsfz_seen);                  /* still proven; the probe can bring it back */
+    CHECK(fake_most_binds == 1);
+    CHECK(read_4201(&l, 1800, reply) == 5);
     finish(&l);
 }
 
@@ -795,7 +797,7 @@ int main(void)
     RUN(test_reply_cap);
     RUN(test_reply_over_cap);
     RUN(test_link_sigterm_during_request);
-    RUN(test_hsfz_seen_never_most);
+    RUN(test_hsfz_seen_then_refused_reaches_most);
     RUN(test_mute_gateway_reaches_most);
     RUN(test_loop_yields_to_waiter);
     RUN(test_sigterm_during_open);

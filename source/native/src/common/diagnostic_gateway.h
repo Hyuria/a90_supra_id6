@@ -55,10 +55,9 @@ public:
     const char* host() const { return host_; }
 };
 
-/* Which link the workers should use. Default auto keeps the previous behaviour:
-   HSFZ first, MOST only if HSFZ never connects. "most" is for cars where
-   something else owns the OBD port - a plugged-in CAN dongle - because one
-   successful HSFZ connect latches hsfz_seen and auto then never falls back. */
+/* Which link the workers should use. Default auto starts on HSFZ and fails over to MOST when
+   HSFZ stays silent or stops connecting, probing the other route in the background (see
+   diag_link.c). "most" and "hsfz" pin one route, e.g. when something else owns the OBD port. */
 class DiagnosticTransport {
     char mode_[8];
 
