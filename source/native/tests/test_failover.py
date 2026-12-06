@@ -27,8 +27,9 @@ class SilentGateway:
     """Accepts every HSFZ connection and never answers, like the A90's gateway. With
     silent_connections=N, connections after the first N answer (the gateway coming back).
     answers overrides what an answering connection says; a request missing from it is swallowed."""
-    def __init__(self, silent_connections=None, answers=None):
+    def __init__(self, silent_connections=None, answers=None, close_on=None):
         self.silent_connections = silent_connections
+        self.close_on = close_on    # on this request: drop the connection and stop listening
         self.answers = ANSWERS if answers is None else answers
         self.answered = []
         self.listener = socket.socket()
@@ -75,6 +76,14 @@ class SilentGateway:
                 body, buffer = buffer[6:6 + size], buffer[6 + size:]
                 request = body[2:].hex()
                 self.answered.append(request)
+                if request == self.close_on:
+                    try:
+                        self.listener.shutdown(socket.SHUT_RDWR)   # refuse at once, even mid-accept
+                    except OSError:
+                        pass
+                    self.listener.close()
+                    conn.close()
+                    return
                 reply = self.answers.get(request)
                 if isinstance(reply, list):      # successive replies, then the last one again
                     reply = reply.pop(0) if len(reply) > 1 else reply[0]
@@ -191,6 +200,19 @@ class FailoverTest(unittest.TestCase):
         self.assertEqual(sent[:4], ["3e00", "14ffffff", "1003", "14ffffff"], sent)
         self.assertEqual(sent[-1], "1001", sent)
         self.assertNotIn("switched to MOST", proc.stderr)
+
+    def test_extended_session_never_reconnects_onto_most(self):
+        # Codex, 2026-12-06: the gateway takes the session and the clear, then drops the connection
+        # and stops listening on the verification read. The pinned link must not reconnect onto
+        # MOST (whose fake DME would report 2 codes and get the 10 01 restore).
+        self.gateway.close()
+        answers = dict(ANSWERS, **{"14ffffff": ["7f1422", "54"]})
+        self.gateway = SilentGateway(silent_connections=0, answers=answers, close_on="1902af")
+        proc, _ = run_codes(["--clear"], gateway=self.gateway, timeout=40)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "Clear acknowledged; recheck unavailable\n", proc.stderr)
+        self.assertEqual(self.gateway.answered, ["3e00", "14ffffff", "1003", "14ffffff", "1902af"])
+        self.assertNotIn("MOST", proc.stderr)
 
     def test_clear_session_is_closed_on_most_before_trying_the_gateway(self):
         # MOST refuses with NRC 22 in both sessions. The extended session it opened there is closed

@@ -1245,7 +1245,10 @@ malformed lines skipped, ≤1 MiB. A code it lacks falls back to the built-in su
 Henry saw before a row was cut, so the description wraps at word boundaries onto up to 3 rows of
 34 characters including a 3-space indent (the 34 is Henry's observation, not a measured limit).
 The file is generated on the PC from v2 (`code` + `english_short`) and installed by hand; the
-repo `.gitignore` excludes `dme-texts.tsv` and `dme8ff_r*.tsv`.
+repo `.gitignore` excludes `dme-texts.tsv` and `dme8ff_r*.tsv`. The staged table is byte-for-byte the
+3,994 reviewed code/short pairs in order and is locally excluded from Git. A host check of the
+current byte-based wrapping found no dropped text or broken UTF-8 in this exact table.
+Screen rendering remains unverified.
 
 [NBTFoundry's ISTA 4.39.20 catalogue](https://github.com/NBTFoundry/nf-diagnostics/blob/ed96e777321b18dd173350cf31c30cc7057d5c3d/data/fault_text/README.md)
 has 3,774 of these codes at DME address `0x12`. Joining exact normalized German titles and
@@ -1315,6 +1318,22 @@ fresh read; while the extended session is open the link is pinned (`diag_link_pi
 verification read and the `10 01` restore stay on the route the session was opened on; OBD `04`
 and `08` are excluded from automatic failover. Tests: `test_failover.py` 10 (silent MOST clear,
 session route through a swallowed verification read), `test_obd_actions_never_fail_over`.
+
+**Independent `bbdacb6` check (2026-12-06).** The exact standard QNX build passed and the
+EngineCodes worker, plugin, XML and private runtime table are staged with hashes at
+`_install_work/a90-v0720-bbdacb6/`. Ten failover tests, 30 link cases and the text loader
+suite passed. The two prior reproductions now pass: a silent MOST clear reports
+`Clear unconfirmed; 2 codes now`, and a silent verification read with HSFZ still accepting
+connections keeps the restore on HSFZ. A new independent variant disconnects both the HSFZ
+socket and listener after accepting an extended-session clear. The next `diag_link_up`
+bypasses the request-level pin, opens MOST and sends both the verification read and session
+restore there. Stage held pending a pinned reconnect fix. No vehicle evidence.
+**Fixed after that check:** `diag_link_up` no longer opens MOST while the link is pinned, so a
+reconnect during an open session either reaches HSFZ again or fails; the verification read then
+reports `Clear acknowledged; recheck unavailable` and the restore is never sent on MOST.
+Regression `test_extended_session_never_reconnects_onto_most` (gateway drops the connection and
+stops listening on the verification read) fails without the fix (MOST printed “Clear accepted; 2
+engine codes remain”) and passes with it; `test_failover.py` now 11.
 
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,

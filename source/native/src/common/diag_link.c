@@ -361,7 +361,9 @@ int diag_link_up(struct diag_link *l) {
        once it has refused LOOP_FAILS_TO_MOST connects in a row (one for a one-shot) MOST may take
        over even after HSFZ was proven (Codex T-006 review, 2026-12-05). The standby probe brings
        HSFZ back when it answers again. */
-    if (l->most_usable && l->cfg.transport != DIAG_HSFZ && diag_running &&
+    /* A pinned link (a diagnostic session open on HSFZ) never reconnects onto MOST: the session's
+       verification read and restore must not land on another route (Codex, 2026-12-06). */
+    if (l->most_usable && l->cfg.transport != DIAG_HSFZ && diag_running && !l->pinned &&
         now >= l->most_retry_at &&
         (!l->cfg.host || hsfz_mute ||
          l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
