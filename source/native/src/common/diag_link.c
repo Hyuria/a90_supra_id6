@@ -207,12 +207,16 @@ void diag_link_signals(void) {
     sigprocmask(SIG_UNBLOCK, &alarm_set, 0);
 }
 
+enum { DIAG_PROBE_MS = 30000, DIAG_PROBE_BACKOFF_MS = 120000, DIAG_PROBE_BACKOFF_AFTER = 3,
+       DIAG_PROBE_TIMEOUT_MS = 600 };
+
 void diag_link_init(struct diag_link *l, const struct diag_link_cfg *cfg) {
     memset(l, 0, sizeof *l);
     l->cfg = *cfg;
     if (l->cfg.transport == DIAG_MOST) l->cfg.host = 0;
     l->fd = l->lock = l->gauge_most_lock = -1;
     l->most_usable = 1;
+    l->probe_at = bd_mono_ms() + DIAG_PROBE_MS;   /* first standby probe one interval in */
 }
 
 static void pause_until(uint64_t until) {
@@ -309,12 +313,14 @@ int diag_link_reopen(struct diag_link *l) {
     if (l->gauge_most_lock >= 0) { close(l->gauge_most_lock); l->gauge_most_lock = -1; }
     if (diag_running) alarm(0);
     l->on_most = 0;
+    l->most_open = 0;
     if (closed != 0) { l->most_usable = 0; return 0; }   /* most_close sets g_stuck */
     l->lost = 0;
     l->most_retry_at = 0;
     l->busy_streak = 0;
     l->busy_quiet_until = 0;
-    if (open_most(l) == 1) { l->on_most = 1; return 1; }
+    if (open_most(l) == 1) { l->on_most = 1; l->most_open = 1; return 1; }
+    l->most_open = 0;
     return 0;
 }
 
@@ -357,7 +363,7 @@ int diag_link_up(struct diag_link *l) {
         (!l->cfg.host || hsfz_mute ||
          l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
         int opened = open_most(l);
-        if (opened == 1) { l->on_most = 1; return 1; }
+        if (opened == 1) { l->on_most = 1; l->most_open = 1; return 1; }
         if (opened < 0) {
             l->most_retry_at = bd_mono_ms()+MOST_GAUGE_RETRY_MS;
             return 0;
@@ -368,6 +374,123 @@ int diag_link_up(struct diag_link *l) {
         l->hsfz_mute = 0;    /* MOST would not open: give HSFZ another chance meanwhile */
     }
     return 0;
+}
+
+/* ---- Transport failover (DIAG_AUTO). -------------------------------------------------------- */
+
+static int hsfz_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
+                             const unsigned char *prefix, unsigned pn, unsigned char *reply,
+                             unsigned cap, unsigned timeout_ms, unsigned *negative) {
+    int rc;
+    if (l->fd < 0) return -1;
+    /* A reply, positive or negative, is what proves HSFZ usable -- not the connect. */
+    rc = diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    if (rc >= 0 || rc == -2) { l->hsfz_seen = 1; l->hsfz_mute = 0; }
+    else if (rc == -1) ++l->hsfz_mute;
+    return rc;
+}
+
+static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
+                             const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
+                             unsigned timeout_ms, unsigned *negative);
+
+static int request_on(struct diag_link *l, int most, unsigned ecu, const unsigned char *uds,
+                      unsigned n, const unsigned char *prefix, unsigned pn, unsigned char *reply,
+                      unsigned cap, unsigned timeout_ms, unsigned *negative) {
+    return most ? most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative)
+                : hsfz_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+}
+
+/* No answer at all: a lost or silent link, a timeout, or the gateway reporting the target silent
+   (0x25). Busy refusals and replies that did not match say the transport is working. */
+static int unanswered(const struct diag_link *l, int most, int rc) {
+    return rc == -1 || (most && rc == -3 && !l->last_busy);
+}
+
+static void close_tunnel(struct diag_link *l) {
+    int closed;
+    if (!l->most_open) return;
+    alarm(STOP_WATCHDOG_S);
+    closed = most_close();
+    if (l->gauge_most_lock >= 0) { close(l->gauge_most_lock); l->gauge_most_lock = -1; }
+    if (diag_running) alarm(0);
+    l->most_open = 0;
+    l->lost = 0;
+    if (closed != 0) l->most_usable = 0;
+}
+
+static void close_hsfz(struct diag_link *l) {
+    if (l->cfg.kind == DIAG_ONESHOT) {     /* a one-shot keeps its lease for the run */
+        if (l->fd >= 0) close(l->fd);
+        l->fd = -1;
+    } else release_gateway(&l->fd, &l->lock);
+}
+
+/* Opens the standby without making it active. 1 when it can take a request. */
+static int bring_up(struct diag_link *l, int most) {
+    if (!diag_running) return 0;
+    if (most) {
+        int opened;
+        if (l->most_open && l->lost) close_tunnel(l);
+        if (l->most_open) return 1;
+        if (!l->most_usable) return 0;
+        opened = open_most(l);
+        if (opened == 1) { l->most_open = 1; return 1; }
+        return 0;
+    }
+    if (l->fd >= 0) return 1;
+    if (!l->cfg.host) return 0;
+    if (l->cfg.session && l->cfg.kind == DIAG_LOOP && l->lock < 0 && (l->lock = reserve_gateway()) < 0)
+        return 0;
+    l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
+    if (l->fd < 0) { close_hsfz(l); return 0; }
+    if (l->cfg.session && l->cfg.kind == DIAG_LOOP) l->lease_until = bd_mono_ms() + DIAGNOSTIC_LEASE_MS;
+    return 1;
+}
+
+static void standby_result(struct diag_link *l, int most, int answered) {
+    const int was = l->standby_ok;
+    l->standby_ok = answered;
+    l->probe_fails = answered ? 0 : l->probe_fails + 1;
+    l->probe_at = bd_mono_ms() + (answered || l->probe_fails < (unsigned)DIAG_PROBE_BACKOFF_AFTER ?
+                                  DIAG_PROBE_MS : DIAG_PROBE_BACKOFF_MS);
+    if (!answered && !most) close_hsfz(l);   /* do not hold a silent gateway's lease */
+    if (was != answered)
+        fprintf(stderr, "transport: standby %s %s\n", most ? "MOST" : "HSFZ",
+                answered ? "answering" : "silent");
+}
+
+static void switch_to(struct diag_link *l, int most) {
+    fprintf(stderr, "transport: switched to %s (%s left a request unanswered)\n",
+            most ? "MOST" : "HSFZ", most ? "HSFZ" : "MOST");
+    if (most) close_hsfz(l);
+    else if (l->lost) close_tunnel(l);
+    l->on_most = most;
+    ++l->switches;
+    l->standby_ok = 0;                       /* the transport just left is unproven until probed */
+    l->probe_fails = 0;
+    l->probe_at = bd_mono_ms() + DIAG_PROBE_MS;
+}
+
+/* One TesterPresent to the DME on that (already open) transport. Any reply, even a refusal, is the
+   transport answering; a busy MOST refusal is too. The caller's busy/park bookkeeping is kept. */
+static int answers(struct diag_link *l, int most) {
+    static const unsigned char tester_present[] = {0x3e, 0x00}, positive[] = {0x7e};
+    unsigned char reply[8];
+    unsigned refused = 0;
+    const int busy = l->last_busy;
+    const char kind = l->last_kind;
+    const int rc = request_on(l, most, 0x12, tester_present, sizeof tester_present, positive,
+                              sizeof positive, reply, sizeof reply, DIAG_PROBE_TIMEOUT_MS, &refused);
+    const int answered = rc >= 0 || rc == -2 || (most && rc == -3 && l->last_busy);
+    l->last_busy = busy;
+    l->last_kind = kind;
+    return answered;
+}
+
+static void probe_standby(struct diag_link *l) {
+    const int most = !l->on_most;
+    standby_result(l, most, bring_up(l, most) && answers(l, most));
 }
 
 /* Any ECU may be addressed through the tunnel; 0x12 is simply the one the gauges use. Loop workers hold
@@ -464,17 +587,37 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
 int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                       const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                       unsigned timeout_ms, unsigned *negative) {
+    int rc;
     *negative = 0;
     l->last_busy = 0;
     l->last_kind = 0;
-    if (l->on_most) return most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
-    if (l->fd < 0) return -1;
-    {   /* A reply, positive or negative, is what proves HSFZ usable -- not the connect. */
-        int rc = diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
-        if (rc >= 0 || rc == -2) { l->hsfz_seen = 1; l->hsfz_mute = 0; }
-        else if (rc == -1) ++l->hsfz_mute;
-        return rc;
+    /* On a one-shot link, a gateway that has never answered gets a 600 ms TesterPresent before
+       a long request (a clear waits 15 s): on the A90 the HSFZ socket opens and nothing ever comes back, and
+       sending the real request into it only delays the failover. */
+    if (!l->on_most && l->cfg.transport == DIAG_AUTO && l->cfg.check_first &&
+        !l->hsfz_seen && l->fd >= 0 && timeout_ms > DIAG_PROBE_TIMEOUT_MS && !answers(l, 0)) rc = -1;
+    else rc = request_on(l, l->on_most, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    if (l->cfg.transport == DIAG_AUTO && diag_running && unanswered(l, l->on_most, rc) &&
+        (l->cfg.kind == DIAG_ONESHOT || l->standby_ok || bd_mono_ms() >= l->probe_at)) {
+        const int to_most = !l->on_most, busy = l->last_busy;
+        const char kind = l->last_kind;
+        const unsigned refused = *negative;
+        unsigned other_negative = 0;
+        int other = bring_up(l, to_most) ?
+            request_on(l, to_most, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, &other_negative) : -1;
+        if (other >= 0 || other == -2) {
+            *negative = other_negative;
+            switch_to(l, to_most);
+            return other;
+        }
+        standby_result(l, to_most, 0);
+        /* The answer stays the active transport's: its busy/park bookkeeping must not take the
+           standby's failure for its own. */
+        l->last_busy = busy;
+        l->last_kind = kind;
+        *negative = refused;
     }
+    return rc;
 }
 
 /* A one-shot worker keeps its lease for the run. */
@@ -490,6 +633,18 @@ void diag_link_drop(struct diag_link *l) {
 }
 
 int diag_link_on_most(const struct diag_link *l) { return l->on_most; }
+
+int diag_link_switch_transport(struct diag_link *l) {
+    const int to_most = !l->on_most;
+    if (l->cfg.transport != DIAG_AUTO || !bring_up(l, to_most)) return 0;
+    if (!answers(l, to_most)) { standby_result(l, to_most, 0); return 0; }
+    fprintf(stderr, "transport: trying %s for a request %s refused\n",
+            to_most ? "MOST" : "HSFZ", to_most ? "HSFZ" : "MOST");
+    if (to_most) close_hsfz(l);
+    l->on_most = to_most;
+    ++l->switches;
+    return 1;
+}
 int diag_link_lost(const struct diag_link *l) { return l->on_most && l->lost; }
 
 int diag_link_should_yield(struct diag_link *l, uint64_t now) {
@@ -500,8 +655,13 @@ int diag_link_should_yield(struct diag_link *l, uint64_t now) {
     return 1;
 }
 
+static void probe_standby(struct diag_link *l);
+
 void diag_link_tick(struct diag_link *l) {
-    if (l->on_most) alarm(diag_running ? LOOP_WATCHDOG_S : STOP_WATCHDOG_S);
+    if (l->on_most || l->most_open) alarm(diag_running ? LOOP_WATCHDOG_S : STOP_WATCHDOG_S);
+    if (l->cfg.transport == DIAG_AUTO && l->cfg.kind == DIAG_LOOP && diag_running &&
+        bd_mono_ms() >= l->probe_at)
+        probe_standby(l);
 }
 
 void diag_link_close(struct diag_link *l) {
@@ -515,4 +675,5 @@ void diag_link_close(struct diag_link *l) {
         }
     }
     l->on_most = 0;
+    l->most_open = 0;
 }

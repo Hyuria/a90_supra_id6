@@ -37,7 +37,7 @@ static int read_live_pid(struct diag_link *link, unsigned char pid, int width, i
 }
 
 int main(int argc, char **argv) {
-    struct diag_link_cfg cfg={0,6801,DIAG_AUTO,DIAG_LOOP,"shiftdeck",1};
+    struct diag_link_cfg cfg={0,6801,DIAG_AUTO,DIAG_LOOP,"shiftdeck",1,0};
     struct diag_link link;
     unsigned udp_port=DRIVE_PORT, cycles=0, count=0;
     pid_t parent=getppid();

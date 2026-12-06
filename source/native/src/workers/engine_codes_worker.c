@@ -69,33 +69,57 @@ static int read_codes(struct diag_link *link, unsigned char *reply, unsigned cap
     return count;
 }
 
-static void fault_codes(struct diag_link *link, int clear, int trace) {
+/* One clear attempt on the active transport: default session, one retry when busy, then the
+   extended session for a refusal that may be session-related. 1 cleared; -2 refused (*negative);
+   -1 unconfirmed; -3 extended session refused and reported. *extended is set when it is open. */
+static int send_clear(struct diag_link *link, unsigned char *reply, unsigned capacity,
+                      unsigned *negative, int *extended) {
     enum { clear_timeout = 15000 };
     const unsigned char clear_request[]={0x14,0xff,0xff,0xff}, clear_reply[]={0x54};
+    int n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,capacity,clear_timeout,negative);
+    *extended=0;
+    if (n==-2 && *negative==0x21) {
+        // The ECU explicitly refused because it was busy. A timeout is never retried.
+        code_wait(350);
+        n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,capacity,clear_timeout,negative);
+    }
+    if (n==-2 && (*negative==0x22 || *negative==0x31 || *negative==0x7e || *negative==0x7f)) {
+        const unsigned original_nrc=*negative;
+        const unsigned char request[]={0x10,0x03}, prefix[]={0x50,0x03};
+        unsigned session_nrc;
+        const int session=diag_link_request(link,0x12,request,2,prefix,2,reply,capacity,2000,&session_nrc);
+        if (session>=2) {
+            *extended=1;
+            n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,capacity,clear_timeout,negative);
+        } else if (session==-2 && original_nrc!=0x22) {
+            printf("Clear refused (NRC %02X)\nExtended session refused (%02X)\n",original_nrc,session_nrc);
+            return -3;
+        } else *negative=original_nrc;
+    }
+    return n==1 ? 1 : n;
+}
+
+static void fault_codes(struct diag_link *link, int clear, int trace) {
     unsigned char reply[4094];
     unsigned negative;
     unsigned supported_fault_status;
     int n, i, count=0, shown=0, full, extended=0;
     if (!diag_link_up(link)) { puts("Diagnostic gateway unavailable"); return; }
     if (clear) {
-        n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,sizeof reply,clear_timeout,&negative);
-        if (n==-2 && negative==0x21) {
-            // The ECU explicitly refused because it was busy. A timeout is never retried.
-            code_wait(350);
-            n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,sizeof reply,clear_timeout,&negative);
-        }
-        if (n==-2 && (negative==0x22 || negative==0x31 || negative==0x7e || negative==0x7f)) {
-            const unsigned original_nrc=negative;
-            const unsigned char request[]={0x10,0x03}, prefix[]={0x50,0x03};
-            unsigned session_nrc;
-            const int session=diag_link_request(link,0x12,request,2,prefix,2,reply,sizeof reply,2000,&session_nrc);
-            if (session>=2) {
-                extended=1;
-                n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,sizeof reply,clear_timeout,&negative);
-            } else if (session==-2 && original_nrc!=0x22) {
-                printf("Clear refused (NRC %02X)\nExtended session refused (%02X)\n",original_nrc,session_nrc);
-                return;
-            } else negative=original_nrc;
+        n=send_clear(link,reply,sizeof reply,&negative,&extended);
+        if (n==-3) return;                      /* extended session refused, already reported */
+        /* NRC 22 over the MOST tunnel while the Ethernet path is untried: upstream clears over
+           HSFZ, and on the A90 the refusal may be the tunnel's, not the DME's (2026-12-05).
+           Try the clear once over the other transport before reporting it refused. */
+        if (n==-2 && negative==0x22 && diag_link_on_most(link) && diag_link_switch_transport(link)) {
+            unsigned other_negative=0;
+            int other_extended=0, other;
+            if (extended) { restore_code_session(link); extended=0; }
+            other=send_clear(link,reply,sizeof reply,&other_negative,&other_extended);
+            if (other==-3) return;
+            if (other==1 || (other==-2 && !diag_link_on_most(link))) {
+                n=other; negative=other_negative; extended=other_extended;
+            } else if (other_extended) restore_code_session(link);
         }
         if (n!=1) {
             /* The plugin shows the first line as the header and each later line as a row, in a
@@ -168,6 +192,7 @@ int main(int argc, char **argv) {
     diag_link_signals();
     memset(&cfg,0,sizeof cfg);
     cfg.host=host; cfg.port=port; cfg.transport=transport; cfg.kind=DIAG_ONESHOT; cfg.dsi_name="enginecodes";
+    cfg.check_first=1;   /* a clear waits 15 s; do not send it into a gateway that never answers */
     diag_link_init(&link,&cfg);
     if (!diag_link_reserve_oneshot(&link)) {
         puts(errno==EADDRINUSE ? "Diagnostics busy. Wait a moment and try again."

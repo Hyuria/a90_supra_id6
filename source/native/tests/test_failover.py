@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Transport failover (DIAG_AUTO): a request the active transport leaves unanswered is retried once on
+the other one, and an answer there makes it the active transport. Henry's car, 2026-12-05: the
+Ethernet (HSFZ) gateway accepted the connection and answered nothing, so Engine Fault Codes read and
+clear failed even though the MOST tunnel was available."""
+import os
+import socket
+import struct
+import subprocess
+import threading
+import time
+import unittest
+
+BUILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build")
+
+
+def hsfz_frame(body):
+    return struct.pack(">IH", len(body), 1) + body
+
+
+ANSWERS = {  # what an answering gateway's DME says, by request
+    "3e00": "7e00", "14ffffff": "54", "1902af": "5902ff1234562f", "1003": "5003003201f4", "1001": "5001003201f4",
+}
+
+
+class SilentGateway:
+    """Accepts every HSFZ connection and never answers, like the A90's gateway. With
+    silent_connections=N, connections after the first N answer (the gateway coming back)."""
+    def __init__(self, silent_connections=None):
+        self.silent_connections = silent_connections
+        self.answered = []
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen()
+        self.port = self.listener.getsockname()[1]
+        self.connections = []
+        self.received = 0
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        self.listener.settimeout(0.2)
+        while self.listener.fileno() >= 0:
+            try:
+                conn, _ = self.listener.accept()
+            except OSError:
+                if self.listener.fileno() < 0:
+                    return
+                continue
+            conn.settimeout(0.1)
+            self.connections.append(conn)
+            answering = (self.silent_connections is not None and
+                         len(self.connections) > self.silent_connections)
+            threading.Thread(target=self.answer if answering else self.drain, args=(conn,),
+                             daemon=True).start()
+
+    def answer(self, conn):
+        buffer = b""
+        while True:
+            try:
+                data = conn.recv(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not data:
+                return
+            buffer += data
+            while len(buffer) >= 6:
+                size = struct.unpack(">I", buffer[:4])[0]
+                if len(buffer) < 6 + size:
+                    break
+                body, buffer = buffer[6:6 + size], buffer[6 + size:]
+                request = body[2:].hex()
+                self.answered.append(request)
+                reply = ANSWERS.get(request)
+                if reply:
+                    conn.sendall(hsfz_frame(bytes.fromhex("12f4" + reply)))
+
+    def drain(self, conn):
+        while True:
+            try:
+                data = conn.recv(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not data:
+                return
+            self.received += len(data)
+
+    def close(self):
+        self.listener.close()
+        for conn in self.connections:
+            conn.close()
+
+
+def run_codes(args, fake="up", gateway=None, timeout=20):
+    env = dict(os.environ, ID6_FAKE_MOST=fake)
+    command = [os.path.join(BUILD, "engine-codes"), *args]
+    if gateway:
+        command += ["--host", "127.0.0.1", "--port", str(gateway.port)]
+    start = time.monotonic()
+    proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env=env)
+    return proc, time.monotonic() - start
+
+
+class FailoverTest(unittest.TestCase):
+    def setUp(self):
+        self.gateway = SilentGateway()
+
+    def tearDown(self):
+        self.gateway.close()
+
+    def test_read_fails_over_to_most_when_the_gateway_is_silent(self):
+        proc, _ = run_codes(["--codes"], gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("123456", proc.stdout, proc.stdout + proc.stderr)
+        self.assertGreater(self.gateway.received, 0, "the read was not tried on HSFZ first")
+        self.assertIn("transport: switched to MOST", proc.stderr)
+
+    def test_clear_fails_over_to_most_when_the_gateway_is_silent(self):
+        proc, _ = run_codes(["--clear"], gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(proc.stdout.startswith("Clear accepted"), proc.stdout + proc.stderr)
+        self.assertIn("transport: switched to MOST", proc.stderr)
+
+    def test_fixed_hsfz_transport_never_fails_over(self):
+        proc, _ = run_codes(["--codes", "--transport", "hsfz"], gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("No valid code response", proc.stdout)
+        self.assertNotIn("switched to", proc.stderr)
+        self.assertNotIn("FAKE-MOST bind", proc.stderr)
+
+    def test_clear_refused_on_most_is_retried_on_the_gateway(self):
+        # The gateway is silent at first (so the clear goes over MOST and draws NRC 22), then
+        # answers: the clear is sent once over Ethernet, the path upstream clears on.
+        self.gateway.close()
+        self.gateway = SilentGateway(silent_connections=1)
+        proc, _ = run_codes(["--clear"], fake="clear-refuse", gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(proc.stdout.startswith("Clear accepted"), proc.stdout + proc.stderr)
+        self.assertIn("transport: trying HSFZ for a request MOST refused", proc.stderr)
+        self.assertIn("14ffffff", self.gateway.answered)
+
+    def test_clear_refused_on_most_with_a_silent_gateway_still_reports_nrc_22(self):
+        proc, elapsed = run_codes(["--clear"], fake="clear-refuse", gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "Clear refused (NRC 22)\nEngine off, ignition on, parked\n",
+                         proc.stderr)
+        self.assertLess(elapsed, 60)
+
+    def test_both_silent_reports_no_response_without_hanging(self):
+        proc, elapsed = run_codes(["--codes"], fake="no-server", gateway=self.gateway)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("No valid code response", proc.stdout)
+        self.assertNotIn("switched to", proc.stderr)
+        self.assertLess(elapsed, 15)
+
+
+if __name__ == "__main__":
+    unittest.main()

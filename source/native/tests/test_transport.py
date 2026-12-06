@@ -629,6 +629,12 @@ enum most_rc most_request_wait(uint8_t ecu, const uint8_t *uds, size_t uds_len,
     return MOST_REPLY;
 }
 unsigned most_last_route_nrc(void) { return 0; }  /* linked since 9563148; unused on this path */
+/* Linked since failover (2026-12-05) can open the other transport. None of these runs here: the
+   request below draws a busy-class -3, which is an answer, so there is no failover. */
+void dsi_client_set_name(const char *name) { (void)name; }
+void most_set_running(const volatile sig_atomic_t *running) { (void)running; }
+enum most_open_rc most_open(int timeout_ms) { (void)timeout_ms; return MOST_NO_LIBRARY; }
+int most_close(void) { return 0; }
 int main(void)
 {
     struct diag_link link = {0};

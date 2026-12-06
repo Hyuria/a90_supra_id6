@@ -84,7 +84,7 @@ class DriveAppsTest(unittest.TestCase):
                 self.assertEqual(result, f"Accepted by DME: Map {slot}\n")
 
     def test_read_fault_codes_can_trace_raw_response(self):
-        response=[("1902af", ["5902ff0000022300000123"])]
+        response=[("3e00", ["7e00"]), ("1902af", ["5902ff0000022300000123"])]
         trace=self.run_worker("engine-codes", ["--codes","--trace"], response, stream="stderr")
         self.assertIn("DME 12 19 02 AF reply: 59 02 FF 00 00 02 23 00 00 01 23",trace)
         result=self.run_worker("engine-codes", ["--codes","--trace"], response)
@@ -92,6 +92,7 @@ class DriveAppsTest(unittest.TestCase):
 
     def test_clear_fault_memory_rechecks_before_restoring_session(self):
         result=self.run_worker("engine-codes", ["--clear"], [
+            ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
             ("14ffffff", ["7f147f"]), ("1003", ["5003003201f4"]),
             ("14ffffff", ["7f1478", "54"]),
             ("1902af", ["5902ff1234562f"]), ("1001", ["5001003201f4"]),
@@ -100,19 +101,23 @@ class DriveAppsTest(unittest.TestCase):
 
     def test_clear_fault_memory_rechecks_after_busy_without_duplicate_write(self):
         result=self.run_worker("engine-codes", ["--clear"], [
+            ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
             ("14ffffff", ["7f1421"]), ("14ffffff", ["54"]),
             ("1902af", ["7f1921"]), ("1902af", ["5902ff"]),
         ])
         self.assertEqual(result,"Clear accepted; 0 engine codes remain\n")
 
     def test_clear_fault_memory_does_not_retry_an_unconfirmed_write(self):
-        result=self.run_worker("engine-codes", ["--clear"], [("14ffffff", [])])
+        result=self.run_worker("engine-codes", ["--clear"], [
+            ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
+            ("14ffffff", [])])
         self.assertEqual(result,"Clear unconfirmed\nRead codes before retrying\n")
 
     def test_clear_refused_for_conditions_fits_the_screen(self):
         # NRC 22 in both sessions, as on the car 2026-12-05. Header plus one short row: the
         # plugin's fixed font cut "Park with ignition on and engine off" off mid-word.
         result=self.run_worker("engine-codes", ["--clear"], [
+            ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
             ("14ffffff", ["7f1422"]), ("1003", ["5003003201f4"]),
             ("14ffffff", ["7f1422"]), ("1001", ["5001003201f4"]),
         ])

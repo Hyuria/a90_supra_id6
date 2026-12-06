@@ -3,6 +3,7 @@
  * 01 0C / 01 0D, the MHD slot selector, and the fault code read and clear. "no-server": the library loads
  * but no server answers. "drop": the link is lost at the fifth read. "mhd-refuse": "up", but 2F gets
  * 7F 2F 31. "codes-512" and "codes-513": "up", but 19 02 returns 127 codes in 512 or 513 bytes.
+ * "clear-refuse": "up", but every 14 FF FF FF gets 7F 14 22.
  * ID6_FAKE_MOST_DELAY_MS (0-2000) slows each reply and the close by that much.
  * Each bind prints a marker the tests look for. */
 #define _POSIX_C_SOURCE 200809L
@@ -148,7 +149,7 @@ int most_fake_bind(void)
         strcmp(mode, "bm3-unknown") && strcmp(mode, "contended") &&
         strcmp(mode, "contended-hard") &&
         strcmp(mode, "gauge-mismatch") && strcmp(mode, "tyres") &&
-        strcmp(mode, "tyres-crossed")) return -1;
+        strcmp(mode, "tyres-crossed") && strcmp(mode, "clear-refuse")) return -1;
     fake_dme_start(FAKE_UP);
     if (!strcmp(mode, "tyres") || !strcmp(mode, "tyres-crossed")) {
         pthread_t t;
@@ -168,6 +169,8 @@ int most_fake_bind(void)
     if (delay && atoi(delay) > 0 && atoi(delay) <= 2000) fake_dme_hold_ms(atoi(delay));
     if (!strcmp(mode, "drop")) fake_dme_drop_link_after(5);
     if (!strcmp(mode, "mhd-refuse")) fake_dme_refuse("2F", 0x31, 0);
+    /* The car on 2026-12-05: the DME clear through the tunnel drew 7F 14 22 every time. */
+    if (!strcmp(mode, "clear-refuse")) fake_dme_refuse("14", 0x22, 0);
     /* Nine of every ten tunnel requests refused as busy. With the dongle in, the car's
        read rate fell from about 8/s to 0.04/s, so this is the severity that matters. */
     if (!strcmp(mode, "contended")) fake_dme_tunnel_busy_every(10);
@@ -213,5 +216,9 @@ int most_fake_bind(void)
     }
     fake_dme_raw("1902AF", codes, sizeof codes);
     fake_dme_raw("14FFFFFF", cleared, sizeof cleared);
+    {   /* TesterPresent, the transport probe's request */
+        static const uint8_t present[] = {0x7E, 0x00};
+        fake_dme_raw("3E00", present, sizeof present);
+    }
     return 0;
 }

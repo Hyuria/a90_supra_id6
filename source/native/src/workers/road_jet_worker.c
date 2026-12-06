@@ -95,7 +95,7 @@ int main(int argc, char **argv) {
     address.sin_port = htons(ROAD_JET_PORT);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    struct diag_link_cfg config = {argv[2], port, DIAG_AUTO, DIAG_LOOP, "roadjet", 1};
+    struct diag_link_cfg config = {argv[2], port, DIAG_AUTO, DIAG_LOOP, "roadjet", 1, 0};
     struct diag_link link;
     diag_link_signals();
     diag_link_init(&link, &config);

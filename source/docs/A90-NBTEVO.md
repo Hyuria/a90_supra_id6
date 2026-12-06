@@ -1205,6 +1205,27 @@ are gone. Same API the Supra-iDrive6-Android-Auto plugin uses on this platform, 
 fills its list with `TextID` cells: **string cells, controller scrolling and row width are
 unverified on the car.** The sdk `Map` gained the exported `operator[]` and `~Map`.
 
+**Transport failover (Henry 2026-12-05: “autoswap between MOST and Ethernet and constantly test
+the other connection”; branch `a90-v0720`, host-tested, not on the car).** Applies only when the
+transport is `auto` (no `transport.txt`, or `auto`); `most`/`hsfz` stay fixed.
+- **Per request:** a request the active transport leaves unanswered (HSFZ: no reply; MOST: lost,
+  timeout, or route NRC 0x25 — not a busy refusal) is sent once on the other transport; an answer
+  there makes it active (`transport: switched to …`). The active transport's busy/park
+  bookkeeping is kept from its own attempt.
+- **Standby probe (loop workers):** every 30 s one TesterPresent (`3E 00` → `7E 00`) to the DME on
+  the standby, 600 ms timeout on HSFZ (MOST keeps its 2 s floor); after 3 silent probes, every
+  120 s. First probe one interval after start.
+- **EngineCodes:** `check_first` sends a 600 ms TesterPresent to an HSFZ gateway that has never
+  answered before a long request, so a clear (15 s) or read is not sent into the A90's silent
+  gateway; it goes straight to MOST. A clear that MOST answers with **NRC 22** is tried once over
+  HSFZ if HSFZ answers TesterPresent (the path upstream clears on) — whether that succeeds on the
+  car is untested; if the gateway is silent, “Clear refused (NRC 22)” is reported as before.
+- **Unchanged:** once HSFZ has answered, losing the connection still does not make `diag_link_up`
+  open MOST (pinned by `test_hsfz_seen_never_most`); failover is per request. Henry: reading fails
+  with the steering-wheel hub attached; the target is reliable read/clear with the hub detached.
+- Tests: `tests/test_failover.py` (6; the read/clear-over-MOST ones fail on the old link —
+  negative control run), EngineCodes HSFZ fixtures answer the TesterPresent check.
+
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,
 instance `0xC8`, at `160.48.199.96:30502` on vlan73. We have not verified custom drawing on

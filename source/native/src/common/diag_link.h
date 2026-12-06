@@ -9,7 +9,9 @@
 enum { DIAG_AUTO, DIAG_HSFZ, DIAG_MOST };   /* transport */
 enum { DIAG_LOOP, DIAG_ONESHOT };           /* kind */
 struct diag_link_cfg { const char *host; unsigned port; int transport; int kind;
-                       const char *dsi_name; int session; };
+                       const char *dsi_name; int session;
+                       int check_first;   /* DIAG_AUTO one-shot: TesterPresent an unproven gateway
+                                             before a long request (EngineCodes) */ };
 struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
@@ -29,6 +31,16 @@ struct diag_link {
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */
     uint64_t busy_quiet_until;        /* contention is sustained: skip retries until then */
     unsigned busy_streak;             /* consecutive requests that exhausted their retries */
+    /* Transport failover (DIAG_AUTO only, 2026-12-05). The active transport is on_most; the
+       other one is the standby. A request the active transport leaves unanswered is tried once
+       on the standby, and an answer there makes it the active one. A loop worker also probes the
+       standby with TesterPresent every DIAG_PROBE_MS (backing off while it stays silent), so
+       failover goes straight to a transport known to answer. */
+    int most_open;                    /* the tunnel is open, whether or not MOST is active */
+    int standby_ok;                   /* the standby answered its last probe or failover try */
+    unsigned probe_fails;             /* consecutive standby probes/tries with no answer */
+    uint64_t probe_at;                /* next standby probe (loop workers) */
+    unsigned switches;                /* transport changes in this process */
 };
 
 extern volatile sig_atomic_t diag_running;          /* cleared by SIGINT and SIGTERM */
@@ -49,11 +61,18 @@ int  diag_link_request(struct diag_link *, unsigned ecu, const unsigned char *ud
 int  diag_link_reopen(struct diag_link *);
 void diag_link_drop(struct diag_link *);       /* HSFZ: release fd+lock, retry later; MOST: no-op */
 int  diag_link_on_most(const struct diag_link *);
+/* DIAG_AUTO only: bring up the other transport and make it the active one, for a request the
+   active transport ANSWERED but refused in a way the other path may not (EngineCodes clear,
+   NRC 0x22 over the MOST tunnel). 1 when switched; the next request then proves whether it
+   answers, and an unanswered one fails back as usual. 0 when not possible. */
+int  diag_link_switch_transport(struct diag_link *);
 int  diag_link_lost(const struct diag_link *); /* MOST link gone: a loop worker should exit 1 */
 /* Session mode on HSFZ: 1 when the lease should go to a waiting worker; the link has then released it
    and backs off. 0 on MOST. */
 int  diag_link_should_yield(struct diag_link *, uint64_t now);
-void diag_link_tick(struct diag_link *);       /* arms the 60 s loop alarm while on MOST */
+/* Arms the 60 s loop alarm while the tunnel is open, and on DIAG_AUTO loop links probes the standby
+   transport when due (one TesterPresent to the DME; up to the probe's timeout). */
+void diag_link_tick(struct diag_link *);
 void diag_link_close(struct diag_link *);      /* bounded shutdown */
 /* Plain HSFZ, for workers that never use MOST: a connected fd or -1, and one request on it with
    diag_link_request's return values, without -3. Both stop early once diag_running is cleared. */

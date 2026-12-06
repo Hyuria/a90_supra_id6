@@ -272,7 +272,13 @@ class EngineCodesTest(unittest.TestCase):
                     with conn:
                         conn.settimeout(3)
                         size, control = struct.unpack(">IH", exact(conn, 6))
-                        self.assertEqual(exact(conn, size), bytes.fromhex("f4121902af"))
+                        request = exact(conn, size)
+                        if request == bytes.fromhex("f4123e00"):
+                            # EngineCodes checks an unproven gateway with TesterPresent first.
+                            conn.sendall(frame(1, bytes.fromhex("12f47e00")))
+                            size, control = struct.unpack(">IH", exact(conn, 6))
+                            request = exact(conn, size)
+                        self.assertEqual(request, bytes.fromhex("f4121902af"))
                         conn.sendall(frame(1, bytes.fromhex("12f4" + reply_hex)))
                         self.assertEqual(conn.recv(1), b"")
                 except Exception as error:
@@ -313,7 +319,13 @@ class EngineCodesTest(unittest.TestCase):
                     with conn:
                         conn.settimeout(3)
                         size, control = struct.unpack(">IH", exact(conn, 6))
-                        self.assertEqual(exact(conn, size), bytes.fromhex("f4121902af"))
+                        request = exact(conn, size)
+                        if request == bytes.fromhex("f4123e00"):
+                            # EngineCodes checks an unproven gateway with TesterPresent first.
+                            conn.sendall(frame(1, bytes.fromhex("12f47e00")))
+                            size, control = struct.unpack(">IH", exact(conn, 6))
+                            request = exact(conn, size)
+                        self.assertEqual(request, bytes.fromhex("f4121902af"))
                         conn.sendall(frame(1, bytes.fromhex("12f45902ff1234562f"
                                                             + "0abcde08")))
                         self.assertEqual(conn.recv(1), b"")
