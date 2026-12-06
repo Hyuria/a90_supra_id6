@@ -93,18 +93,21 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
                 extended=1;
                 n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,sizeof reply,clear_timeout,&negative);
             } else if (session==-2 && original_nrc!=0x22) {
-                printf("Clear refused (NRC %02X); extended session refused (%02X)\n",original_nrc,session_nrc);
+                printf("Clear refused (NRC %02X)\nExtended session refused (%02X)\n",original_nrc,session_nrc);
                 return;
             } else negative=original_nrc;
         }
         if (n!=1) {
+            /* The plugin shows the first line as the header and each later line as a row, in a
+               fixed font: one line ran past the screen edge ("Park with igni...", 2026-12-05),
+               so each message is a short header plus a short row. */
             if (extended) restore_code_session(link);
             if (n==-2 && (negative==0x22 || negative==0x83 || negative==0x88))
-                printf("Clear refused (NRC %02X). Park with ignition on and engine off.\n",negative);
+                printf("Clear refused (NRC %02X)\nEngine off, ignition on, parked\n",negative);
             else if (n==-2 && negative==0x33)
-                puts("Clear refused (NRC 33). The DME requires authorized diagnostics.");
+                puts("Clear refused (NRC 33)\nDME needs authorized diagnostics");
             else if (n==-2) printf("Clear rejected by DME (NRC %02X)\n",negative);
-            else puts("Clear unconfirmed. Read engine codes before retrying.");
+            else puts("Clear unconfirmed\nRead codes before retrying");
             return;
         }
         // The acknowledgement confirms the request. Allow fault memory to settle

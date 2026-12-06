@@ -107,7 +107,17 @@ class DriveAppsTest(unittest.TestCase):
 
     def test_clear_fault_memory_does_not_retry_an_unconfirmed_write(self):
         result=self.run_worker("engine-codes", ["--clear"], [("14ffffff", [])])
-        self.assertEqual(result,"Clear unconfirmed. Read engine codes before retrying.\n")
+        self.assertEqual(result,"Clear unconfirmed\nRead codes before retrying\n")
+
+    def test_clear_refused_for_conditions_fits_the_screen(self):
+        # NRC 22 in both sessions, as on the car 2026-12-05. Header plus one short row: the
+        # plugin's fixed font cut "Park with ignition on and engine off" off mid-word.
+        result=self.run_worker("engine-codes", ["--clear"], [
+            ("14ffffff", ["7f1422"]), ("1003", ["5003003201f4"]),
+            ("14ffffff", ["7f1422"]), ("1001", ["5001003201f4"]),
+        ])
+        self.assertEqual(result,"Clear refused (NRC 22)\nEngine off, ignition on, parked\n")
+        self.assertTrue(all(len(line) <= 32 for line in result.splitlines()))
 
     def test_warmdeck_reads_each_temperature_independently(self):
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as listener:

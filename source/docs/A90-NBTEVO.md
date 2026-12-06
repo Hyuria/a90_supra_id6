@@ -1189,7 +1189,12 @@ closed is `0x2328`. Command bytes are `2f 60 fd 03 03 E8` open and `2f 60 fd 03 
 closed.
 
 **Fault codes.** A clear returned NRC `0x22` (conditionsNotCorrect), and the app advised
-“ignition on, engine off.” The NRC does not identify which precondition failed.
+“ignition on, engine off.” The NRC does not identify which precondition failed. It happened again
+2026-12-05 from the EngineCodes plugin; the message “Clear refused (NRC 22). Park with ignition on
+and engine off.” was cut off on screen (“Par with igni…”). From `a90-v0720` after `c3332f4` the
+worker prints a short header and one short row (“Clear refused (NRC 22)” / “Engine off, ignition
+on, parked”); the other clear messages were split the same way. Whether the engine was running at
+the time is not recorded.
 
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,
