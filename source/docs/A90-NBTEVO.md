@@ -1228,8 +1228,24 @@ The script's shortening drops trailing key nouns and its safety check is too nar
 reviewer's corrected full and ≤60-character short texts are in `review.tsv`
 (b35a6395…), summary in `review-summary.md` (ae1dcd3a…); a cross-check against the 1,116 exact
 NBTFoundry matches shows no remaining plus/ground, rich/lean or intake/exhaust disagreements.
-Guesses are labelled in the files. Next: Codex applies the review, then the table is wired into
-EngineCodes as a private file read at runtime with the built-in 331 as fallback. Keep it private.
+The reviewer marked uncertain wording. Codex applied the review to the private
+`_install_work/dme-texts/dme8ff_r-en.v2.tsv` (SHA-256
+`0bda774dcb47b6c183faf047226cf3b07fa6f7e244687ca0787f843b22c354f4`). Verified 3,994
+unique codes in source order. The 1,604 accepted rows preserve both draft English fields,
+2,388 corrections match the reviewer exactly, and `21B18F` and `21B2D1` use the reviewer's
+suggested wording with explicit unresolved notes. All short fields are at most 60 characters
+and contain no references to the full text. The private generator pins source/draft/review
+hashes and leaves ambiguous automatic shortening for human review. Keep the table private.
+
+**Runtime lookup (branch `a90-v0720`, host-tested, not on the car).** EngineCodes reads an
+optional private `/var/opt/hmi/data/ID5/Plugins/EngineCodes/dme-texts.tsv` once per plugin load
+(`dme_text_file.h`): one line per code, `CODE<TAB>short text`, other columns ignored, header and
+malformed lines skipped, ≤1 MiB. A code it lacks falls back to the built-in summaries, then
+“Description unavailable”. 3,751 of the 3,994 v2 short texts are longer than the ~34 characters
+Henry saw before a row was cut, so the description wraps at word boundaries onto up to 3 rows of
+34 characters including a 3-space indent (the 34 is Henry's observation, not a measured limit).
+The file is generated on the PC from v2 (`code` + `english_short`) and installed by hand; the
+repo `.gitignore` excludes `dme-texts.tsv` and `dme8ff_r*.tsv`.
 
 [NBTFoundry's ISTA 4.39.20 catalogue](https://github.com/NBTFoundry/nf-diagnostics/blob/ed96e777321b18dd173350cf31c30cc7057d5c3d/data/fault_text/README.md)
 has 3,774 of these codes at DME address `0x12`. Joining exact normalized German titles and
@@ -1284,8 +1300,21 @@ the clear was accepted. This reproduces automatic retransmission after ambiguous
 Source inspection also shows that a MOST-to-HSFZ NRC 22 retry switches the route before restoring
 an open MOST session, and that a latched HSFZ success can block startup fallback when subsequent
 connection attempts fail. Hold the EngineCodes candidate pending correction. No vehicle result.
-**Addressed in `299736a`** (all four findings; see the failover bullets above). It needs a
-Codex re-review and QNX rebuild before install.
+**Re-review of `299736a` / `1979ed7`.** The exact QNX rebuild passed and the three requested
+EngineCodes files are in `_install_work/a90-v0720-1979ed7` with hashes. Eight failover tests and
+29 link tests pass. The original HSFZ lost-ACK fixture now transmits the clear once and reads
+over a new connection, showing `Clear unconfirmed`. A separate synthetic MOST fixture swallows
+the first clear reply and yields zero stdout. The worker confuses the link's return `-3` with
+its already-reported session rejection. A separate HSFZ fixture enters extended session and
+acknowledges the clear, then drops only the verification read. Synthetic MOST receives the
+retried read and the default-session restore, demonstrating the wrong route for the restore.
+EngineCodes remains on hold pending correction.
+**Fixed after that review (next commit after `a201d64`):** the explicit session refusal now has
+its own result, so any other failed clear (MOST `-3` included) takes the unconfirmed path with a
+fresh read; while the extended session is open the link is pinned (`diag_link_pin`), so the
+verification read and the `10 01` restore stay on the route the session was opened on; OBD `04`
+and `08` are excluded from automatic failover. Tests: `test_failover.py` 10 (silent MOST clear,
+session route through a swallowed verification read), `test_obd_actions_never_fail_over`.
 
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,

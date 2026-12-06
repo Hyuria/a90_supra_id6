@@ -4,3 +4,6 @@
 
 # Shared cross-agent coordination log; lives on the build machine, never published.
 /AGENT-LOG.md
+# Private DME fault texts (T-015): translated from BMW data, never committed
+dme-texts.tsv
+dme8ff_r*.tsv

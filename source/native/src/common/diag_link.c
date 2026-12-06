@@ -409,8 +409,9 @@ static int request_on(struct diag_link *l, int most, unsigned ecu, const unsigne
    may still have run, and a session must stay on the route it was opened on (Codex T-006 review,
    2026-12-05). Those report the timeout to their caller, which decides. */
 static int failover_safe(const unsigned char *uds, unsigned n) {
+    /* OBD 04 (clear emission DTCs) and 08 (control on-board system) act on the car. */
     return n > 0 && (uds[0] == 0x19 || uds[0] == 0x22 || uds[0] == 0x3e ||
-                     (uds[0] >= 0x01 && uds[0] <= 0x0a));
+                     (uds[0] >= 0x01 && uds[0] <= 0x0a && uds[0] != 0x04 && uds[0] != 0x08));
 }
 
 /* No answer at all: a lost or silent link, a timeout, or the gateway reporting the target silent
@@ -613,7 +614,7 @@ int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *ud
         rc = -1;
         sent = 0;      /* never transmitted: safe to send on the other route, whatever it is */
     } else rc = request_on(l, l->on_most, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
-    if (l->cfg.transport == DIAG_AUTO && diag_running && (!sent || failover_safe(uds, n)) &&
+    if (l->cfg.transport == DIAG_AUTO && diag_running && !l->pinned && (!sent || failover_safe(uds, n)) &&
         unanswered(l, l->on_most, rc) &&
         (l->cfg.kind == DIAG_ONESHOT || l->standby_ok || bd_mono_ms() >= l->probe_at)) {
         const int to_most = !l->on_most, busy = l->last_busy;
@@ -650,6 +651,8 @@ void diag_link_drop(struct diag_link *l) {
 }
 
 int diag_link_on_most(const struct diag_link *l) { return l->on_most; }
+
+void diag_link_pin(struct diag_link *l, int pinned) { l->pinned = pinned; }
 
 int diag_link_switch_transport(struct diag_link *l) {
     const int to_most = !l->on_most;

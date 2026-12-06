@@ -76,6 +76,8 @@ class SilentGateway:
                 request = body[2:].hex()
                 self.answered.append(request)
                 reply = self.answers.get(request)
+                if isinstance(reply, list):      # successive replies, then the last one again
+                    reply = reply.pop(0) if len(reply) > 1 else reply[0]
                 if reply:
                     conn.sendall(hsfz_frame(bytes.fromhex("12f4" + reply)))
 
@@ -165,6 +167,29 @@ class FailoverTest(unittest.TestCase):
         self.assertTrue(proc.stdout.startswith("Clear unconfirmed; 1 code now\n"), proc.stdout + proc.stderr)
         self.assertIn("123456", proc.stdout)
         self.assertNotIn("Clear accepted", proc.stdout)
+        self.assertNotIn("switched to MOST", proc.stderr)
+
+    def test_clear_with_no_reply_over_most_is_reported_unconfirmed(self):
+        # Codex, 2026-12-06: a MOST timeout (-3) was taken for "session refused, already
+        # reported" and the worker exited with no output at all.
+        proc, _ = run_codes(["--clear"], fake="clear-silent", timeout=40)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(proc.stdout.startswith("Clear unconfirmed; 2 codes now\n"), proc.stdout + proc.stderr)
+        self.assertNotIn("Clear accepted", proc.stdout)
+
+    def test_extended_session_keeps_its_route_through_the_verification_read(self):
+        # Codex, 2026-12-06: after an acknowledged clear in the extended session, a swallowed
+        # verification read failed over to MOST and the 10 01 restore followed it there.
+        self.gateway.close()
+        answers = dict(ANSWERS, **{"14ffffff": ["7f1422", "54"]})
+        del answers["1902af"]
+        self.gateway = SilentGateway(silent_connections=0, answers=answers)
+        proc, _ = run_codes(["--clear"], gateway=self.gateway, timeout=40)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "Clear acknowledged; recheck unavailable\n", proc.stderr)
+        sent = self.gateway.answered
+        self.assertEqual(sent[:4], ["3e00", "14ffffff", "1003", "14ffffff"], sent)
+        self.assertEqual(sent[-1], "1001", sent)
         self.assertNotIn("switched to MOST", proc.stderr)
 
     def test_clear_session_is_closed_on_most_before_trying_the_gateway(self):

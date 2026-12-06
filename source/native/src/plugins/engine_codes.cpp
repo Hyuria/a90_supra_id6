@@ -2,6 +2,7 @@
 #include "diagnostic_worker.h"
 #include "diagnostic_gateway.h"
 #include "dme_descriptions.h"
+#include "dme_text_file.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/wait.h>
@@ -13,19 +14,25 @@ const unsigned kCodesPollKey = 0x4543504cu;
 // own row rather than a column. kMaxCodeRows bounds the table; the worker reports at most 1024
 // codes from a 4 KiB reply, far more than any real DME holds.
 const unsigned kCodeListModel = 85;
-const unsigned kMaxCodeRows = 256;
+const unsigned kMaxCodeRows = 512;
 const char kEngineWorker[] = "/var/opt/hmi/data/ID5/Plugins/EngineCodes/engine-codes-qnx";
+// Private English table (T-015), installed by hand beside the plugin; see dme_text_file.h.
+const char kDmeTextFile[] = "/var/opt/hmi/data/ID5/Plugins/EngineCodes/dme-texts.tsv";
+// A description wraps onto up to kDetailRows rows of kRowChars, each indented by kIndent spaces.
+// kRowChars is the ~34 characters Henry saw before a row was cut (2026-12-05), not a measured
+// limit; marquee scrolling for longer rows is a later option.
+const unsigned kRowChars = 34, kIndent = 3, kDetailRows = 3;
 
-void format_code_line(char* text, size_t size, const char* line, int length, char* detail, size_t detail_size) {
-    detail[0]=0;
-    unsigned code, status;
+// 1 for a code row (*code set), 0 for any other line, copied as is.
+int format_code_line(char* text, size_t size, const char* line, int length, unsigned* code) {
+    unsigned status;
     int used=0;
-    if (sscanf(line,"%6x  status %2x%n",&code,&status,&used)!=2 || used!=length) {
+    if (sscanf(line,"%6x  status %2x%n",code,&status,&used)!=2 || used!=length) {
         snprintf(text,size,"%.*s",length,line);
-        return;
+        return 0;
     }
-    snprintf(text,size,"%06X   %s",code,(status & 1u) ? "Active" : (status & 4u) ? "Pending" : "Stored");
-    snprintf(detail,detail_size,"%s",dme_code_description(code));
+    snprintf(text,size,"%06X   %s",*code,(status & 1u) ? "Active" : (status & 4u) ? "Pending" : "Stored");
+    return 1;
 }
 }
 
@@ -40,6 +47,8 @@ class EngineCodes : public bmw::PluginApp {
     char code_result_[4096];
     size_t code_size_;
     unsigned poll_generation_;
+    struct dme_text_file texts_;
+    bool texts_tried_;
 
     void startCodes(bool clear);
     void pollCodes();
@@ -69,9 +78,19 @@ public:
                 const char* worker=kEngineWorker)
         : PluginApp(dispatcher,name,major,minor,version,config,resources),
           worker_(worker), codes_pid_(-1), codes_fd_(-1), code_size_(0),
-          poll_generation_(0) {}
+          poll_generation_(0), texts_tried_(false) {
+        texts_.buffer=0; texts_.entries=0; texts_.count=0;
+    }
 
-    virtual ~EngineCodes() { stopWorker(); }
+    virtual ~EngineCodes() { stopWorker(); dme_text_file_free(&texts_); }
+    const char* describe(unsigned code) {
+        if (!texts_tried_) {          // once per plugin load: a newly installed table needs a restart
+            texts_tried_=true;
+            dme_text_file_load(&texts_,kDmeTextFile);
+        }
+        const char* text=dme_text_file_find(&texts_,code);
+        return text ? text : dme_code_description(code);
+    }
     virtual bool onInit() {
         stopWorker();
         typedef bmw::Delegate<bool,const bmw::Parcel&> Action;
@@ -165,6 +184,16 @@ static void putRow(bmw::Map<unsigned int,bmw::Variant>& cells, unsigned row, con
     cell.m_impl=new bmw::Variant::ObjectContainer<bmw::BasicString<char> >(bmw::BasicString<char>(text));
 }
 
+namespace {
+struct DetailRows { bmw::Map<unsigned int,bmw::Variant>* cells; unsigned* rows; };
+void putDetailRow(void* ctx, const char* text, unsigned length) {
+    DetailRows* d=static_cast<DetailRows*>(ctx);
+    char indented[64];
+    snprintf(indented,sizeof indented,"%*s%.*s",(int)kIndent,"",(int)length,text);
+    putRow(*d->cells,(*d->rows)++,indented);
+}
+}
+
 void EngineCodes::renderCodes() {
     if (!code_size_) return;
     const char *first=strchr(code_result_,'\n');
@@ -176,16 +205,15 @@ void EngineCodes::renderCodes() {
     bmw::Map<unsigned int,bmw::Variant> cells;
     bmw::DataTableBase table(&cells,1);
     unsigned rows=0;
-    for (const char *line=first ? first+1 : ""; *line && rows+2<=kMaxCodeRows;) {
+    for (const char *line=first ? first+1 : ""; *line && rows+1+kDetailRows<=kMaxCodeRows;) {
         const char *end=strchr(line,'\n');
         int length=end ? static_cast<int>(end-line) : static_cast<int>(strlen(line));
-        char detail[160];
-        format_code_line(text,sizeof text,line,length,detail,sizeof detail);
+        unsigned code=0;
+        const int is_code=format_code_line(text,sizeof text,line,length,&code);
         if (text[0]) putRow(cells,rows++,text);
-        if (detail[0]) {
-            char indented[168];
-            snprintf(indented,sizeof indented,"   %s",detail);
-            putRow(cells,rows++,indented);
+        if (is_code) {
+            DetailRows detail={&cells,&rows};
+            dme_text_wrap(describe(code),kRowChars-kIndent,kDetailRows,putDetailRow,&detail);
         }
         line=end ? end+1 : "";
     }

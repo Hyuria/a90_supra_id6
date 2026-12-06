@@ -41,6 +41,7 @@ struct diag_link {
     unsigned probe_fails;             /* consecutive standby probes/tries with no answer */
     uint64_t probe_at;                /* next standby probe (loop workers) */
     unsigned switches;                /* transport changes in this process */
+    int pinned;                       /* diag_link_pin: no automatic failover */
 };
 
 extern volatile sig_atomic_t diag_running;          /* cleared by SIGINT and SIGTERM */
@@ -66,6 +67,9 @@ int  diag_link_on_most(const struct diag_link *);
    NRC 0x22 over the MOST tunnel). 1 when switched; the next request then proves whether it
    answers, and an unanswered one fails back as usual. 0 when not possible. */
 int  diag_link_switch_transport(struct diag_link *);
+/* While pinned, no request fails over by itself: a caller holding a diagnostic session open keeps
+   every request of that session (reads included) on the route it was opened on. */
+void diag_link_pin(struct diag_link *, int pinned);
 int  diag_link_lost(const struct diag_link *); /* MOST link gone: a loop worker should exit 1 */
 /* Session mode on HSFZ: 1 when the lease should go to a waiting worker; the link has then released it
    and backs off. 0 on MOST. */

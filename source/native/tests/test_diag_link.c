@@ -669,6 +669,30 @@ static void test_mute_gateway_reaches_most(void)
     finish(&l);
 }
 
+/* OBD 04 (clear emission DTCs) and 08 (control on-board system) act on the car: with no reply
+   they are never resent on the other route; an OBD read (01) is. Codex review, 2026-12-06. */
+static void test_obd_actions_never_fail_over(void)
+{
+    static const unsigned char clear_obd[] = {0x04}, control[] = {0x08,0x01}, read_obd[] = {0x01,0x0c};
+    static const unsigned char pfx4[] = {0x44}, pfx8[] = {0x48}, pfx1[] = {0x41};
+    struct diag_link l;
+    unsigned char reply[64];
+    unsigned negative, port;
+    pid_t server = mute_server(&port, 4);
+    start(&l, "up", "127.0.0.1", port, DIAG_AUTO, DIAG_ONESHOT, 0);
+    CHECK(diag_link_up(&l) == 1);
+    CHECK(diag_link_request(&l, 0x12, clear_obd, 1, pfx4, 1, reply, sizeof reply, 300, &negative) == -1);
+    CHECK(!diag_link_on_most(&l));
+    CHECK(diag_link_request(&l, 0x12, control, 2, pfx8, 1, reply, sizeof reply, 300, &negative) == -1);
+    CHECK(!diag_link_on_most(&l));
+    CHECK(fake_most_binds == 0);
+    (void)diag_link_request(&l, 0x12, read_obd, 2, pfx1, 1, reply, sizeof reply, 300, &negative);
+    CHECK(diag_link_on_most(&l));        /* a read is safe to resend */
+    kill(server, SIGKILL);
+    waitpid(server, 0, 0);
+    finish(&l);
+}
+
 /* A loop worker that saw a waiter during its request lets it take the lease before its next one. */
 static void test_loop_yields_to_waiter(void)
 {
@@ -799,6 +823,7 @@ int main(void)
     RUN(test_link_sigterm_during_request);
     RUN(test_hsfz_seen_then_refused_reaches_most);
     RUN(test_mute_gateway_reaches_most);
+    RUN(test_obd_actions_never_fail_over);
     RUN(test_loop_yields_to_waiter);
     RUN(test_sigterm_during_open);
     printf("test-diag-link: %d tests, %d failures\n", tests, bad);

@@ -46,6 +46,7 @@ static void restore_code_session(struct diag_link *link) {
     unsigned negative;
     (void)diag_link_request(link,0x12,request,sizeof request,prefix,sizeof prefix,
                             response,sizeof response,2000,&negative);
+    diag_link_pin(link,0);
 }
 
 /* Include active, pending, confirmed and historical failure bits, plus warnings. */
@@ -71,7 +72,10 @@ static int read_codes(struct diag_link *link, unsigned char *reply, unsigned cap
 
 /* One clear attempt on the active transport: default session, one retry when busy, then the
    extended session for a refusal that may be session-related. 1 cleared; -2 refused (*negative);
-   -1 unconfirmed; -3 extended session refused and reported. *extended is set when it is open. */
+   any other negative value unconfirmed (sent, no matching reply: -1 HSFZ, -3 MOST);
+   session_refused when the extended session was refused and reported. *extended is set when it is open. */
+enum { session_refused = -10 };
+
 static int send_clear(struct diag_link *link, unsigned char *reply, unsigned capacity,
                       unsigned *negative, int *extended) {
     enum { clear_timeout = 15000 };
@@ -90,10 +94,12 @@ static int send_clear(struct diag_link *link, unsigned char *reply, unsigned cap
         const int session=diag_link_request(link,0x12,request,2,prefix,2,reply,capacity,2000,&session_nrc);
         if (session>=2) {
             *extended=1;
+            /* Everything until the restore stays on this route (Codex, 2026-12-06). */
+            diag_link_pin(link,1);
             n=diag_link_request(link,0x12,clear_request,4,clear_reply,1,reply,capacity,clear_timeout,negative);
         } else if (session==-2 && original_nrc!=0x22) {
             printf("Clear refused (NRC %02X)\nExtended session refused (%02X)\n",original_nrc,session_nrc);
-            return -3;
+            return session_refused;
         } else *negative=original_nrc;
     }
     return n==1 ? 1 : n;
@@ -107,7 +113,7 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
     if (!diag_link_up(link)) { puts("Diagnostic gateway unavailable"); return; }
     if (clear) {
         n=send_clear(link,reply,sizeof reply,&negative,&extended);
-        if (n==-3) return;                      /* extended session refused, already reported */
+        if (n==session_refused) return;                       /* already reported */
         /* NRC 22 over the MOST tunnel while the Ethernet path is untried: upstream clears over
            HSFZ, and on the A90 the refusal may be the tunnel's, not the DME's (2026-12-05).
            Try the clear once over the other transport before reporting it refused. */
@@ -119,11 +125,11 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
             unsigned other_negative=0;
             int other_extended=0, other;
             other=send_clear(link,reply,sizeof reply,&other_negative,&other_extended);
-            if (other==-3) return;
+            if (other==session_refused) return;
             /* The HSFZ answer stands, including no answer: a clear sent there may have run. */
             n=other; negative=other_negative; extended=other_extended;
         }
-        if (n==-1) {
+        if (n<0 && n!=-2) {
             /* The clear was sent and no reply matched: it may or may not have run. Never resend
                it; close the session on the route it was opened on, then read what the DME holds
                now without claiming the read proves anything about the clear (Codex, 2026-12-05). */
