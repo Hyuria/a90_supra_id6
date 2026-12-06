@@ -1196,6 +1196,15 @@ worker prints a short header and one short row (“Clear refused (NRC 22)” / �
 on, parked”); the other clear messages were split the same way. Whether the engine was running at
 the time is not recorded.
 
+**EngineCodes code list (2026-12-05, `a90-v0720`, not yet on the car).** Henry asked for every
+code on one scrollable page instead of four rows and an options-menu “Next page”. The state now has
+one `<list>` (component 325) on a Richtext `raListModel` 85: one row per code (`123456   Active`)
+and an indented row under it for the description, built as a one-column `DataTable` whose cells are
+`BasicString<char>` (`Variant` tag 34). The `Next page` option, action 29 and models 81–84/91–94
+are gone. Same API the Supra-iDrive6-Android-Auto plugin uses on this platform, but that project
+fills its list with `TextID` cells: **string cells, controller scrolling and row width are
+unverified on the car.** The sdk `Map` gained the exported `operator[]` and `~Map`.
+
 **Head-up display on this car:** the earlier ring probe got no answer from MOST HUDTerminal
 `82.00`. The same capture found the Ethernet cluster's BMW.IC.Guidance service `0xB006`,
 instance `0xC8`, at `160.48.199.96:30502` on vlan73. We have not verified custom drawing on

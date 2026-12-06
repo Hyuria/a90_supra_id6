@@ -8,7 +8,12 @@
 
 namespace {
 const unsigned kCodesPollKey = 0x4543504cu;
-const unsigned kCodePageSize = 4;
+// Every code is a row of one scrollable list (model 85), each description the row under it. The
+// HMI draws rows in a fixed font and cuts them at roughly 34 characters, so a description is its
+// own row rather than a column. kMaxCodeRows bounds the table; the worker reports at most 1024
+// codes from a 4 KiB reply, far more than any real DME holds.
+const unsigned kCodeListModel = 85;
+const unsigned kMaxCodeRows = 256;
 const char kEngineWorker[] = "/var/opt/hmi/data/ID5/Plugins/EngineCodes/engine-codes-qnx";
 
 void format_code_line(char* text, size_t size, const char* line, int length, char* detail, size_t detail_size) {
@@ -34,7 +39,6 @@ class EngineCodes : public bmw::PluginApp {
     int codes_fd_;
     char code_result_[4096];
     size_t code_size_;
-    unsigned code_page_;
     unsigned poll_generation_;
 
     void startCodes(bool clear);
@@ -65,7 +69,7 @@ public:
                 const char* worker=kEngineWorker)
         : PluginApp(dispatcher,name,major,minor,version,config,resources),
           worker_(worker), codes_pid_(-1), codes_fd_(-1), code_size_(0),
-          code_page_(0), poll_generation_(0) {}
+          poll_generation_(0) {}
 
     virtual ~EngineCodes() { stopWorker(); }
     virtual bool onInit() {
@@ -77,10 +81,7 @@ public:
         addHandler(23u,action);
         action.m_exec=&Action::execImpl<EngineCodes,&EngineCodes::clearEngine>;
         addHandler(27u,action);
-        action.m_exec=&Action::execImpl<EngineCodes,&EngineCodes::nextCodes>;
-        addHandler(29u,action);
         code_size_=0;
-        code_page_=0;
         clearRows();
         updateModel(80u,bmw::BasicString<char>("Select Read engine codes"));
         updateModel(89u,bmw::BasicString<char>("Engine fault memory"));
@@ -101,15 +102,10 @@ public:
 
     bool readEngine(const bmw::Parcel&) { startCodes(false); return true; }
     bool clearEngine(const bmw::Parcel&) { startCodes(true); return true; }
-    bool nextCodes(const bmw::Parcel&) {
-        if (codes_fd_<0 && code_size_) { ++code_page_; renderCodes(); }
-        return true;
-    }
     void clearRows() {
-        for (unsigned i=0;i<kCodePageSize;++i) {
-            updateModel(81u+i,bmw::BasicString<char>(""));
-            updateModel(91u+i,bmw::BasicString<char>(""));
-        }
+        bmw::Map<unsigned int,bmw::Variant> cells;
+        bmw::DataTableBase table(&cells,1);
+        updateModel(kCodeListModel,table);
     }
 };
 
@@ -140,7 +136,6 @@ void EngineCodes::startCodes(bool clear) {
     }
     codes_fd_=channel[0];
     code_size_=0;
-    code_page_=0;
     code_result_[0]=0;
     clearRows();
     updateModel(80u,bmw::BasicString<char>(clear ? "Clearing engine codes..." : "Reading codes..."));
@@ -164,33 +159,37 @@ void EngineCodes::pollCodes() {
     reapWorker();
 }
 
+static void putRow(bmw::Map<unsigned int,bmw::Variant>& cells, unsigned row, const char* text) {
+    bmw::Variant& cell=cells[row];                 // one column: the cell key is the row
+    delete cell.m_impl;                            // a fresh cell holds no container
+    cell.m_impl=new bmw::Variant::ObjectContainer<bmw::BasicString<char> >(bmw::BasicString<char>(text));
+}
+
 void EngineCodes::renderCodes() {
     if (!code_size_) return;
     const char *first=strchr(code_result_,'\n');
-    unsigned lines=0;
-    for (const char *line=first;line && line[1];line=strchr(line+1,'\n')) ++lines;
-    unsigned pages=lines ? (lines+kCodePageSize-1)/kCodePageSize : 1;
-    code_page_%=pages;
     char text[160];
     int header=first ? static_cast<int>(first-code_result_) : static_cast<int>(code_size_);
     if (header>110) header=110;
-    if (pages>1) snprintf(text,sizeof text,"%.*s  (%u/%u)",header,code_result_,code_page_+1,pages);
-    else snprintf(text,sizeof text,"%.*s",header,code_result_);
+    snprintf(text,sizeof text,"%.*s",header,code_result_);
     updateModel(80u,bmw::BasicString<char>(text));
-    const char *line=first ? first+1 : "";
-    for (unsigned i=0;i<code_page_*kCodePageSize && *line;++i) {
-        const char *end=strchr(line,'\n');
-        line=end ? end+1 : "";
-    }
-    for (unsigned i=0;i<kCodePageSize;++i) {
+    bmw::Map<unsigned int,bmw::Variant> cells;
+    bmw::DataTableBase table(&cells,1);
+    unsigned rows=0;
+    for (const char *line=first ? first+1 : ""; *line && rows+2<=kMaxCodeRows;) {
         const char *end=strchr(line,'\n');
         int length=end ? static_cast<int>(end-line) : static_cast<int>(strlen(line));
         char detail[160];
         format_code_line(text,sizeof text,line,length,detail,sizeof detail);
-        updateModel(81u+i,bmw::BasicString<char>(text));
-        updateModel(91u+i,bmw::BasicString<char>(detail));
+        if (text[0]) putRow(cells,rows++,text);
+        if (detail[0]) {
+            char indented[168];
+            snprintf(indented,sizeof indented,"   %s",detail);
+            putRow(cells,rows++,indented);
+        }
         line=end ? end+1 : "";
     }
+    updateModel(kCodeListModel,table);
 }
 
 extern "C" {

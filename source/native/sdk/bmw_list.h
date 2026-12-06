@@ -126,6 +126,11 @@ class Map {
 public:
     Map() : m_buckets(0), m_bucketCount(17), m_size(0),
             m_f12(0), m_memBlock(0), m_f20(10) {}
+    // Real exports for Map<uint,Variant> (libAppFramework/libCoreFramework on X20511I):
+    // operator[] inserts an empty cell (NULL container) and ~Map deletes every container left.
+    // Used the same way by Supra-iDrive6-Android-Auto's list models on this platform.
+    V& operator[](const K& key);                 // _ZN3bmw3MapIjNS_7VariantEEixERKj
+    ~Map();                                      // _ZN3bmw3MapIjNS_7VariantEED1Ev
     // Read-only lookup of a uint key, as the OEM's inline Map<uint,Variant>::lookup (libActiveSeating.so 0xcd00):
     // bucket = ror(key, 4) % m_bucketCount; each node is {next @+0, ? @+4, key @+8, value @+12}. Returns the stored
     // value, or 0. For reading a map the HMI hands a handler; the map must outlive the returned pointer.
