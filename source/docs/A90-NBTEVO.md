@@ -1904,7 +1904,31 @@ BM3 patience/cache plus upstream's byte-wide marker stores; both MOST test sets;
 tests were pointed at the A90 open value `0x03E8` instead of `0x14FE`. The tyre `NBT1` codec was
 made locale-safe the same way (ASCII point on the wire, round-trip under `de_DE.UTF-8` added to
 `test_core_locale`). Full `make test` exit 0; all plugins compile against the SDK headers; the
-manifest and image archive regenerate identically (976 entries). Not yet built for QNX or installed.
+manifest and image archive regenerate identically (976 entries). No vehicle installation.
+
+**Independent merge review (Codex, 2026-12-05, `c3332f4`).** Hold release promotion. The tracked
+`source/native/build.sh:21–22` rejects the configured QNX 6.5/GCC 4.4.2 invocation. The driver
+rejects the bare `-include` option, GCC rejects `-mno-unaligned-access`, and forcing the header
+through the driver before the source feature macro suppresses monotonic-clock declarations.
+With both new flags removed in a temporary script copy, all 25 standard QNX ARM payloads linked.
+Those binaries are isolated verification output. The tracked recipe and full-screen equivalent
+still need correction before shared staging. **Fixed 2026-12-05 (Claude):** both flags removed from
+`source/native/build.sh` and the two full-screen build scripts (comment in `build.sh`); needs a
+fresh QNX build from the corrected commit.
+
+The new full-screen option uses a separate upstream BoostDeck worker. Its oil DID is `4A49`,
+its ATF DID is `DA12`, and it skips that ATF request on MOST. It lacks the standard A90 CDS
+and tyre paths. A host test using the full-screen layout loader showed that one A90 tyre ID
+makes it reject the entire saved standard layout. The standard A90 app retains those features.
+The full-screen port needs A90 parity or an explicit applicability restriction. Until then, do
+not install the full-screen option on this car: only the standard BoostDeck is deployed here.
+
+The standard conflict resolutions for BoostDeck's DCT choice and Bootmod3Suite/XDriveControl
+paths passed focused review. BoostDeck retains ECU 18/`6000` by default. The DCT preference or
+flag alone selects the documented status read and legacy fallback. Host checks passed 32
+transport, 172 MOST, 29 diagnostic-link, six tyre, and three WarmDeck freshness cases.
+The legacy NBG7 fixture is byte-identical. Comma and multibyte locale suites, tyre restart
+and alert/display harnesses, and manifest ID checks also passed.
 Previously: three code commits ahead of `a90-track`'s base. Relevant: (1) `ca24fbb` serializes DSI stop with client destruction via a new
 `g_lifecycle_mu` and drops the `state_init_once`/`g_init` pattern for static mutex init
 (`common/most/dsi_client.c`) — a stop-during-teardown race fix, worth taking in the T-006 rebase;

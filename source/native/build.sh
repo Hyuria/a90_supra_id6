@@ -18,8 +18,13 @@ for pair in libm.so:libm.so.2 libsocket.so:libsocket.so.3 libstdc++.so:libstdc++
 done
 ntoarm-gcc -dumpversion
 ntoarm-gcc -dumpmachine
-c() { qcc -V4.4.2,gcc_ntoarmv7le -Wc,-std=c99 -include stddef.h -mno-unaligned-access -Wall -Wextra -Werror "$@"; }
-cxx() { qcc -V4.4.2,gcc_ntoarmv7le_gpp -lang-c++ -Wc,-std=gnu++98 -D_QNX_SOURCE -mno-unaligned-access -Wall -Wextra -Werror "$@"; }
+# Upstream v0.7.19 added "-include stddef.h -mno-unaligned-access" here. QNX 6.5's qcc rejects a bare
+# -include, GCC 4.4.2 has no -mno-unaligned-access (it arrived in GCC 4.7, which is also when ARM
+# unaligned access became the default; 4.4.2 does not emit it), and a preinclude ahead of the
+# sources' feature macros hides clock_gettime/CLOCK_MONOTONIC. Codex found all three on the
+# configured toolchain (2026-12-05); without them all 25 payloads build.
+c() { qcc -V4.4.2,gcc_ntoarmv7le -Wc,-std=c99 -Wall -Wextra -Werror "$@"; }
+cxx() { qcc -V4.4.2,gcc_ntoarmv7le_gpp -lang-c++ -Wc,-std=gnu++98 -D_QNX_SOURCE -Wall -Wextra -Werror "$@"; }
 c -Isrc/common -O2 -fPIC -c src/common/gauge_core.c -o out/core.o
 
 # Every worker carries the HSFZ-then-MOST link. dlopen and pthreads are in QNX libc; the DSI library is
