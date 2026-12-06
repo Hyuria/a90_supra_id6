@@ -1216,7 +1216,20 @@ English translation draft covers all 3,994 in source order with 60-character sho
 `_install_work/dme-texts/dme8ff_r-en.tsv`. It was generated with an offline translation model
 and reviewed structurally. 157 existing summaries are verbatim, 1,948 rows carry review notes,
 123 are flagged for possible remaining German, and 237 short fields refer to the full text.
-The translation awaits a semantic review before use in EngineCodes (independent Claude review started 2026-12-05, results in `_install_work/dme-texts/review.tsv`). Keep the table private.
+**Semantic review (independent Claude agent, 2026-12-05):** the draft is not usable as is —
+1,604 ok, 2,388 fix (209 capitalisation only), 2 unsure (21B18F, 21B2D1). Main problems: 230 short
+fields that only point to the full text; ~620 short fields cut so they lose the distinguishing
+qualifier (sensor number, upper/lower, left/right, cold start); 68 wrong components (e.g.
+Schubumluftventil → should be blow-off/diverter valve; Ladedruck → boost pressure); reversed or
+lost meaning in a few rows; ~270 rows with German left in; 44 mangled signal/message identifiers;
+recurring wrong terms (stuck, after-run, output stage, intake manifold, exhaust/intake camshaft,
+rich, misfire). 28 of the 157 verbatim existing summaries are themselves wrong (worst: 20E120).
+The script's shortening drops trailing key nouns and its safety check is too narrow. The
+reviewer's corrected full and ≤60-character short texts are in `review.tsv`
+(b35a6395…), summary in `review-summary.md` (ae1dcd3a…); a cross-check against the 1,116 exact
+NBTFoundry matches shows no remaining plus/ground, rich/lean or intake/exhaust disagreements.
+Guesses are labelled in the files. Next: Codex applies the review, then the table is wired into
+EngineCodes as a private file read at runtime with the built-in 331 as fallback. Keep it private.
 
 [NBTFoundry's ISTA 4.39.20 catalogue](https://github.com/NBTFoundry/nf-diagnostics/blob/ed96e777321b18dd173350cf31c30cc7057d5c3d/data/fault_text/README.md)
 has 3,774 of these codes at DME address `0x12`. Joining exact normalized German titles and
