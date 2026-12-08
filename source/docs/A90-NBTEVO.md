@@ -1328,6 +1328,16 @@ connections keeps the restore on HSFZ. A new independent variant disconnects bot
 socket and listener after accepting an extended-session clear. The next `diag_link_up`
 bypasses the request-level pin, opens MOST and sends both the verification read and session
 restore there. Stage held pending a pinned reconnect fix. No vehicle evidence.
+
+**Pinned reconnect fix verified at `2f2d22d` (2026-12-06).** The MOST open path now checks the
+same session pin as automatic request failover. The independent disconnect fixture closes the
+HSFZ listener before the reconnect and confirms `Clear acknowledged; recheck unavailable`
+with zero MOST activity. The reachable-HSFZ fixture sends its restore over HSFZ, and the silent
+MOST fixture reports `Clear unconfirmed; 2 codes now`. All 11 focused failover tests passed.
+Exact QNX build and verified EngineCodes stage are at `_install_work/a90-v0720-2f2d22d/`.
+XML, plugin and private DME table hashes match the previous stage. The worker hash changed.
+The offline hold for this reconnect defect is resolved. The parked read/clear and iDrive list
+checks still need vehicle validation after owner approval.
 **Fixed after that check:** `diag_link_up` no longer opens MOST while the link is pinned, so a
 reconnect during an open session either reaches HSFZ again or fails; the verification read then
 reports `Clear acknowledged; recheck unavailable` and the restore is never sent on MOST.
@@ -2190,6 +2200,40 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
 | [CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced) and [Supra Android Auto](https://github.com/NBTFoundry/Supra-iDrive6-Android-Auto) | Useful head-unit integration references. Their navigation and projection pipelines do not establish a source for engine or gearbox telemetry. |
 | [Petrel Supra CAN library](https://www.petreldata.com/support/vehicle-can-library/) and [AiM Supra Gen5](https://www.aim-sportline.com/download/ecu/stock/toyota/Toyota_Supra_ECU_100_eng.pdf) | Petrel explicitly lists IAT for the JN29/DB powertrain CAN harness feed. AiM lists oil and engine temperatures on its direct Supra Gen5 profile and IAT on its separate OBD profile. Petrel publishes no frame encoding here. Neither establishes IAT availability at NBT Evo or which intake sensor the Petrel channel represents. PT-CAN is a credible separate IAT route to verify with a listen-only receiver and a timestamped link to QNX. |
 | [Racelogic Supra CAN](https://www.racelogic.co.uk/_downloads/vbox/Vehicles/Other/Docs/Toyota-Supra%20%28Mk5%20J29%20DB%29%202019-.pdf) and [AiM BMW G-series CAN](https://www.aim-sportline.com/download/ecu/stock/bmw/BMW_G_Series_ecu_100.pdf) | Racelogic lists ambiguous Air Pressure and Air Temperature on a passive vehicle profile. AiM's generic BMW F_Series profile lists gearbox temperature, barometric pressure, and rail pressure with variant caveats. These are discovery leads. Do not carry their names, scales, or availability over to this A90. |
+
+### iDrive 6 / HUD updates, 2026-12-08
+
+- **Supra Performance HUD 2.0 released** ([v2.0.0](https://github.com/bryanmishkin/supra-native-hud/releases/tag/v2.0.0),
+  `main` `ed1e57a`, `v2-ux` `836c0a4`, both December 8; public 2.0.0 = internal V2.3). Three
+  layouts in the 230×36 performance area, six tach colours, shift light (1,000–7,000 rpm,
+  flash/steady), RPM, boost, factory HP/torque and manual gear (N, R, 1–6), native settings
+  under Media/Radio → Performance HUD. Permanent startup and one normal iDrive restart were
+  verified on the reference car (2026 GR Supra 6MT, `NBTevo_T24081I`) on December 8; extended
+  road endurance and the intermittent boost fault remain open (README). Same transport as
+  before: RPM from MOST `05.00:CD0` provider `0x5000`, drawing on the Ethernet cluster
+  guidance services `0xB006`/`0xB00E` at `160.48.199.96:30502` on `vlan73`
+  ([COMPATIBILITY.md](https://github.com/bryanmishkin/supra-native-hud/blob/ed1e57a/COMPATIBILITY.md)).
+- **Applicability to this car (`NBTevo_T20454I`).** The runtime ZIP is not a universal
+  installer: it needs a private target drawing profile, a runtime audit, this car's original
+  startup files and an exact rollback, and pins exact images. Every contract in its
+  COMPATIBILITY table must be re-verified here. Original project source still has **no public
+  licence grant**; `vendor/nbt` is under noncommercial terms. Personal, noncommercial use does
+  not by itself grant permission to copy unlicensed source, so building from it needs the
+  author's permission (decision still open for T-014). A `feature/tach-views-and-color`
+  branch (`f8fd749`, December 7) adds Basic/Orbit/Converge views.
+- **`jdog-35/nbtevo-hud-shiftlight` (F32 430i, `NBTevo_Y22292I`) does not fit this car's
+  HUD path.** It draws through MOST HUDTerminal `82.00`, which did not answer on this car
+  (above). Reusable here: MIT stage logic (`src/logic.c`, `stages.c`) and its findings
+  (`05.00:CD0` ~10 samples/s; DME `4205` ~13 reads/s over the tunnel). `src/slplugin.cpp` is
+  PolyForm Noncommercial (acceptable for Henry's personal use, with its Required Notices kept).
+- **`st1ng/clusterhud-service`** (MIT): proposed single owner of cluster/HUD output with MOST
+  and SOME/IP back ends; README says it has not run on a real head unit. Not usable yet.
+- **NBTFoundry NBT Manager:** releases 0.7.0 (MOST fallback when no gateway answers), 0.8.1
+  (GR Supra head unit must be coded REMOTE_HMI, A4A, A4A_REMOTE_APPS = aktiv for App
+  Manager), 0.10.0 (self test lists which control units answer and by which path).
+- **Upstream iDriveDeck:** no commits after `9ded391` (v0.7.19, November 27), already merged
+  into `a90-v0720`. Open reports: ShiftDeck options empty / freeze on RPM change (#256);
+  no data with NBT-AAD installed (#255).
 
 ### Supra native HUD follow-up, 2026-12-05
 
