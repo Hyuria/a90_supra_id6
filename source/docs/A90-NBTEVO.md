@@ -2251,6 +2251,16 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   modified emulator receiver. Decision: do not modify the real cluster firmware on this car —
   it runs the gauges/telltales, no tested rollback exists, and a failed flash can brick it.
   Static RE and emulator work carry no such risk.
+  **Disassembly specifics (2026-12-08):** the graphics SoC is ARMv7 (32-bit ARM), so Ghidra/IDA
+  handle it, but a flash image is not a drop-in ELF. Order: (1) unpack + NRV2B-decompress the
+  flash segments (Bryan's pipeline uses an `nrv2b` tool with `swfl_unpack.py`/`norboot_unpack.py`);
+  (2) reconstruct the INTEGRITY RAM layout so each section loads at its real base address
+  (`integrity_image.py`), or cross-references won't resolve; (3) load into a disassembler — code
+  is stripped, Green Hills-compiled ARM, with surviving string anchors (`TestBmp`, `MaskImage`,
+  `Composite`, `__ghs_VFSClientConnection`). Dynamic RE is stronger and already set up: HMIEmu
+  runs these images (Supra profile included), so execution can be traced live rather than read
+  statically — this is what Bryan's "bounded native fixtures" do. The RH850 safety MCU is a
+  different ISA (not ARM); ARM tooling does not apply to it.
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
