@@ -2232,6 +2232,25 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   rejected by Supra Guidance; cluster video does not reach the HUD (V4). The author paused
   activation work and lists closed routes in `docs/V3-PATH-REGISTER.md`. Firmware modification
   of the cluster is the only demonstrated path and is not a deployment route.
+
+  **Cluster reverse-engineering (synthesis of supra-native-hud + clusterhud + HMIEmu, 2026-12-08;
+  no new car measurement).** The HUD renderer lives in the instrument cluster, a separate sealed
+  module from the QNX head unit (where we have SSH). The cluster is multi-processor: a TI Jacinto
+  graphics SoC running a Green Hills INTEGRITY 11.0.4 graphics stack (built with MULTI 6.1.6)
+  that draws the HUD, plus a Renesas RH850 (V800) safety MCU for the gauges, and a TDA19988 for
+  video. Getting binaries to study is feasible and mostly already done — in order of risk:
+  (1) HMIEmu, the community emulator that already runs reconstructed cluster images including a
+  Supra profile — this is where the static RE happened and needs no car; (2) BMW PSdZData flash
+  files (Bryan pulled G30 High/Mid and RR 4.59.40 and diffed them, but the Supra's own J29
+  variant is Toyota-specific and not an exact match in the BMW package); (3) on-car flash
+  readout via diagnostics (typically behind security access) or hardware (JTAG/NOR/eMMC) —
+  invasive, often fused, and risks bricking the cluster. The binding constraint is not
+  understanding but code admission to the locked INTEGRITY SoC: no dynamic loader on the Supra
+  variant (Mid has one), flash programming rejected (0x31), rtserv2/GHS toolchain gated by
+  licence, MOST/Jacinto sender found no HUD provider. Full-area takeover worked only in a
+  modified emulator receiver. Decision: do not modify the real cluster firmware on this car —
+  it runs the gauges/telltales, no tested rollback exists, and a failed flash can brick it.
+  Static RE and emulator work carry no such risk.
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
