@@ -2221,6 +2221,23 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   not by itself grant permission to copy unlicensed source, so building from it needs the
   author's permission (decision still open for T-014). A `feature/tach-views-and-color`
   branch (`f8fd749`, December 7) adds Basic/Orbit/Converge views.
+- **Whole-HUD takeover (408×132) — not available on a stock Supra, per supra-native-hud's
+  own evidence (`v2-ux` `d3ee995`, `docs/HUD-DEVELOPMENT-GUIDE.md`, 2026-12-08).** Stock route:
+  only the 230×36 performance row (bitmap resources `0x01000000`–`0x01000009`, the app owns the
+  last two, bound through the factory guidance/list models). Full 408×132 was shown only in a
+  **modified emulator receiver** (an adapter added to the cluster's HUD renderer software).
+  No way to load such code onto a real receiver was found: diagnostic-programming/fixed-NOR
+  activation rejected (`0x31`), no Dynamic Loader module on Supra (Mid has one), rtserv2 client
+  stopped at licence checkout, MOST/Jacinto sender found no HUD provider; type 11 bitmaps are
+  rejected by Supra Guidance; cluster video does not reach the HUD (V4). The author paused
+  activation work and lists closed routes in `docs/V3-PATH-REGISTER.md`. Firmware modification
+  of the cluster is the only demonstrated path and is not a deployment route.
+- **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
+  (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
+  three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
+  preference bytes at least every 100 ms of drawing (`src/v22_frame_preferences.hpp:14`), so
+  an external watcher could swap profiles per mode without restarting it (inference; untested).
+  No drive-mode input exists in that project, and no Supra drive-mode signal is verified here.
 - **`jdog-35/nbtevo-hud-shiftlight` (F32 430i, `NBTevo_Y22292I`) does not fit this car's
   HUD path.** It draws through MOST HUDTerminal `82.00`, which did not answer on this car
   (above). Reusable here: MIT stage logic (`src/logic.c`, `stages.c`) and its findings
