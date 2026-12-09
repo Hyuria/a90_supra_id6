@@ -2226,8 +2226,19 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   (above). Reusable here: MIT stage logic (`src/logic.c`, `stages.c`) and its findings
   (`05.00:CD0` ~10 samples/s; DME `4205` ~13 reads/s over the tunnel). `src/slplugin.cpp` is
   PolyForm Noncommercial (acceptable for Henry's personal use, with its Required Notices kept).
-- **`st1ng/clusterhud-service`** (MIT): proposed single owner of cluster/HUD output with MOST
-  and SOME/IP back ends; README says it has not run on a real head unit. Not usable yet.
+- **`st1ng/clusterhud-service`** (MIT, single commit `42b9377`, 2026-12-08): proposed single
+  owner of cluster/HUD output with MOST and SOME/IP back ends; README says it has not run on a
+  real head unit. Not usable yet. Its arbiter already has per-display, per-area user order
+  (`order_<cluster|hud>_<guidance|side|map>` prefs files) and `off_<app>` switches, so
+  drive-mode-dependent content would be a small layer that rewrites those prefs. **Limits for
+  this car's family (`supra-mid`, J29 IC_MID-BO_G4), all from its emulator/reference notes, none
+  car-measured:** SOME/IP units take guidance data (the cluster draws factory arrows) and
+  picture-in-picture bitmaps/video, but **not app drawings (gauges, text)**; guidance stays in
+  the cluster even with the HUD on; the Supra video sink is profile-only 460×237 (selection 1)
+  and was never run. It does not implement the Supra HUD 2.0 bitmap-in-guidance-list route
+  (230×36 HUD performance area), so a combined design needs a new back end for that route.
+  The Supra drive-mode signal is unverified here: CDS `driving.mode` values (COMFORT 3,
+  SPORT 4, SPORT+ 5) were measured on an F32 by `jdog-35/nbtevo-hud-shiftlight`, not on a J29.
 - **NBTFoundry NBT Manager:** releases 0.7.0 (MOST fallback when no gateway answers), 0.8.1
   (GR Supra head unit must be coded REMOTE_HMI, A4A, A4A_REMOTE_APPS = aktiv for App
   Manager), 0.10.0 (self test lists which control units answer and by which path).
