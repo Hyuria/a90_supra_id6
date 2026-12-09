@@ -2261,6 +2261,24 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   runs these images (Supra profile included), so execution can be traced live rather than read
   statically — this is what Bryan's "bounded native fixtures" do. The RH850 safety MCU is a
   different ISA (not ARM); ARM tooling does not apply to it.
+  **Is the code-admission lock software or hardware? (synthesis, 2026-12-08.)** Every barrier
+  actually hit is software; beneath them is a cryptographic gate; whether that is hardware-rooted
+  is untested. Layers, outer to inner: (1) build/sign toolchain (GHS MULTI/INTEGRITY + rtserv2)
+  is licence-gated — off-car; (2) no dynamic-loader module in the Supra OS image (INTEGRITY
+  supports it as a build option; Mid includes one, Supra's snapshot does not); (3) the diagnostic
+  flash-programming path exists (UDS RequestDownload service 0x34 + transfer + exit in the
+  recovered GP bootloader) but admission returned NRC 0x31 (requestOutOfRange) on the RAM-address
+  controls — a software guard, inspected statically, never executed; (4) **firmware containers
+  are signed: the package XML advertises RSA-1536 / SHA-256 signed containers** — the real gate,
+  and Bryan explicitly did not execute the signature-verification path, so its enforcement point
+  is unconfirmed; (5) **unknown:** whether that signature is verified by the Jacinto boot ROM
+  against keys in one-time fuses (true hardware root of trust → modified firmware is a dead end
+  without the signing key) or only by bootloader software (theoretically patchable, but only
+  after already defeating the signed-image check and gaining a flash write). The SoC secure-boot
+  fuse configuration has not been probed. No efuse/secure-boot evidence either way is in the
+  repos (an earlier "efuse" hit was a false match inside "refuse"). Claude's expectation, not
+  established: an automotive cluster of this era almost certainly has hardware-rooted secure
+  boot, so the deepest layer is probably hardware.
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
