@@ -2415,6 +2415,18 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   authenticated entitlement and availability of the historical `005_010_007` files remain
   unverified. No download or installation was attempted.
   [BMW ISTA installation guide](https://bmwtechinfo.bmwgroup.com/tisUI/assets/site_information.pdf#page=6).
+
+  **Toyota ISTA path (Henry, 2026-12-10).** Henry can get a Toyota ISTA subscription + software.
+  This is the real unlock and supersedes the G30-High positive-control detour: Toyota's ISTA
+  edition carries the S18T programming data (the Supra cluster firmware BMW's data set lacks), so
+  we run the actual `supra-mid` family in HMIEmu — Supra-exact answers for lead 1 (binding) and
+  lead 2 (slot placement), and the run yields the create-reply/support-profile + allocation that
+  completes the HU feeder's upload_candidate() end-to-end. Two checks on acquisition: (1) the
+  subscription must include the PROGRAMMING DATA / PSdZData package, not just the diagnostic
+  client (same client-vs-data split that blocked the BMW route); (2) HMIEmu's public setup ran
+  the S18T cluster at version 006_001_002 and refuses other versions without re-locating three
+  application code addresses — so 006_001_002 members are closest to plug-in, other S18T versions
+  need a version-adaptation step first. PC/emulator only, offline; no car involvement.
   [008 TestBmp evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-BOOTED-008-LAB-2026-11-30.md)
   [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
   [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
