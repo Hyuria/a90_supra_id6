@@ -2360,10 +2360,27 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   descriptors from existing memory/stream inputs. A separate 004 builtin-name lookup
   verifier uses a different exact image/data pair. These are upstream results. The exact
   private image pairs were not located in the checked local workspace, so neither native
-  result has been independently rerun here.
+  result has been independently rerun here. HMIEmu identifies Toyota service software as the source
+  of the S18T data. Upstream identified version 008 members in its privately held Toyota
+  S18T PSdZData 4.51.24 Full archive. Toyota lists Supra ISTA under TIS Diagnostics/Scantool.
+  Availability of that exact historical archive or 004 through current TIS is unverified.
+  [Toyota bulletin](https://static.nhtsa.gov/odi/tsbs/2024/MC-11006148-0001.pdf#page=3)
+  [HMIEmu data provenance](https://github.com/st1ng/HMIEmu/blob/4323d0bd9c0cc57b5239618a5ed2f24f325939c6/docs/PSDZ.md#8-the-toyota-gr-supras-data-series-s18t)
+  [Upstream archive audit](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-FULL-ARCHIVE-AUDIT-2026-11-30.md).
   [008 TestBmp evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-BOOTED-008-LAB-2026-11-30.md)
   [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
   [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
+
+  **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
+  bitmap support through config variant 33, with 128×128 advertised maximum, plus text
+  and non-bitmap models. Bitmap upload tag 2 is a separate field from resource type 1
+  and the configuration variant. This enumeration describes that B00E reply, not all
+  stock display ingress. Upstream displays custom B00E Entertainment table images in a
+  28×28 HUD icon and separately reports B006 type 11 rejection on Supra 008. The current
+  layout experiment uses the documented RLE32 path.
+  [B00E advertisement](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/B00E-CANVAS-LIMITS-2026-11-19.md)
+  [B00E 28×28 result](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-B00E-RECEIVER-BINDING-2026-11-30.md)
+  [Wire fields](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/RIC-BITMAP-RESOURCE.md).
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
