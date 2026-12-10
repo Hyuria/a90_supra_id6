@@ -2367,6 +2367,14 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   [Toyota bulletin](https://static.nhtsa.gov/odi/tsbs/2024/MC-11006148-0001.pdf#page=3)
   [HMIEmu data provenance](https://github.com/st1ng/HMIEmu/blob/4323d0bd9c0cc57b5239618a5ed2f24f325939c6/docs/PSDZ.md#8-the-toyota-gr-supras-data-series-s18t)
   [Upstream archive audit](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-FULL-ARCHIVE-AUDIT-2026-11-30.md).
+
+  **Local ISTA inventory (2026-12-09).** Windows registers BMW Group ISTA `4.32.15`
+  at `C:/EC-APPS/ISTA`. Its actual PSdZData root is `PSdZ/data/psdzdata`. Both
+  `kiswb` and `mainseries` list `S18A` and have no `S18T` directory. A read-only
+  filename inventory found none of the four required `00005ffb`–`00005ffe` receiver
+  members or decoded pairs. The local `Ecu/dme8ff_r.prg` is present and belongs to the
+  DME diagnostic workflow. The name-matched `S18T` test-module DLL does not establish
+  receiver firmware coverage. The exact Toyota receiver files remain unavailable locally.
   [008 TestBmp evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-BOOTED-008-LAB-2026-11-30.md)
   [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
   [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
