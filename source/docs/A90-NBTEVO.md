@@ -2279,6 +2279,21 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   repos (an earlier "efuse" hit was a false match inside "refuse"). Claude's expectation, not
   established: an automotive cluster of this era almost certainly has hardware-rooted secure
   boot, so the deepest layer is probably hardware.
+
+  **Active strategy for full-HUD takeover (T-014, 2026-12-09, Henry's directive to treat no wall
+  as final).** Route AROUND the signed-firmware gate rather than through it — we do not forge
+  signatures. Treat the cluster's stock, signed, already-running software as a display SINK:
+  enumerate every image/video ingress it already accepts, maximize their geometry, and render
+  everything on the head unit (unlocked QNX, root/SSH). Open leads, emulator/offline only:
+  (1) trace B006 create-reply config variant 35 (320,320 pair) vs variant 30 (ends 150,36) —
+  does an accepted bitmap exceed 150×36 on the windshield; (2) the other 8 of 10 bitmap slots at
+  0x01000000 (app uses 8/9); (3) the POSITIVE admitted resource-type/tag set for the Supra
+  Guidance consumer (type 11 is rejected — enumerate what is accepted); (4) the SOME/IP PiP/video
+  sink (460×237 Supra profile, never run; V4 found stock video feeds a cluster scene, not HUD —
+  test the HUD route's subscribe/select/complete path separately); (5) HU-side compositing fed
+  into the accepted ingress; (6) read-only hunt for the J29 drive-mode signal (F32 CDS
+  driving.mode COMFORT 3 / SPORT 4 / SPORT+ 5). Rule: every lead ends in a bounded falsifying
+  experiment or the one concrete artifact that would unblock it, never "impossible".
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
