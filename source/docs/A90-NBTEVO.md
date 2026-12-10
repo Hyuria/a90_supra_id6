@@ -2351,6 +2351,28 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   [Entry comparison](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/ROAD-LIST-LIVE-2026-11-20.md)
   [Complete narrow-tail test](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/DESTINATION-SURFACE-LIVE-2026-11-20.md).
 
+  **Pivot (2026-12-10) — route around Toyota data via a G30-High positive control.** Henry
+  confirmed he does NOT have Toyota ISTA/TIS locally (BMW ISTA 4.32.15 at C:/EC-APPS/ISTA has
+  S18A, not S18T), and asked us to keep working rather than wait on the S18T pack. HMIEmu ships
+  NO firmware (repo 4.5 MB, zero image blobs; start.sh: "the firmware side is not installed
+  here" — each family's units come from KIS/PSdZData, missing ones reported present:false). Key
+  enabler: HMIEmu's own `docs/families/supra-mid.md` states the Supra cluster `IC_MID-BO_G4` is
+  the **same i.MX6 / INTEGRITY / Vivante platform as `IC_HIGH-BO` (g30-high)** — same two QEMU
+  boards, same boot container (magic "NORboot", kernel 0x40800000, app 0x49800000, unpacks with
+  the g30-high tool), same NAND/GPU drivers, same TCP/IP VLAN 0x49 / 160.48.199.96; only the
+  cluster APPLICATION differs. `IC_HIGH-BO` (units 161b,1975,3313-3316) IS in BMW PSdZData —
+  obtainable from the BMW ISTA Henry already has (Bryan separately pulled G30 High 005_010_007
+  from PSdZData 4.59.40). So the shared-platform binding mechanism (i.MX6 INTEGRITY graphics
+  stack, B006 Guidance, bitmap-resource/TestBmp infrastructure) can be exercised NOW on g30-high
+  as a **positive control for lead 1**, with no Toyota data and no car. HMIEmu has the tooling:
+  `hmiemu/guidance.py`, `someip_guidance.py`, `most_guidance.py`, `ports/hudterm.py`,
+  `dev/g30high_hud_force.py`, `setup/g30high_hud_mem.py`. Caveat (precision): Supra-application
+  admission differs from the platform (type 11 rejected on Supra but works on BMW Mid; exact
+  TestBmp names) — g30-high proves platform mechanics and is a positive control, not Supra-exact
+  proof. Parallel split: Codex (has the PC + BMW data) checks BMW ISTA for IC_HIGH-BO units and
+  runs HMIEmu g30-high; Claude builds the HU-side RLE32->B006 feeder against the public codecs
+  (ric_rle32 + guidance_payload) so content is ready to drive either platform.
+
   **TestBmp distinction, 2026-12-09.** Upstream's pinned 008 paired-emulator report records
   accepted 408×132 Guidance uploads and unchanged factory TestBmp output through both
   upload/reference orders. A Guidance ACK establishes resource admission. Its RoadInfo
