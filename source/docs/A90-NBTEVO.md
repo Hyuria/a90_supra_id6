@@ -2332,6 +2332,21 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   the two permutations, missing fiducials, and baseline restoration independently on both
   displays. It awaits the real matched PNG set or the 008 RoadInfo replay environment to
   produce it. The upstream 008 archive was unavailable from the connected Drive account.
+
+  **Lead 3 result — the positive admitted set (Claude, static, 2026-12-09).** From the retained
+  B00E create-instance reply (14 replies, 360-byte body, handle 100; B00E-CANVAS-LIMITS): the
+  only raster-image kind admitted is **type 1 bitmap, RLE32 only** (RLE24/PNG/JPEG disabled;
+  10 resources at 0x01000000; 128×128 max in that instance). Everything else admitted is
+  non-raster: text type 3, composite-text type 10, generic type 7, ListCarousel type 0x1c,
+  VoiceRec type 0x2f, model types 0x13/0x2c, and list models 0x16/0x17/0x19/0x1a/0x2d/0x30.
+  Type **11** (the richer artwork path that works on BMW Mid via B006 type11/tag12) is
+  **rejected on Supra 008** — receiver returns error envelope 81 / code 28, its getter is an
+  error placeholder, and List excludes it. Receiver registry services: 0101/B00E/B006/B009/
+  B00A/B011; the upload handler lives in GuidanceService/ListService/base RicService.
+  **Consequence:** there is no alternative accepted image type to exploit — custom pixels must
+  be type-1 RLE32 bitmaps on the same Guidance/TestBmp path, so the lead-1 binding question is
+  the whole game for windshield graphics; the other admitted kinds are text/list/model, not
+  freeform artwork. (Admitted-in-config ≠ renders-on-windshield, same caveat as lead 1.)
   [Slot evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/OWN-BITMAP-SLOTS.md)
   [Entry comparison](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/ROAD-LIST-LIVE-2026-11-20.md)
   [Complete narrow-tail test](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/DESTINATION-SURFACE-LIVE-2026-11-20.md).
