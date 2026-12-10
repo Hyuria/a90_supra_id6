@@ -2416,6 +2416,14 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   unverified. No download or installation was attempted.
   [BMW ISTA installation guide](https://bmwtechinfo.bmwgroup.com/tisUI/assets/site_information.pdf#page=6).
 
+  **Toyota bench priority (2026-12-10).** If Toyota ISTA inputs become available, inventory
+  the installer or data package before choosing an emulator setup. The HMIEmu authors report
+  `kiswb/S18T` and `swe` in the Toyota-edition installer they examined. Toyota's bulletin
+  confirms the official download location, while current subscription contents and historical
+  versions remain unverified. A complete matching `006_001_002` set fits the public Supra
+  recipe. An `008_000_000` set serves the exact 008 native checks and needs a matched 008 setup
+  for paired display replay. Keep the Toyota files separate from the existing BMW installation.
+
   **Toyota ISTA path (Henry, 2026-12-10).** Henry can get a Toyota ISTA subscription + software.
   This is the real unlock and supersedes the G30-High positive-control detour: Toyota's ISTA
   edition carries the S18T programming data (the Supra cluster firmware BMW's data set lacks), so
