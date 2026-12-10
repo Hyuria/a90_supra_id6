@@ -2327,8 +2327,11 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   `491f65e`: 4 RoadList codec and 12 resource codec tests passed locally. They validate
   references, bounds and cleanup encoding only. Next decisive stock-emulator comparison:
   matched framebuffer snapshots with one fixed layout and swapped IDs 8/9, then fixed IDs
-  and changed list order. The missing artifact is the reference J29 008 paired-emulator
-  RoadInfo replay bundle with its baseline and visible-output captures.
+  and changed list order. An upstream-codec replay verified the three intended cases
+  have identical graph metadata and withdrawal. A local framebuffer comparator passed synthetic controls for
+  the two permutations, missing fiducials, and baseline restoration independently on both
+  displays. It awaits the real matched PNG set or the 008 RoadInfo replay environment to
+  produce it. The upstream 008 archive was unavailable from the connected Drive account.
   [Slot evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/OWN-BITMAP-SLOTS.md)
   [Entry comparison](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/ROAD-LIST-LIVE-2026-11-20.md)
   [Complete narrow-tail test](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/DESTINATION-SURFACE-LIVE-2026-11-20.md).
