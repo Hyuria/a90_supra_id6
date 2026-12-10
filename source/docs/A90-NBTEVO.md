@@ -2332,6 +2332,20 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   [Slot evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/OWN-BITMAP-SLOTS.md)
   [Entry comparison](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/ROAD-LIST-LIVE-2026-11-20.md)
   [Complete narrow-tail test](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/DESTINATION-SURFACE-LIVE-2026-11-20.md).
+
+  **TestBmp distinction, 2026-12-09.** Upstream's pinned 008 paired-emulator report records
+  accepted 408×132 Guidance uploads and unchanged factory TestBmp output through both
+  upload/reference orders. A Guidance ACK establishes resource admission. Its RoadInfo
+  size/fit limits and the TestBmp named-provider binding are separate gates. The published
+  TestBmp verifier tests 256 selectors, 1,024 control records and two startup-source fixtures.
+  It reads five bytes (selector, RGB, enable), leaves the provider unchanged, and builds
+  descriptors from existing memory/stream inputs. A separate 004 builtin-name lookup
+  verifier uses a different exact image/data pair. These are upstream results. The exact
+  private image pairs were not located in the checked local workspace, so neither native
+  result has been independently rerun here.
+  [008 TestBmp evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-BOOTED-008-LAB-2026-11-30.md)
+  [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
+  [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
