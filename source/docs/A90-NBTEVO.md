@@ -2285,12 +2285,19 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   signatures. Treat the cluster's stock, signed, already-running software as a display SINK:
   enumerate every image/video ingress it already accepts, maximize their geometry, and render
   everything on the head unit (unlocked QNX, root/SSH). Open leads, emulator/offline only:
-  (1) trace B006 create-reply config variant 35 (320,320 pair) vs variant 30 (ends 150,36) —
-  does an accepted bitmap exceed 150×36 on the windshield; (2) the other 8 of 10 bitmap slots at
+  (1) the real HUD wall is BINDING, not size: full 408×132 uploads are already accepted by Guidance
+  B006 (IDs 0x01000008/09) and a 204×132 upload reaches the live road-image state byte-for-byte,
+  but none render; the factory TestBmp node already renders custom content across the full
+  408×132 (owner A102 photos). The missing contract is named-package admission — pointing the
+  named provider/consumer (TestBmp: provider 0x29ce6c8, lookup 0x2e9de4, names 5c/5d) at an
+  uploaded numeric ID. Trace targets: imgview name-select 0x155ed1 + 45-entry name table at data
+  0x1fbac; TestBmp source-init 0x298357-0x2983cc; upload cache ptr app+0x1917c0. (Note: the
+  320,320/variant-35 pair is in the B006 probe reply; B00E separately advertises variant 33,
+  128x128 max — do not conflate.) (2) the other 8 of 10 bitmap slots at
   0x01000000 (app uses 8/9); (3) the POSITIVE admitted resource-type/tag set for the Supra
-  Guidance consumer (type 11 is rejected — enumerate what is accepted); (4) the SOME/IP PiP/video
-  sink (460×237 Supra profile, never run; V4 found stock video feeds a cluster scene, not HUD —
-  test the HUD route's subscribe/select/complete path separately); (5) HU-side compositing fed
+  Guidance consumer (type 11 is rejected — enumerate what is accepted); (4) PiP lands on the CLUSTER, not the windshield (CORRECTED-CANVAS-LIVE: custom pixels appeared
+  in the cluster; selection 1 is a cluster request) — so PiP is the path for mode-based CLUSTER
+  content, not the HUD; the 460×237 Supra video profile was never run; (5) HU-side compositing fed
   into the accepted ingress; (6) read-only hunt for the J29 drive-mode signal (F32 CDS
   driving.mode COMFORT 3 / SPORT 4 / SPORT+ 5). Rule: every lead ends in a bounded falsifying
   experiment or the one concrete artifact that would unblock it, never "impossible".
