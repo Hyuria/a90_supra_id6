@@ -2408,6 +2408,13 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   normal cluster and HUD frames, then verify one documented Guidance marker and return to
   baseline. TestBmp source selection is a separate observation. G30 output will be reference
   evidence for the common emulation platform. J29 receiver behavior will still need its own test.
+
+  **BMW programming-data acquisition (2026-12-10).** The local ISTA Downloads folder is
+  empty. No registered BMW installer or launcher for programming data was identified here.
+  BMW's AOS guide lists ISTA Client and ISTA Programming Data as separate downloads. An
+  authenticated entitlement and availability of the historical `005_010_007` files remain
+  unverified. No download or installation was attempted.
+  [BMW ISTA installation guide](https://bmwtechinfo.bmwgroup.com/tisUI/assets/site_information.pdf#page=6).
   [008 TestBmp evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-BOOTED-008-LAB-2026-11-30.md)
   [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
   [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
