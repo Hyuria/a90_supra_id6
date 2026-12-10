@@ -2381,6 +2381,17 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   [B00E advertisement](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/B00E-CANVAS-LIMITS-2026-11-19.md)
   [B00E 28×28 result](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-B00E-RECEIVER-BINDING-2026-11-30.md)
   [Wire fields](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/RIC-BITMAP-RESOURCE.md).
+
+  **Exact replay checks.** The upstream 008 predicate sweep reports resource types `1,2,3,7`
+  for B006 Guidance and `1,3,7,10` for B00E List. Unsupported handler tests used synthetic
+  connected objects. These results cover admission predicates and provide no new visible output.
+  The 008 source-list verifier needs the main and initialized-data sections of Toyota SWFL
+  `00005ffc` at `008_000_000`, both hash-pinned. A paired replay additionally needs the
+  `5ffb`, `5ffd`, and `5ffe` units and the matched setup. The 004 fixed-name verifier requires
+  its own exact main/data pair. The public HMIEmu `supra-mid` recipe at `4323d0b` is qualified
+  for `006_001_002`. It cannot establish a result for the 008 verifier.
+  [Native admission matrix](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md#exact008-resource-format-admission-audit)
+  [HMIEmu recipe](https://github.com/st1ng/HMIEmu/blob/4323d0bd9c0cc57b5239618a5ed2f24f325939c6/hmiemu/families/supra_mid/recipe.py).
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
