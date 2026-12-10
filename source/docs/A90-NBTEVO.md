@@ -2588,3 +2588,20 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   Simultaneous AAD/MOST support remains unverified. [NBTFoundry's freshness work](https://github.com/NBTFoundry/nf-gauges/commit/9ac7864067502681dc90221610cb93fddc16d40f)
   independently rejects no-sample sentinels and keeps per-source freshness. [ShiftDeck TPMS #191](https://github.com/inotbarnacle/iDriveDeck/pull/191)
   remains a diagnostic prototype with uncaptured placeholders.
+
+
+
+  **Update 2026-12-10 14:40.** (a) Codex: Henry's local BMW ISTA 4.32.15 PSdZData does NOT
+  contain the G30 High cluster firmware blobs (units 3313-3316) — only metadata ("swe has only
+  fafp"); HMIEmu's G30 High NAND setup specifically needs 3314 005_010_007. So the positive
+  control also needs firmware not present locally. Codex's plan: run the official BMW ISTA SWE
+  download to fetch 3314 005_010_007 (ISTA can pull SWE on demand with online access). Bryan's
+  working image came from the fuller PSdZData 4.59.40, not 4.32.15. (b) Claude: HU-side feeder
+  core written (local, /home/claude/feeder/hu_feeder.py; vendors the public ric_rle32 /
+  guidance_payload / b006_high_bitmap for local build only, not redistributed). Firmware-FREE
+  stages implemented: encode_bitmap (type-1 RLE32, round-trip asserted) and reference_payloads
+  (register_displayable/register_guidance/attach_guidance/set_ric_maneuver_content). The
+  firmware/car-gated stage upload_candidate() raises NeedsCapture naming the exact missing
+  artifact (per-unit support profile + live allocation at handle 200, resource_id
+  0x01000008/09) rather than fabricating — that artifact comes from a live car capture OR a
+  g30-high run. (Self-test not yet executed this session.)
