@@ -2397,6 +2397,17 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   members or decoded pairs. The local `Ecu/dme8ff_r.prg` is present and belongs to the
   DME diagnostic workflow. The name-matched `S18T` test-module DLL does not establish
   receiver firmware coverage. The exact Toyota receiver files remain unavailable locally.
+
+  **G30 High bench control (2026-12-10).** HMIEmu `4323d0b` scanned this ISTA tree under
+  WSL and listed four G30 High KIS variants and zero available firmware units for those
+  variants. Its direct unit lookup returned no entries for SWFL `3313` through `3316`.
+  The local `swe` folder contains `fafp`. KIS variant entries identify hardware and software
+  combinations. The recipe needs the four actual unit files and targets `3314` version
+  `005_010_007` for the NAND setup. Host guidance, statechart, and scanner suites passed
+  32 checks with two skips. No receiver ran. When a matching set is available, first capture
+  normal cluster and HUD frames, then verify one documented Guidance marker and return to
+  baseline. TestBmp source selection is a separate observation. G30 output will be reference
+  evidence for the common emulation platform. J29 receiver behavior will still need its own test.
   [008 TestBmp evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-BOOTED-008-LAB-2026-11-30.md)
   [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
   [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
