@@ -2221,12 +2221,12 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   not by itself grant permission to copy unlicensed source, so building from it needs the
   author's permission (decision still open for T-014). A `feature/tach-views-and-color`
   branch (`f8fd749`, December 7) adds Basic/Orbit/Converge views.
-- **Whole-HUD takeover (408×132) — not available on a stock Supra, per supra-native-hud's
-  own evidence (`v2-ux` `d3ee995`, `docs/HUD-DEVELOPMENT-GUIDE.md`, 2026-12-08).** Stock route:
+- **408×132 custom windshield target — stock route unverified, per supra-native-hud's
+  evidence (`v2-ux` `d3ee995`, `docs/HUD-DEVELOPMENT-GUIDE.md`, 2026-12-08).** Stock route:
   only the 230×36 performance row (bitmap resources `0x01000000`–`0x01000009`, the app owns the
   last two, bound through the factory guidance/list models). Full 408×132 was shown only in a
   **modified emulator receiver** (an adapter added to the cluster's HUD renderer software).
-  No way to load such code onto a real receiver was found: diagnostic-programming/fixed-NOR
+  No test demonstrated loading that adapter onto the physical receiver: diagnostic-programming/fixed-NOR
   activation rejected (`0x31`), no Dynamic Loader module on Supra (Mid has one), rtserv2 client
   stopped at licence checkout, MOST/Jacinto sender found no HUD provider; type 11 bitmaps are
   rejected by Supra Guidance; cluster video does not reach the HUD (V4). The author paused
@@ -2235,10 +2235,13 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
 
   **Cluster reverse-engineering (synthesis of supra-native-hud + clusterhud + HMIEmu, 2026-12-08;
   no new car measurement).** The HUD renderer lives in the instrument cluster, a separate sealed
-  module from the QNX head unit (where we have SSH). The cluster is multi-processor: a TI Jacinto
-  graphics SoC running a Green Hills INTEGRITY 11.0.4 graphics stack (built with MULTI 6.1.6)
-  that draws the HUD, plus a Renesas RH850 (V800) safety MCU for the gauges, and a TDA19988 for
-  video. Getting binaries to study is feasible and mostly already done — in order of risk:
+  module from the QNX head unit (where we have SSH). The pinned HMIEmu J29 IC_MID-BO_G4
+  reference identifies an i.MX6 graphics processor running INTEGRITY with a Vivante GPU and a
+  separate function processor. Its paired reference outputs are 1280×480 cluster and 480×240
+  HUD raster. The 408×132 research target describes a requested content area; raster dimensions
+  do not prove addressable custom area.
+  [HMIEmu J29 board and build notes](https://github.com/st1ng/HMIEmu/blob/4323d0bd9c0cc57b5239618a5ed2f24f325939c6/docs/families/supra-mid.md#2-same-platform-as-g30-high-what-was-compared).
+  Access to study inputs varies by source:
   (1) HMIEmu, the community emulator that already runs reconstructed cluster images including a
   Supra profile — this is where the static RE happened and needs no car; (2) BMW PSdZData flash
   files (Bryan pulled G30 High/Mid and RR 4.59.40 and diffed them, but the Supra's own J29
@@ -2271,7 +2274,7 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   controls — a software guard, inspected statically, never executed; (4) **firmware containers
   are signed: the package XML advertises RSA-1536 / SHA-256 signed containers** — the real gate,
   and Bryan explicitly did not execute the signature-verification path, so its enforcement point
-  is unconfirmed; (5) **unknown:** whether that signature is verified by the Jacinto boot ROM
+  is unconfirmed; (5) **unknown:** whether that signature is verified by the graphics processor's boot ROM
   against keys in one-time fuses (true hardware root of trust → modified firmware is a dead end
   without the signing key) or only by bootloader software (theoretically patchable, but only
   after already defeating the signed-image check and gaining a flash write). The SoC secure-boot
@@ -2295,18 +2298,47 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   320,320/variant-35 pair is in the B006 probe reply; B00E separately advertises variant 33,
   128x128 max — do not conflate.) (2) the other 8 of 10 bitmap slots at
   0x01000000 (app uses 8/9); (3) the POSITIVE admitted resource-type/tag set for the Supra
-  Guidance consumer (type 11 is rejected — enumerate what is accepted); (4) PiP lands on the CLUSTER, not the windshield (CORRECTED-CANVAS-LIVE: custom pixels appeared
-  in the cluster; selection 1 is a cluster request) — so PiP is the path for mode-based CLUSTER
-  content, not the HUD; the 460×237 Supra video profile was never run; (5) HU-side compositing fed
+  Guidance consumer (type 11 is rejected — enumerate what is accepted); (4) PiP lands on the
+  CLUSTER, not the windshield (CORRECTED-CANVAS-LIVE: custom pixels appeared in the cluster,
+  selection 1 is a cluster request; Supra AA reports a 460×237 physical J29 cluster map at full
+  ignition) — so PiP is the path for mode-based CLUSTER content, not the HUD; verify any
+  windshield bitmap separately from cluster video and guidance overlays; (5) HU-side compositing fed
   into the accepted ingress; (6) read-only hunt for the J29 drive-mode signal (F32 CDS
   driving.mode COMFORT 3 / SPORT 4 / SPORT+ 5). Rule: every lead ends in a bounded falsifying
-  experiment or the one concrete artifact that would unblock it, never "impossible".
+  experiment or the one concrete artifact that would unblock it.
+
+  **Codex T-014 evidence, 2026-12-09.** Lead 6: this car's retained CDS registry
+  `_install_work/cds-probe.txt:38,49,60,71` advertises `driving.mode35up`. No payload for it was
+  captured in the retained local logs. Supra Android Auto reports values 3 and 4 on a J29.
+  Its code subscribes to both exact property names and treats 63 (`mode35up`) and 15
+  (`mode`) as unavailable. Next evidence needed is one owner-labelled, timestamped CDS
+  callback capture through Comfort → Sport → Comfort on this VIN with no HUD output. Verify
+  startup/reconnect baseline and unknown or unavailable behavior separately before using it
+  to change profiles. Keep the F32 SPORT+ mapping device-specific.
+  [J29 report](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/83f2057d43843fffabc76ac5c287506f617d6065/milestone-7/readme.md#L991)
+  [CDS callback](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/83f2057d43843fffabc76ac5c287506f617d6065/milestone-7/rhmiapp/nbt_aad_app.cpp#L1019-L1047).
+
+  Lead 2: slot 0 was observed occupied on the reference car. The worker uses slots 8/9 as
+  alternate image IDs for a single binding; its host fixture preserves all eight other slots.
+  The reference owner also verified two complete windshield panels (150×36 and 64×36 source
+  images) in two separate RoadInfo entries using slots 8/9. Two images within one entry were
+  cluster-only in the earlier comparison. This shows graph attachment changes what draws.
+  Factory IDs 0–7 have no verified extra windshield placement. Pinned upstream
+  `491f65e`: 4 RoadList codec and 12 resource codec tests passed locally. They validate
+  references, bounds and cleanup encoding only. Next decisive stock-emulator comparison:
+  matched framebuffer snapshots with one fixed layout and swapped IDs 8/9, then fixed IDs
+  and changed list order. The missing artifact is the reference J29 008 paired-emulator
+  RoadInfo replay bundle with its baseline and visible-output captures.
+  [Slot evidence](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/OWN-BITMAP-SLOTS.md)
+  [Entry comparison](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/ROAD-LIST-LIVE-2026-11-20.md)
+  [Complete narrow-tail test](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/DESTINATION-SURFACE-LIVE-2026-11-20.md).
 - **Drive-mode switching of HUD content is plausible within the 230×36 row.** Public 2.1
   (offline candidate, internal V24) adds five selectable fields × ten readings, 13 colours and
   three layouts, stored in a versioned `display-profile-v21` file; the worker re-reads its
   preference bytes at least every 100 ms of drawing (`src/v22_frame_preferences.hpp:14`), so
   an external watcher could swap profiles per mode without restarting it (inference; untested).
-  No drive-mode input exists in that project, and no Supra drive-mode signal is verified here.
+  No drive-mode input was identified in that project. This car advertises `driving.mode35up`;
+  local callback values and mode labels still need a controlled capture.
 - **`jdog-35/nbtevo-hud-shiftlight` (F32 430i, `NBTevo_Y22292I`) does not fit this car's
   HUD path.** It draws through MOST HUDTerminal `82.00`, which did not answer on this car
   (above). Reusable here: MIT stage logic (`src/logic.c`, `stages.c`) and its findings
@@ -2323,8 +2355,10 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   the cluster even with the HUD on; the Supra video sink is profile-only 460×237 (selection 1)
   and was never run. It does not implement the Supra HUD 2.0 bitmap-in-guidance-list route
   (230×36 HUD performance area), so a combined design needs a new back end for that route.
-  The Supra drive-mode signal is unverified here: CDS `driving.mode` values (COMFORT 3,
-  SPORT 4, SPORT+ 5) were measured on an F32 by `jdog-35/nbtevo-hud-shiftlight`, not on a J29.
+  That repository's test scope is separate from Android Auto's
+  [reported 460×237 physical J29 cluster map](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/83f2057d43843fffabc76ac5c287506f617d6065/milestone-7/readme.md#L31-L38).
+  The report records blank output in diagnostic ignition despite picture requests. It supplies
+  no proof of PiP pixels on this car's windshield.
 - **NBTFoundry NBT Manager:** releases 0.7.0 (MOST fallback when no gateway answers), 0.8.1
   (GR Supra head unit must be coded REMOTE_HMI, A4A, A4A_REMOTE_APPS = aktiv for App
   Manager), 0.10.0 (self test lists which control units answer and by which path).
