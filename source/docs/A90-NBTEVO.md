@@ -2525,6 +2525,25 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   Next: drive the shared-session RLE32 marker upload + graph on the live bench and check whether it
   renders on the HUD (the binding question). — Claude, 2026-12-11.
 
+  **Binding wall REPRODUCED on the live 008 emulator — uploads acked, nothing renders
+  (2026-12-11).** Drove the full shared-session B006 sequence against the running 008 cluster over
+  direct UDP (client `0x5348`, `ric_shared_trial.SharedSession` + `SharedDrawingTrial`): factory
+  create -> handle 200 (resource_id `0x01000009`, type 1 RLE32, 150x36); `preflight` found all ten
+  bitmap slots free; the method-3 RLE32 marker upload was ACKNOWLEDGED with
+  `upload_and_presence_confirmed`; the full high-roundabout graph (methods 9/11/10/12/4, state +
+  high-roundabout + description + list + initialize) were ALL acknowledged. Yet the HUD did not change
+  across a 9 s hold (50 captured frames, zero pixel diff), and no uploaded bitmap appeared on the
+  cluster (its frames showed only normal tach liveness). So the 008 emulator reproduces the documented
+  binding wall exactly: the upload is admitted and acknowledged but the resource is never bound to the
+  rendering path. This localizes the wall to the bind-to-provider step — NOT transport and NOT
+  admission, since every method acks — consistent with the TestBmp named-provider analysis (provider
+  `0x29ce6c8`, imgview name-select `0x155ed1`, 45-name table `0x1fbac`). Significance: the wall is now
+  reproducible in-container, so the fix can be iterated on the emulator with full instrumentation
+  (`HMIEMU_DEV_GDB` on the graphics unit, `HMIEMU_DEV_GPATCH` to patch its RAM image) instead of the
+  car. Next: attach GDB to the graphics unit and trace what the acknowledged method-3 upload does at
+  the upload-cache pointer (`app+0x1917c0`) and name-select vs the factory TestBmp
+  (`0x298357`-`0x2983cc`), to find where the bind to the rendering provider is missed. — Claude, 2026-12-11.
+
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
   and non-bitmap models. Bitmap upload tag 2 is a separate field from resource type 1
