@@ -2439,6 +2439,33 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   [408×132 external upload contrast](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
   [004 package lookup scope](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-UPLOAD-PACKAGE-BRIDGE-2026-11-30.md).
 
+  **Toyota ISTA acquired — 008 cluster firmware in hand (2026-12-11).** Henry installed the
+  Toyota ISTA edition to `C:\Program Files\ISTA4J29`; its `PSdZ\psdzdata\swe\swfl` carries the
+  full programming data (not diagnostic-client-only — the client-vs-data split that blocked the
+  BMW route is cleared). All four S18T cluster SWFL units are present at version `008_000_000`
+  (the exact-verifier / car-exact target); `006_001_002` of these units was not present in this
+  install. Packed-unit SHA-256 as shipped in ISTA:
+  - `swfl_00005ffb.bin.008_000_000` (741,859 B) `c68e47fc677b7b59d0043a704bf8c154fb3a2dadf0ecf5b0285ac462715285db`
+  - `swfl_00005ffc.bin.008_000_000` (12,361,461 B, main cluster unit; SWE config `GSS_Appl_signed.cfg`) `43a89d5344ca7f6f4ab970715a9ed2d99d17d1edf80e82c9663e01304eb49dff`
+  - `swfl_00005ffd.bin.008_000_000` (524,595 B) `9746280f195ecd813e045a16d8982f71136ee06add872270c41aa3acb994d2e4`
+  - `swfl_00005ffe.bin.008_000_000` (9,210,560 B) `efe1713891a02bf1a0794054a692ed3d78414753880ac21fd2009ff20129e152`
+
+  The `00005ffc` unit decodes cleanly with the public HMIEmu setup tooling (`swfl_unpack.py` +
+  `norboot_unpack.py` + `nrv2b`), confirming it is the correctly-structured firmware: `swfl_unpack`
+  → flat image base `0xDC320000` (two flash regions `DC320000`, `DC580000`); `norboot_unpack` →
+  boot container magic `NORboot`, kernel `0x40800000`, app `0x49800000`, initialized-data
+  `0x4A450000` — matching the documented g30-high/supra boot layout exactly, all sections
+  LZ4-decompressed without error. Measured SHA-256 of the two verifier-relevant decoded sections
+  (in-memory form, `norboot_unpack` default padding; reproducible from the packed unit):
+  - main app `49800000.bin` (12,873,728 B) `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`
+  - initialized-data `4A450000.bin` (37,216,256 B) `35618ff7b03ef3d1d1c33eeae6165c3c6a57023f96f9d5fb8d384ec15c1c1eac`
+
+  These are the two sections the 008 source-list verifier pins (see "Exact replay checks" below).
+  Units staged into the working container for analysis; kept private, never committed (BMW/Toyota
+  programming data). To run the 008 verifier: the public `supra-mid` recipe at `4323d0b` is
+  qualified for `006_001_002` only, so standing up the 008 bench still needs the version-adaptation
+  step (re-locate the three application code addresses) before paired display replay. — Claude, 2026-12-11.
+
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
   and non-bitmap models. Bitmap upload tag 2 is a separate field from resource type 1
