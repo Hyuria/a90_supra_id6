@@ -2486,10 +2486,23 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   `supra-mid` bench is plug-in for 008: add `NAND_VERSIONS['008_000_000'] = '3AF120,3AF0D6,3B2400'`
   (and 008 to `VERIFIED` for `5ffc`) to the local HMIEmu `supra_mid` recipe. The two kernel patches
   (`norboot_unpack.py --patch`) also resolve by shape on 008 (cache-level check at `108CA588`, region
-  registration at `108B4EB0`). Still pending for the full DISPLAY bench: a custom QEMU 11.1.3 with the
-  HMIEmu boards — its source host `download.qemu.org` is blocked by the analysis container's network
-  allowlist, so the display boot/capture runs on a PC with that QEMU (Codex) or needs the host
-  allowlisted. The NAND routine work above needs only unicorn (pip), which the container has. — Claude, 2026-12-11.
+  registration at `108B4EB0`). The NAND routine work needs only unicorn (pip). — Claude, 2026-12-11.
+
+  **Full 008 bench boots end-to-end in-container (2026-12-11).** The custom QEMU 11.1.3 with the
+  HMIEmu boards was built in the analysis container (download.qemu.org is allowlist-blocked, so the
+  141 MB source tarball was downloaded on the PC and staged in; sha256 matches the HMIEmu pin
+  `5a8289c7…84b22`; the one build fix was installing system `libfdt` so configure does not
+  fetch the `dtc` subproject from gitlab.com, also blocked). With `NAND_VERSIONS['008_000_000'] =
+  '3AF120,3AF0D6,3B2400'` added to the local `supra_mid` recipe, `hmiemu setup supra-mid` builds the
+  whole 008 image set (nand.img via the validated routines, nor.bin, full.bin RAM image, function-
+  processor `k_image.bin`, HUD stand-in `hud_a2000.bin`, stub, coding) with no warning on the graphics
+  unit `5ffc`. `hmiemu run supra-mid` then cold-boots the 008 cluster: function processor and graphics
+  unit start, the bus wakes on the `510` network-management frame, and BOTH displays render live — the
+  cluster (1280x480) and the HUD (480x240) — driven by injected CAN (speed/rpm), with the injected
+  speed shown on screen. So the entire 008 bench (QEMU build, setup, boot, both displays) works in the
+  container; no car, no PC run needed. Next: the B006 type-1 RLE32 upload->bind test on this running
+  bench to capture the create-reply/support-profile + allocation (tag 008) that completes the HU
+  feeder's upload_candidate(). — Claude, 2026-12-11.
 
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
