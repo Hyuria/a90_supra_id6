@@ -2504,6 +2504,27 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   bench to capture the create-reply/support-profile + allocation (tag 008) that completes the HU
   feeder's upload_candidate(). — Claude, 2026-12-11.
 
+  **B006 factory create-reply captured on the live 008 bench — allocation matches the real car
+  exactly (2026-12-11).** Opened the factory guidance session (names `BMW.IC.Guidance` /
+  `ICGuidanceControl`, numbers 3,3,1) on service B006 over the run's announced UDP port of the
+  running 008 cluster: it returns handle `0xC8`=200 with a 470-byte create reply carrying the full
+  configuration. `ric_shared_trial.allocation_from_reply` parses it to: handle 200, resource_type 1
+  (RLE32), dimensions [150,36], resource_id `0x01000009`, resource_ids `0x01000000`..`0x01000009`
+  (10 slots), models `{10:0x0A000004, 15:0x0F000004, 17:0x11000000, 29:0x1D00001D, 32:0x20000000,
+  33:0x21000000, 34:0x22000004, 40:0x27000004}`. The model offsets and resource_id MATCH EXACTLY the
+  values `hu_feeder`'s b006 `build_candidate` hardcoded from the real car, so (a) the emulated 008
+  cluster is faithful to the car's B006 admission, and (b) the create-reply/allocation that
+  `upload_candidate()` needed (it raised `NeedsCapture` without one) is now in hand from the
+  emulator, no car. Capture saved (`factory_create_reply_008.bin`). The own-session approach (custom
+  identity `SupraHUD.MarkerTrial`) is REJECTED by the cluster (SOME/IP error type 0x81, rc 1) — only
+  the factory service names are accepted, so a draw must go through the factory session (handle 200),
+  consistent with the TestBmp-provider binding wall. Transport: `ric_live_trial`/`ric_shared_trial`
+  speak SOME/IP over TCP, bridged to the B006 UDP port by `hmiemu.ports.someip_gate.TcpGate` (which
+  also dedups the double-answer quirk noted for supra-mid). Still needed for a full `upload_candidate`
+  the measured support_profile stream (`pip_trial.measured_support`: support_start/position bytes).
+  Next: drive the shared-session RLE32 marker upload + graph on the live bench and check whether it
+  renders on the HUD (the binding question). — Claude, 2026-12-11.
+
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
   and non-bitmap models. Bitmap upload tag 2 is a separate field from resource type 1
