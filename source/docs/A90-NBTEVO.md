@@ -2466,6 +2466,31 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   qualified for `006_001_002` only, so standing up the 008 bench still needs the version-adaptation
   step (re-locate the three application code addresses) before paired display replay. — Claude, 2026-12-11.
 
+  **008 version-adaptation DONE — the three checksum-routine addresses found and validated (2026-12-11).**
+  The "three application code addresses" the 006->008 adaptation needed are the graphics unit's
+  Hamming, BCH and CRC-32 routines (HMIEmu `supra_mid` `NAND_VERSIONS`; the NAND image builder runs
+  them in unicorn). For `006_001_002` they are `HAMMING=3AE688, BCH=3AE63E, CRC=3B1968`. Located in
+  the decoded 008 `00005ffc` application (addressing = file offset + 0x10000, Thumb) and validated
+  in-container with unicorn:
+  - `008_000_000`: `HAMMING=3AF120, BCH=3AF0D6, CRC=3B2400` (NAND_VERSIONS order is HAMMING,BCH,CRC).
+  How confirmed: CRC `3B2400` reproduces the standard `zlib.crc32` exactly on two independent vectors;
+  BCH `3AF0D6` disassembles as the table-driven routine (`movw/movt` table at app-addr `0xAFB028`,
+  `ldrd`/`eor` cascade, `strd r6,r7,[r2]` -> 8 bytes to the out pointer); Hamming `3AF120` is called by
+  its sole caller as `(data, 0x100, out)` — exactly the tool's signature — and is bit-level
+  data-dependent (flipping one input bit changes its 3-byte output). The whole checksum-routine cluster
+  shifted by a uniform `+0xA98` from 006 to 008 (CRC and BCH both match that delta), and BCH->Hamming
+  keeps the 006 `+0x4A` adjacency. End-to-end: the real `g30high_nand.py` with
+  `--routines 3AF120,3AF0D6,3B2400` passed its built-in self-check (CRC==zlib, BCH data-dependent) and
+  built the full NAND image (unit 5ffe, 1 asset library, 70 blocks) plus the file table; the file
+  table's stored CRC-32 matches a fresh zlib CRC-32 over its header. So the NAND/NOR setup side of the
+  `supra-mid` bench is plug-in for 008: add `NAND_VERSIONS['008_000_000'] = '3AF120,3AF0D6,3B2400'`
+  (and 008 to `VERIFIED` for `5ffc`) to the local HMIEmu `supra_mid` recipe. The two kernel patches
+  (`norboot_unpack.py --patch`) also resolve by shape on 008 (cache-level check at `108CA588`, region
+  registration at `108B4EB0`). Still pending for the full DISPLAY bench: a custom QEMU 11.1.3 with the
+  HMIEmu boards — its source host `download.qemu.org` is blocked by the analysis container's network
+  allowlist, so the display boot/capture runs on a PC with that QEMU (Codex) or needs the host
+  allowlisted. The NAND routine work above needs only unicorn (pip), which the container has. — Claude, 2026-12-11.
+
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
   and non-bitmap models. Bitmap upload tag 2 is a separate field from resource type 1
