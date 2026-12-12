@@ -2544,6 +2544,24 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   the upload-cache pointer (`app+0x1917c0`) and name-select vs the factory TestBmp
   (`0x298357`-`0x2983cc`), to find where the bind to the rendering provider is missed. — Claude, 2026-12-11.
 
+  **Graphics-unit GDB access established + address mapping calibrated (2026-12-11).**
+  `HMIEMU_DEV_GDB=<port> hmiemu run supra-mid` opens QEMU's debugger port on the running 008 graphics
+  unit; `hmiemu/run/qgdb.py <port> <cmds>` drives it (bp/del, `cont`, `log:ADDR:COUNT:SECS` printing
+  r0-r3 + lr + the string at r0, `calls:DEPTH:STEPS` call tracing, `pcs` PC-sampling, mem/str/set/reg).
+  Calibrated the address mapping against the "TestBmp" anchor (file offset `0x50A024` in the decoded
+  `49800000.bin`): the app EXECUTES at low addresses = app-file-offset + `0x10000` (live PC samples
+  landed at `0x168662`, `0x3a274a`, `0x1aa1fa`, `0x1d38c`, with kernel PCs at `0x408xxxxx`), and is
+  mirror-mapped at `0x49800000` + file-offset (`str 0x49D0A024` -> "TestBmp"; `str 0x51A024`
+  (=file+0x10000) also -> "TestBmp"; `str 0x50A024` (raw file offset) -> a different string). So:
+  runtime-high VA = `0x49800000` + file-offset; runtime execution (low) VA = `0x10000` + file-offset;
+  GPATCH/HMI_VA space = file-offset + `0x10000`; kernel at `0x40800000`+. (Still to pin for the
+  trace-target addresses above: whether the KB/analysis values like `0x155ed1`/`0x298357` are file
+  offsets or already HMI_VA — resolve by disassembling both candidates and matching the name-select
+  loop / 45-name table.) Next: find the B006 method-3 (upload) handler, `log` it, and `calls`-trace
+  from there to see whether it reaches the TestBmp name-select / provider-registration that the factory
+  populate uses — the bind miss is where our acknowledged upload diverges from the factory TestBmp
+  path. — Claude, 2026-12-11.
+
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
   and non-bitmap models. Bitmap upload tag 2 is a separate field from resource type 1
