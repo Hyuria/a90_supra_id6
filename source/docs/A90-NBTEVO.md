@@ -2645,6 +2645,13 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     25 s after the handler returned. No new copy of the model id appeared in the scanned queue region
     (`0x02400000`-`0x024fffff`), so the posted event probably holds a pointer rather than the id; it was
     not watched in run 8.
+  - Run 9 (same single-method-11 setup, plus a scan for pointers to the model object and a diff of
+    `0x0242aa00`-`0x0242abff`): after the handler, pointers to the model `0x0211edb8` appear at
+    `0x0211d268` and `0x0211ea34`, i.e. in the two observer lists the handler walks. So the model gets
+    observer entries on the first method 11. The 512 bytes around the queue object show **no changed
+    words** before vs after, so the posted event is either drained before the diff is taken or stored
+    outside that window; this is not resolved. Read-watches on both observer entries, the parse copies
+    and the picture-id field: **zero reads** in the 25 s idle period.
   Status: upload, deserialization and storage of our bitmap work, and the method-11 handler writes our
   rid into the maneuver model. In the emulator nothing reads that model afterwards: not its picture id,
   not its header, not the parsed message. So the stall is before any resource lookup: no display-side
