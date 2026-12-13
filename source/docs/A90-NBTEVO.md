@@ -2680,6 +2680,13 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     A second callback (`0x2ccad0`, signal 13 = 1) sets byte `0x025bce6e` = 1. Hypothesis (untested):
     `0x1c7` is the HUD-navi enable and `0xed` is a HUD state (HUD on / navi content selected), so the
     HG bitmap consumer stays idle on the bench.
+  - Run 15 (negative): forced the datapool `0xed` read inside `HmiAggrNaviEnable_Process` to 1 at boot
+    (bp `0x2ccbce`, `[sp+0x13]` 00 -> 01, so `0x1c7` is published as 1), then the full chain. Same
+    result: HGB-available set at `0x023a5bfc`, zero reads of it, of `+0x1c` or of the stored RLE in 40 s;
+    the HUD frame stays all-black (min = max = 0). So forcing `0x1c7` in that one callback is not enough.
+    Either other inputs gate the HUD navi consumer, or the bench HUD path is inactive for a reason
+    unrelated to navi (all-black output even with no traffic suggests the HUD layer may not run on the
+    bench at all; not yet checked).
   Status: upload, deserialization and storage of our bitmap work, and the method-11 handler writes our
   rid into the maneuver model. In the emulator nothing reads that model afterwards: not its picture id,
   not its header, not the parsed message. So the stall is before any resource lookup: no display-side
