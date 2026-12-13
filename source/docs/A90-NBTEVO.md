@@ -2687,6 +2687,14 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     Either other inputs gate the HUD navi consumer, or the bench HUD path is inactive for a reason
     unrelated to navi (all-black output even with no traffic suggests the HUD layer may not run on the
     bench at all; not yet checked).
+  - Run 16 (HUD lit): HMIEmu's supra-mid doc says the HUD only switches on once the function processor
+    reports "display on" (about 150 s guest time in their lab run). Runs 1-15 sent traffic before that,
+    with an all-black HUD frame. Run 16 (QEMU cap 600 s, speed 50 + rpm on CAN, chain sent only after
+    `hud.png` had non-zero pixels; `0xed` still forced) gave the same result: HGB-available set, zero reads
+    of it, of `+0x1c` or of the stored RLE in 40 s. The HUD frame changes after the chain were the HUD's
+    start-up animation (orange band sweeping in), not our marker. Consistent with HMIEmu's note for this
+    unit: its HMI has no `TS_Navi_Switch` and draws guidance in the instrument display only; with the HUD
+    on, factory guidance still did not appear in the HUD (one run, theirs).
   Status: upload, deserialization and storage of our bitmap work, and the method-11 handler writes our
   rid into the maneuver model. In the emulator nothing reads that model afterwards: not its picture id,
   not its header, not the parsed message. So the stall is before any resource lookup: no display-side
