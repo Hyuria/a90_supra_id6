@@ -2652,14 +2652,43 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     words** before vs after, so the posted event is either drained before the diff is taken or stored
     outside that window; this is not resolved. Read-watches on both observer entries, the parse copies
     and the picture-id field: **zero reads** in the 25 s idle period.
+  Runs 10-14 (full reference chain, after upstream `ric_live_trial.DrawingTrial`):
+  - Runs 2-9 never sent method 10 (maneuver description) or method 12 (list), and sent method 9 with
+    `active_maneuver_id = ABSENT`. So nothing referenced our element, which explains the zero reads.
+    Upstream's chain (RIC-VISIBLE-GRAPH.md): 9 state.active -> 10 description.detailed -> 11 element
+    .picture_resource_id -> 3 bitmap.
+  - Run 10 sent `9 state(1)`, `11 element`, `10 description` (detailed = element `0x0a000004`, model
+    `0x0f000004`), `12 list` (`0x20000000`), `4`, `9 state(2, active = description)`; all six ACKed. The
+    element picture-id field is now **read** (2 reads), at pc `0x2b6940` from the method-9 processing
+    path (stack `0x1643c7` -> `0x15e581` -> ... -> `0x2b68f5`). Stored RLE / stored rid: still no reads.
+    Bench screenshots: the emulated HUD output is black before and after; the cluster change is a
+    check-control text rotation. So bench pixels cannot judge HUD visibility.
+  - Static, 008 image: the reader is `HmiAggrNaviState::Fetch_HgResource` (fn `0x2b6916`, called from
+    `0x2b68ce`). It picks the picture-id field by element type (type 3 `+0x10`, 7 `+0x38`, 10 `+0x14`,
+    13 `+0x70`, 0x31 `+0x14`). If the id is not -1 it stores HGB-available = 1 at `this+0x7c`; otherwise
+    it logs "detailed maneuver without HGB -> HGB not available" and stores 0. Related strings:
+    `HmiAggrNaviState::UpdateGuidingStep: no HG is available; fall back to GS 2`,
+    `Ric::DataModel::Common::HgBitmapImage` / `HgBitmapConfig`, `FBX_35UP::HgBitmapImageStruct` /
+    `HgBitmapConfigStruct` (a separate high-guiding bitmap model type and a graphics-side transfer struct).
+  - Run 13: the HmiAggrNaviState object is `0x023a5b80`; after the chain, `+0x1c` = `0x0a000004`
+    (detailed maneuver) and `+0x7c` = 1 (HGB available). Read-watches on both fields: zero reads in 40 s.
+    So the navi aggregator accepts our graph and flags the HG bitmap as available, but on the bench
+    nothing consumes that flag and the stored bitmap is still never fetched.
+  - Run 14: `HmiAggrNaviEnable_Process` (fn `0x2ccb24`, a signal callback) runs at boot. It publishes
+    datapool flags through `0x191178`: id `0x1c4` = 1, `0x1c6` = 1, `0x1c7` = 0. The code sets `0x1c7`
+    only if `0x1c4` = 1 and datapool id `0xed` = 1 (read via `0x191184`); `0xed` is not 1 on the bench.
+    A second callback (`0x2ccad0`, signal 13 = 1) sets byte `0x025bce6e` = 1. Hypothesis (untested):
+    `0x1c7` is the HUD-navi enable and `0xed` is a HUD state (HUD on / navi content selected), so the
+    HG bitmap consumer stays idle on the bench.
   Status: upload, deserialization and storage of our bitmap work, and the method-11 handler writes our
   rid into the maneuver model. In the emulator nothing reads that model afterwards: not its picture id,
   not its header, not the parsed message. So the stall is before any resource lookup: no display-side
   consumer of the roundabout model (type 10) runs at all. Hypothesis (not yet tested): the maneuver view
   is only consumed when the cluster's HUD/guidance view is active, and that state is not set on the
   bench (no guidance session / HUD content selection), so the binding question cannot be answered until a
-  consumer is running. Next step: find who drains queue `0x0242aab0` (consumer side of `0x3a8698`) and
-  what gates it. Caveat: CPU watchpoints see only
+  consumer is running. Superseded by runs 10-14: the missing piece was the reference chain (methods 10,
+  12, state.active); with it the aggregator reads our picture id. The open question is now which
+  consumer reads HmiAggrNaviState `+0x7c` and what enables it (datapool `0xed` / `0x1c7` candidate). Caveat: CPU watchpoints see only
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
 
