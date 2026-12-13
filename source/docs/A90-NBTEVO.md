@@ -2460,6 +2460,10 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   - main app `49800000.bin` (12,873,728 B) `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`
   - initialized-data `4A450000.bin` (37,216,256 B) `35618ff7b03ef3d1d1c33eeae6165c3c6a57023f96f9d5fb8d384ec15c1c1eac`
 
+  Codex independently checked the local Toyota ISTA SWFL directory with Get-FileHash on
+  2026-12-12. All four filenames, lengths and SHA-256 hashes above matched the 008 inventory.
+  The decoded section hashes and debugger traces are attributed to the Claude emulator run.
+
   These are the two sections the 008 source-list verifier pins (see "Exact replay checks" below).
   Units staged into the working container for analysis; kept private, never committed (BMW/Toyota
   programming data). To run the 008 verifier: the public `supra-mid` recipe at `4323d0b` is
@@ -2534,9 +2538,9 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   high-roundabout + description + list + initialize) were ALL acknowledged. Yet the HUD did not change
   across a 9 s hold (50 captured frames, zero pixel diff), and no uploaded bitmap appeared on the
   cluster (its frames showed only normal tach liveness). So the 008 emulator reproduces the documented
-  binding wall exactly: the upload is admitted and acknowledged but the resource is never bound to the
-  rendering path. This localizes the wall to the bind-to-provider step — NOT transport and NOT
-  admission, since every method acks — consistent with the TestBmp named-provider analysis (provider
+  no-render result: the upload and graph commands were acknowledged, and the captured HUD frames
+  showed no pixel changes. A failure to bind the resource to the rendering provider remains a
+  hypothesis. The proposed comparison follows from the TestBmp named-provider analysis (provider
   `0x29ce6c8`, imgview name-select `0x155ed1`, 45-name table `0x1fbac`). Significance: the wall is now
   reproducible in-container, so the fix can be iterated on the emulator with full instrumentation
   (`HMIEMU_DEV_GDB` on the graphics unit, `HMIEMU_DEV_GPATCH` to patch its RAM image) instead of the
@@ -2554,13 +2558,103 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   mirror-mapped at `0x49800000` + file-offset (`str 0x49D0A024` -> "TestBmp"; `str 0x51A024`
   (=file+0x10000) also -> "TestBmp"; `str 0x50A024` (raw file offset) -> a different string). So:
   runtime-high VA = `0x49800000` + file-offset; runtime execution (low) VA = `0x10000` + file-offset;
-  GPATCH/HMI_VA space = file-offset + `0x10000`; kernel at `0x40800000`+. (Still to pin for the
-  trace-target addresses above: whether the KB/analysis values like `0x155ed1`/`0x298357` are file
-  offsets or already HMI_VA — resolve by disassembling both candidates and matching the name-select
-  loop / 45-name table.) Next: find the B006 method-3 (upload) handler, `log` it, and `calls`-trace
-  from there to see whether it reaches the TestBmp name-select / provider-registration that the factory
-  populate uses — the bind miss is where our acknowledged upload diverges from the factory TestBmp
-  path. — Claude, 2026-12-11.
+  GPATCH/HMI_VA space = file-offset + `0x10000`; kernel at `0x40800000`+. The KB's code addresses of
+  this kind are execution addresses, not file offsets: see the Track A runs below (source-init fires
+  at exec `0x298356`; the file-offset reading `0x2a8356` never does). — Claude, 2026-12-11/13.
+
+  **Track A runs 1-2 (debugger): TestBmp activity is boot-only; our payload's placement
+  (2026-12-13).** Two boots of the 008 bench under `HMIEMU_DEV_GDB`, with hardware breakpoints and QEMU
+  watchpoints driven through `qgdb`. Observations, the same in both runs where both measured them:
+  - Source-init: a breakpoint at exec `0x298356` (the KB's `0x298357` read as an execution address)
+    fires once in early boot, lr `0x00012900`, r0 `0x00298351`. The file-offset reading (`0x2a8356`)
+    never fires.
+  - The "TestBmp" string (exec `0x51A024`) is accessed only during boot, about 8 s after attach,
+    through the routine at `0x393884`, called from lr `0x124ef4` and lr `0x367804` (r1 = the TestBmp
+    pointer, r3 = `0x5f`). With a watchpoint held armed for the whole run there were no further
+    accesses during our upload or during 20 s / 2,396 method-11 + method-9 messages that reference
+    resource `0x01000009`. The mirror copy (`0x49D0A024`) is never accessed.
+  - The imgview name-select candidates (exec `0x155ed0`, `0x165ed0`) were never reached, at boot or
+    during our traffic.
+  - The "upload cache ptr app+0x1917c0" value does not hold for 008 at either base: the words at exec
+    `0x1917c0` and `0x1a17c0` are code-like and dereference to unmapped addresses. The value probably
+    comes from another software version or another base; unverified.
+  - The 128 bytes at `0x029ce6c8` (the KB's TestBmp provider) are mapped and structured (pointers into
+    `0x00AB0000`-`0x0120xxxx`) and byte-identical before and after our upload.
+  - After our upload the payload is present at three addresses: `0x00e9f320` (a complete SOME/IP
+    message — 16-byte header, then the body), and RLE-stream copies at `0x00fc732c` and `0x02054f4c`.
+    A read watchpoint on the `0x00e9f320` copy fired about 2,400 times during the method-11 traffic at
+    pc `0x16662a`, called from an unrolled sequence `0x16ba91`-`0x16bb15` that reads consecutive
+    indices `0x2f`-`0x36`. Interpretation (unverified): the message deserializer reading each new
+    message in a reused receive buffer, not rendering. The other two copies were not read at their
+    stream start during that window.
+  Run 3 (write + read watchpoints on those three addresses, armed before the upload; the addresses were
+  the same as in run 2, so placement is deterministic for this image and traffic):
+  - Receive: kernel code at `0x408ceeb8`/`0x408ceec4` copies each incoming message from a kernel buffer
+    (`0x40f3c0xx`) into the app receive buffer at `0x00e9f320` (854 bytes for our upload). Each later
+    message is copied into the same buffer, so run 2's reads at `0x16662a` were a deserializer parsing
+    new messages, not reads of our bitmap (confirmed). Run 4 showed that reader sequence
+    (`0x16ba91`-`0x16bb15`) belongs to the method-9 deserializer (entry `0x16b9ee`).
+  - Deserialize (method 3): the function at `0x16a8b8` (call site `0x16a8f9`) reads the payload through
+    the getter at `0x1665dc` and writes a temporary resource record: rid field at `0x00fc7314`
+    (`0x01000009`), type 1, dimensions 150x36, length `0x368` (872, the RLE size), RLE from
+    `0x00fc732c`.
+  - Store: the function at `0x2bc1b4` (call sites `0x2bc1db`, `0x2bc1f7`) clears a new record and copies
+    the RLE (copy routine around `0x3a2c88`) into the stored resource record: rid field at `0x02054f2c`
+    (`0x01000009`), type 1, a pointer `0x0061bde8`, 2, 2, 150x36, length `0x368`, `0x00014000`, RLE from
+    `0x02054f4c`.
+  - Nothing read the stored RLE start (`0x02054f4c`) after it was written, during the store or after it
+    (with run 2: none during 20 s / 2,396 method-11 + method-9 messages that reference `0x01000009`).
+  - The boot-time TestBmp accesses are name comparisons: "TestBmp" is compared with `hud_warp_control`
+    (caller entry `0x124eba`) and with `hud_FrameHud` (caller entry `0x3677ca`), i.e. lookups in
+    HUD-specific name tables. The two callers have the same shape (string routine called at
+    entry+`0x3a`).
+  Run 4 (read watches on the stored record's rid field `0x02054f2c`, its RLE start `0x02054f4c` and the
+  temporary record's rid field `0x00fc7314`, armed after the upload; then a breakpoint on `0x16b9ee` and
+  a `calls` trace):
+  - Zero reads of any of the three during about 10 s of method-11 + method-9 traffic: nothing, in any
+    thread, read our record's rid field.
+  - The breakpoint caught a method-9 message (receive-buffer header `b006 0009`), which gives the shape
+    of B006 message processing: after the deserializer returns, the dispatcher calls `0x15e580` (call at
+    `0x1643c4`); it finds the model object by model id under handle `0xC8` through a container at
+    `0x02054a90` (`0x2b9c5a`, `0x2bef98`, `0x2bf0b4`, `0x2bf1e4`; model `0x21000000` -> object
+    `0x0211d120`), updates it (`0x2bcad2` -> `0x2dd74e`), runs a notify step (`0x2c190c`), and then
+    builds and sends the SOME/IP reply (`0x162012` with service `0xb006`, method 9). The session's
+    containers (`0x020547xx`-`0x02054axx`) sit next to our stored resource record.
+  Runs 5-6 (method-11 only traffic; breakpoint on the method-11 processing call; RAM diff for our rid):
+  - Method 11 does not use the method-9 processing call (`0x1643c4` / `0x15e580` never fire for it).
+    Its dispatcher case calls the processing function indirectly with `blx r6` at `0x164caa` (r6 from an
+    object's vtable, slot `+0x74`; target `0x15e66c`) and builds the reply at `0x164cd2`.
+  - Processing (traced): `0x15e66c` -> `0x1a8faa` finds model `0x0a000004` (type 10, high roundabout)
+    under handle `0xC8` -> model object `0x0211edb8`; `0x2bc954` copies three fields from the parsed
+    message (`0x2dd1ce`, `0x2dd084`, `0x2dd03a`; parsed struct around `0x0112d1a0`) into the model;
+    observers are called (lists at `0x0211ea34` and `0x0211d268`); `0x2c190c` -> `0x2b6d54` posts
+    (`0x0a000004`, 3, 3) to a queue object at `0x0242aab0` (`0x3a8698`).
+  - After the first method 11 our rid `0x01000009` is present in the model object at `0x0211edcc`
+    (neighbouring fields: `0x0a`, type pointer `0x0061cad4`, 0, 2, rid) and in the parsed struct at
+    `0x0112d1b0`. So the handler does write our picture id into the maneuver model. (The rid copies at
+    `0x011294f0`/`0x01129500` seen after the upload are in a reused parse area, not a resource index.)
+  Runs 7-8 (no breakpoints; read-watchpoints armed after the upload, so the guest runs at full speed):
+  - Run 7 (method 11 hammered for 30 s, 3963 messages): read-watches on the model picture-id field
+    `0x0211edcc` and the model's first word `0x0211edc0` saw **zero reads**. The queue object `0x0242aab0`
+    was read only by the producer side (pc `0x3a85a4`/`0x3a85b0` lr `0x3a8304`; pc `0x3a86a8`/`0x3a86b4`
+    lr `0x2b6827`, r1 = `0x0a000004`), i.e. the posting path itself; that watch was disarmed after 3000
+    hits, so a later consumer of the queue could have been missed in run 7.
+  - Run 8 (exactly one method 11, then 25 s idle): the RAM diff found the new `0x0a000004` copies at
+    `0x011294d8` (reply/parse area), `0x0112d1a0` (parsed struct) and `0x0211edb8` (model). Read-watches on
+    `0x011294d8`, `0x0112d1a0`, `0x0211edb8` and `0x0211edcc` all armed OK and saw **zero reads** in the
+    25 s after the handler returned. No new copy of the model id appeared in the scanned queue region
+    (`0x02400000`-`0x024fffff`), so the posted event probably holds a pointer rather than the id; it was
+    not watched in run 8.
+  Status: upload, deserialization and storage of our bitmap work, and the method-11 handler writes our
+  rid into the maneuver model. In the emulator nothing reads that model afterwards: not its picture id,
+  not its header, not the parsed message. So the stall is before any resource lookup: no display-side
+  consumer of the roundabout model (type 10) runs at all. Hypothesis (not yet tested): the maneuver view
+  is only consumed when the cluster's HUD/guidance view is active, and that state is not set on the
+  bench (no guidance session / HUD content selection), so the binding question cannot be answered until a
+  consumer is running. Next step: find who drains queue `0x0242aab0` (consumer side of `0x3a8698`) and
+  what gates it. Caveat: CPU watchpoints see only
+  CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
+  would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
 
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
