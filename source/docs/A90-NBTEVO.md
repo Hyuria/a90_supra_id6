@@ -2918,6 +2918,20 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     (speed, bars, low-fuel icon blinking on its own) or the instrument display (only needle motion); no
     shift-light graphic. Whether the chart took the transitions (required/forbidden states of records
     178/179) was not checked; posting the event alone does not switch the HUD to an M design on the bench.
+  - **Chart check of HUD M design and shift lights (static, HMIEmu `statechart.Chart` with the state-name
+    anchor set to `TS_HudControl.r.HC.Design.MDesign`; 1,630 events, 2,736 states, 10,052 transitions).**
+    Event 129 `evHc_HudMDesign`: record 178 requires only `Design.AG` (no forbidden states, no guards, no
+    actions), enters `Design.MDesign` and raises internal event 1787; record 179 is the self-transition.
+    **No transition reacts to 1787, and no transition requires or forbids `Design.MDesign`** other than
+    the design toggles themselves (records 169/178/179). For comparison, 124 `evHc_HudAGDesign` raises
+    1782, which enters `MStartUp.StartUp.r.AG` (record 1955); `MStartUp.StartUp.r.MSport` is entered by
+    internal event 1663 (record 1678). So on this Supra build the M design state drives no HUD layout,
+    widget or tach in the chart (any effect would have to come from code that queries the state directly;
+    none was visible on the bench, runs 36-37). Shift lights (`WS_Shiftlights` / `Logic_Shiftlights`):
+    enable (1393) and on (1399) set availability and on/off; becoming active/visible additionally requires
+    the power state `PWF_AbFahren` (with `PWF_AbWohnen`) and runs show action 396 (records 2295, 9531,
+    9538, 9554, 9556); hide is action 395 (record 9547). The bench is not in `PWF_AbFahren`, consistent with
+    no shift-light graphic in run 37. Which display shows the shift lights is not established.
   **Codex sport-HUD offline traces.** Reused the verified Toyota 008 application and rebuilt
   the standalone `00005ffe` asset image (SHA-256
   `2d03446a1522d1c68661097a825e8b5905eab67a527d0dbc39063370a6ad02d3`).
