@@ -2937,7 +2937,17 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     publishers `0x2d1b54` / `0x2d1b74` saw **zero hits in every phase**; the rev-counter needle stayed at
     rest and the HUD changed only by its own animation. HMIEmu's supra-mid notes say the same (engine
     speed on `0F3` does not move the needle; also on g30-high). So the bench does not deliver rpm to the
-    HMI and cannot yet test an rpm -> HUD path; the speed callbacks did not fire because speed was constant.
+    HMI on this test and cannot yet test an rpm -> HUD path. Constant speed is consistent
+    with the absence of speed-callback hits; the run did not include a changing-speed breakpoint control.
+  - **R4 preflight:** On the verified 008 graphics image, the tach handler at `0x149f04`
+    reads Rumba message selector `0x30`, signal `1`, into a two-byte value via `0x13eaa0`
+    before publishing key `0xdf` / datapool `0x116`. The matching Toyota `00005ffb` unit
+    decodes at base `0x01000000`, 1,572,864 bytes, SHA-256
+    `1a317ded67b49d6247e1e6c4802e9c8e7150b0983856a260603490e8699f3aa8`.
+    HMIEmu `supra_mid/controls.json` marks its `0F3` RPM control unverified and requests
+    ignition on plus `engine_state=2`. The recorded run does not establish whether the function
+    processor accepted `0F3`, emitted `0x30`, or requires another input. Compare the actual
+    bench CAN bytes and the FP-to-graphics traffic, using a changing-speed phase to verify the trace.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
