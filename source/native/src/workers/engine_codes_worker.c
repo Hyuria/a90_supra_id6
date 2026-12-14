@@ -50,19 +50,20 @@ static void restore_code_session(struct diag_link *link) {
 }
 
 /* Include active, pending, confirmed and historical failure bits, plus warnings. */
-enum { fault_status = 0xaf };
+/* 0x0C (pending/confirmed) is upstream 0.7.20's fallback when the DME refuses the 0xAF mask with NRC 31. */
+enum { fault_status = 0xaf, bmw_fault_status = 0x0c };
 
 static int read_codes(struct diag_link *link, unsigned char *reply, unsigned capacity,
-                      unsigned *negative, int trace) {
-    const unsigned char request[]={0x19,0x02,fault_status}, prefix[]={0x59,0x02};
+                      unsigned *negative, int trace, unsigned mask) {
+    const unsigned char request[]={0x19,0x02,(unsigned char)mask}, prefix[]={0x59,0x02};
     const int count=diag_link_request(link,0x12,request,sizeof request,prefix,sizeof prefix,
-                                      reply,capacity,1800,negative);
+                                      reply,capacity,3500,negative);   /* upstream 0.7.20 */
     if (trace) {
         if (count<0) {
-            if (count==-2) fprintf(stderr,"DME 12 19 02 AF rejected (NRC %02X)\n",*negative);
-            else fprintf(stderr,"DME 12 19 02 AF returned no matching reply\n");
+            if (count==-2) fprintf(stderr,"DME 12 19 02 %02X rejected (NRC %02X)\n",mask,*negative);
+            else fprintf(stderr,"DME 12 19 02 %02X returned no matching reply\n",mask);
         } else {
-            fputs("DME 12 19 02 AF reply:",stderr);
+            fprintf(stderr,"DME 12 19 02 %02X reply:",mask);
             for (int i=0;i<count;++i) fprintf(stderr," %02X",reply[i]);
             fputc('\n',stderr);
         }
@@ -112,6 +113,10 @@ static int send_clear(struct diag_link *link, unsigned char *reply, unsigned cap
    memory, not only the DME's. HSFZ only: the MOST tunnel addresses one module. */
 struct functional_tally { int dme, dme_nrc, ok, refused; };
 
+/* "All units: N ok, M refused": a row after the header line once a functional clear was sent. */
+static char tally_line[40];
+static void tally_row(void) { if (tally_line[0]) puts(tally_line); }
+
 static void tally_reply(void *ctx, unsigned module, const unsigned char *r, unsigned len) {
     struct functional_tally *t=ctx;
     const int ok = len>=1 && r[0]==0x54;
@@ -136,22 +141,23 @@ static int send_clear_all(struct diag_link *link, unsigned *negative, struct fun
 static void fault_codes(struct diag_link *link, int clear, int trace) {
     unsigned char reply[4094];
     unsigned negative;
-    unsigned supported_fault_status;
+    unsigned supported_fault_status, mask=fault_status;
     int n, i, count=0, shown=0, full, extended=0, unconfirmed=0;
     if (!diag_link_up(link)) { puts("Diagnostic gateway unavailable"); return; }
     if (clear==2) {
         struct functional_tally t;
         n=send_clear_all(link,&negative,&t);
         if (n==-4) { puts("Clear all needs the Ethernet route\nNothing was sent"); return; }
-        printf("All modules: %d cleared, %d refused\n",t.ok,t.refused);
+        snprintf(tally_line,sizeof tally_line,"All units: %d ok, %d refused",t.ok,t.refused);
         if (n==-1) {   /* no DME reply: the request was sent, it may have run */
             unconfirmed=1;
             diag_link_drop(link);
-            if (!diag_link_up(link)) { puts("Clear unconfirmed\nRead codes before retrying"); return; }
+            if (!diag_link_up(link)) { puts("Clear unconfirmed\nRead codes before retrying"); tally_row(); return; }
         } else if (n==-2) {
             if (negative==0x22 || negative==0x83 || negative==0x88)
                 printf("Clear refused (NRC %02X)\nEngine off, ignition on, parked\n",negative);
             else printf("Clear rejected by DME (NRC %02X)\n",negative);
+            tally_row();
             return;
         } else code_wait(350);
     } else if (clear) {
@@ -171,6 +177,22 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
             if (other==session_refused) return;
             /* The HSFZ answer stands, including no answer: a clear sent there may have run. */
             n=other; negative=other_negative; extended=other_extended;
+        }
+        if (n==-2 && negative==0x22 && diag_running) {
+            /* Both physical routes refused for conditions. A workshop tester clears with one
+               functional request to every unit; idrive7-apps reports the engine unit takes that
+               with the engine off while refusing the physical one (unverified on the A90). HSFZ
+               only; this clears every unit's fault memory, and the reply row says so. */
+            struct functional_tally t;
+            unsigned all_negative=0;
+            int all;
+            if (extended) { restore_code_session(link); extended=0; }
+            all=send_clear_all(link,&all_negative,&t);
+            if (all!=-4) {
+                snprintf(tally_line,sizeof tally_line,"All units: %d ok, %d refused",t.ok,t.refused);
+                n=all;
+                if (all==-2) negative=all_negative;
+            }
         }
         if (n<0 && n!=-2) {
             /* The clear was sent and no reply matched: it may or may not have run. Never resend
@@ -192,29 +214,35 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
                 puts("Clear refused (NRC 33)\nDME needs authorized diagnostics");
             else if (n==-2) printf("Clear rejected by DME (NRC %02X)\n",negative);
             else puts("Clear unconfirmed\nRead codes before retrying");
+            tally_row();
             return;
         }
         // The acknowledgement confirms the request. Allow fault memory to settle
         // and verify in the same session before restoring its default.
         if (!unconfirmed) code_wait(350);
     }
-    n=read_codes(link,reply,sizeof reply,&negative,trace);
+    n=read_codes(link,reply,sizeof reply,&negative,trace,mask);
+    if (n==-2 && negative==0x31 && diag_running) {
+        mask=bmw_fault_status;
+        n=read_codes(link,reply,sizeof reply,&negative,trace,mask);
+    }
     if (clear && !unconfirmed && n<3 && diag_running) {
         // Recheck is read-only. Reconnect on a lost HSFZ link without issuing another clear.
         if (n==-1 && !diag_link_on_most(link)) diag_link_drop(link);
         if (diag_link_up(link))
-            n=read_codes(link,reply,sizeof reply,&negative,trace);
+            n=read_codes(link,reply,sizeof reply,&negative,trace,mask);
     }
     if (extended) restore_code_session(link);
-    if (unconfirmed && (n<3 || (n-3)%4!=0)) { puts("Clear unconfirmed\nRead codes before retrying"); return; }
+    if (unconfirmed && (n<3 || (n-3)%4!=0)) { puts("Clear unconfirmed\nRead codes before retrying"); tally_row(); return; }
     if (n==-2) {
         printf(clear ? "Clear accepted; recheck refused (NRC %02X)\n" : "Read rejected (NRC %02X)\n",negative);
+        tally_row();
         return;
     }
     full = diag_link_on_most(link) && n==MOST_INNER_MAX;   /* the tunnel reply filled its cap */
     if (full) n-=(n-3)%4;   /* it may end mid-record */
-    if (n<3 || (n-3)%4!=0) { puts(clear ? "Clear acknowledged; recheck unavailable" : "No valid code response"); return; }
-    supported_fault_status=reply[2] & fault_status;
+    if (n<3 || (n-3)%4!=0) { puts(clear ? "Clear acknowledged; recheck unavailable" : "No valid code response"); tally_row(); return; }
+    supported_fault_status=reply[2] & mask;
     for (i=3;i<n;i+=4)
         if (reply[i+3] & supported_fault_status) ++count;
     if (unconfirmed) printf("Clear unconfirmed; %d %s now\n",count,count==1 ? "code" : "codes");
@@ -228,6 +256,8 @@ static void fault_codes(struct diag_link *link, int clear, int trace) {
     }
     if (count>128) puts("More codes returned; first 128 shown");
     if (full) puts("More codes may exist");
+    if (mask==bmw_fault_status) puts("Pending/confirmed codes only");
+    tally_row();
 }
 
 int main(int argc, char **argv) {

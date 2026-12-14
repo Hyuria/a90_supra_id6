@@ -1217,9 +1217,16 @@ route/session, hub state, and installed build were not reported. The ECU precond
   refusal, no DME reply → unconfirmed; full `make test` passes.
 - Open, car only: two separate variables — addressing (physical vs functional) and route/source
   (MOST `0x63` vs HSFZ `0xF4`). Change one at a time, with engine off and ignition on, and record the route.
-- Upstream iDriveDeck 0.7.20 (`ce31e12`) changes the read (`19 02 AF` → `19 02 0C` on NRC 31), the
-  clear timeout (3500 ms), the MOST reply ECU check and the `10 03` retry, but still clears physically
-  only. Not merged into `a90-v0720`.
+- Upstream iDriveDeck 0.7.20 (`ce31e12`) reads with a 3500 ms timeout and falls back from mask `0xAF`
+  to `0x0C` (pending/confirmed) on NRC 31; it still clears physically only (15 s timeout). Our MOST
+  reply-ECU handling was already stricter (logs a mismatching frame ECU).
+- **Merged 2026-12-14 (Henry: "merge the finds into the main branch")**: `a90-v0720` and `main` now carry
+  (1) upstream's 3500 ms read and NRC 31 → `0x0C` fallback (extra row "Pending/confirmed codes only");
+  (2) after both physical routes end in NRC 22, **one** functional clear to all units over HSFZ when it
+  answers, with a row "All units: N ok, M refused" — this erases every unit's fault memory; the DME's own
+  reply decides accepted/refused/unconfirmed; it is never repeated; with HSFZ silent the result is the
+  NRC 22 message as before; (3) worker `--clear-all` (functional only). Host fixtures pass; not yet run on
+  the car. The full-screen and EntryNav copies of the worker are unchanged.
 - Web reports (subagent search 2026-12-14, not re-checked here): iDriveDeck issue #153 is the only public
   `NBTevo_T20454I` report — installer passed, Apps menu opened, launching any app restarted the head unit
   (open). Other T23235J Supras had their HSFZ gateway at `169.254.86.23` (#37) and `169.254.80.48`

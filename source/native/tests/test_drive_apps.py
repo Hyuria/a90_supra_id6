@@ -21,7 +21,7 @@ BM3_CLEAR = ("2c03f301", ["6c03f301"])
 
 class DriveAppsTest(unittest.TestCase):
     def run_worker(self, worker, args, transactions, env=None, stream="stdout", targets=None,
-                   reconnect=False):
+                   reconnect=False, timeout=6):
         errors = []
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -32,7 +32,7 @@ class DriveAppsTest(unittest.TestCase):
                 try:
                     with ExitStack() as connections:
                         conn = connections.enter_context(listener.accept()[0])
-                        conn.settimeout(3)
+                        conn.settimeout(max(3, timeout-3))
                         for index, (request, responses) in enumerate(transactions):
                             ecu = targets[index] if targets else "12"
                             try:
@@ -41,7 +41,7 @@ class DriveAppsTest(unittest.TestCase):
                                 if not reconnect:
                                     raise
                                 conn = connections.enter_context(listener.accept()[0])
-                                conn.settimeout(3)
+                                conn.settimeout(max(3, timeout-3))
                                 header = exact(conn, 6)
                             size, control = struct.unpack(">IH", header)
                             self.assertEqual(control, 1)
@@ -50,7 +50,9 @@ class DriveAppsTest(unittest.TestCase):
                                 conn.shutdown(socket.SHUT_RDWR)
                                 continue
                             for response in responses:
-                                conn.sendall(frame(1, bytes.fromhex(ecu+"f4"+response)))
+                                # "@<src><uds>": a reply from another module (functional requests)
+                                body = response[1:3]+"f4"+response[3:] if response.startswith("@") else ecu+"f4"+response
+                                conn.sendall(frame(1, bytes.fromhex(body)))
                         if transactions and not transactions[-1][1]:
                             conn.shutdown(socket.SHUT_WR)
                         self.assertEqual(conn.recv(1), b"", "Unexpected repeat or extra command")
@@ -61,7 +63,7 @@ class DriveAppsTest(unittest.TestCase):
             thread.start()
             result = subprocess.run(
                 [BUILD/worker, "--host", "127.0.0.1", *args, "--port", str(listener.getsockname()[1])],
-                capture_output=True, text=True, check=True, timeout=6, env=env)
+                capture_output=True, text=True, check=True, timeout=timeout, env=env)
             thread.join(4)
             self.assertFalse(thread.is_alive())
             if errors:
@@ -130,9 +132,27 @@ class DriveAppsTest(unittest.TestCase):
             ("3e00", ["7e00"]),  # the one-shot link checks an unproven gateway first
             ("14ffffff", ["7f1422"]), ("1003", ["5003003201f4"]),
             ("14ffffff", ["7f1422"]), ("1001", ["5001003201f4"]),
-        ])
-        self.assertEqual(result,"Clear refused (NRC 22)\nEngine off, ignition on, parked\n")
+            # then one functional clear to every unit; the DME refuses that too
+            ("14ffffff", ["@40" "54", "@127f1422"]),
+        ], targets=["12"]*5+["df"], timeout=15)
+        self.assertEqual(result,"Clear refused (NRC 22)\nEngine off, ignition on, parked\n"
+                                "All units: 1 ok, 1 refused\n")
         self.assertTrue(all(len(line) <= 32 for line in result.splitlines()))
+
+    def test_physical_refusal_falls_back_to_one_functional_clear(self):
+        result=self.run_worker("engine-codes", ["--clear"], [
+            ("3e00", ["7e00"]),
+            ("14ffffff", ["7f1422"]), ("1003", ["5003003201f4"]),
+            ("14ffffff", ["7f1422"]), ("1001", ["5001003201f4"]),
+            ("14ffffff", ["@4054", "@1254", "@607f1422"]),
+            ("1902af", ["5902ff"]),
+        ], targets=["12"]*5+["df","12"], timeout=15)
+        self.assertEqual(result,"Clear accepted; 0 engine codes remain\nAll units: 2 ok, 1 refused\n")
+
+    def test_read_falls_back_to_pending_confirmed_mask(self):
+        result=self.run_worker("engine-codes", ["--codes"], [
+            ("3e00", ["7e00"]), ("1902af", ["7f1931"]), ("19020c", ["59020c1234560c"])])
+        self.assertEqual(result,"Engine: 1 code\n123456  status 0C\nPending/confirmed codes only\n")
 
     def run_functional_clear(self, dme_reply, others=("54",)):
         """A gateway that answers one functional 14 FF FF FF (target DF) with a reply from each
@@ -178,17 +198,17 @@ class DriveAppsTest(unittest.TestCase):
         out, seen = self.run_functional_clear("54", others=("54", "7f1422"))
         self.assertNotIn("f41214ffffff", seen)          # no physical clear
         self.assertEqual(seen.count("f4df14ffffff"), 1)  # sent once, never repeated
-        self.assertEqual(out, "All modules: 2 cleared, 1 refused\nClear accepted; 0 engine codes remain\n")
+        self.assertEqual(out, "Clear accepted; 0 engine codes remain\nAll units: 2 ok, 1 refused\n")
 
     def test_clear_all_reports_the_dme_refusal(self):
         out, seen = self.run_functional_clear("7f1422")
         self.assertEqual(seen.count("f4df14ffffff"), 1)
-        self.assertEqual(out, "All modules: 1 cleared, 1 refused\nClear refused (NRC 22)\nEngine off, ignition on, parked\n")
+        self.assertEqual(out, "Clear refused (NRC 22)\nEngine off, ignition on, parked\nAll units: 1 ok, 1 refused\n")
 
     def test_clear_all_without_a_dme_reply_is_unconfirmed(self):
         out, seen = self.run_functional_clear(None)
         self.assertEqual(seen.count("f4df14ffffff"), 1)
-        self.assertTrue(out.startswith("All modules: 1 cleared, 0 refused\nClear unconfirmed"), out)
+        self.assertTrue(out.startswith("Clear unconfirmed") and out.endswith("All units: 1 ok, 0 refused\n"), out)
 
     def test_warmdeck_reads_each_temperature_independently(self):
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as listener:
