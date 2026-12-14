@@ -2962,6 +2962,16 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     0F3 `1940062000000000` (1000), `09e0152000000000` (3500), `a2a0282000000000` (6500); 1A1
     `0000001401` (80 km/h). Whether state 12 or the time after the switch (tach hit about 10 s into phase 3)
     is the condition was not separated.
+  - Runs 40-41 (route-1 probe of the stock HUD speed widget; vehicle state 12, rpm 6500, speed toggling
+    50/90 every 3 s): the publish at `0x2d1b74` (datapool `0x2b5`) payload is 12 bytes; byte 0..1 = the
+    shown speed value (LE; 0x33 = 51, 0x5b = 91), bytes `+6..+8` = digits (`00 05 01` for 51, `00 09 01`
+    for 91), bytes `+9..+11` `01 01 02`. Overwriting the value at each publish: 6500 / 3500 / 999 -> HUD
+    kept showing "81" (the first value, from 80 km/h); 120 -> HUD showed **"091"** (three-digit layout with
+    the actual digit bytes 0, 9, 1). Run 41, overwriting value and digit bytes together ((650; 6,5,0),
+    (888; 8,8,8), (42; 0,4,2)) at 12 publishes: HUD stayed at "81". The HUD speed did not follow the real
+    50/90 toggle either. So this publish alone does not drive the HUD redraw; another condition (change
+    detection, layout switch, or a separate HUD speed source) decides when the HUD digits update. In run
+    40's first boot the HUD never switched on (dark); the second boot lit at loop 30.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
@@ -3124,7 +3134,46 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   into `a90-v0720`. Open reports: ShiftDeck options empty / freeze on RPM change (#256);
   no data with NBT-AAD installed (#255).
 
-### Supra native HUD follow-up, 2026-12-05
+### Supra native HUD follow-up, 2026-12-14
+
+- **Published reference implementation.** Fresh Git clone shows `main` at `90ae42b`,
+  `v2-ux` at `d629253`, and latest public release `v2.2.0` (Dec 11), the exact installed
+  internal `2.4.6-rpm-display` on the author's `NBTevo_T24081I` GR Supra 6MT. The author
+  reports one normal restart and live RPM afterward. This build has eight layouts and an
+  app-owned **My Vehicle → Performance HUD** master toggle, view selector and shift settings.
+  It demonstrates an iDrive control for the custom HUD on that configuration. The supported
+  custom windshield strip remains 230×36 and exact-build road endurance remains pending.
+  [Release](https://github.com/bryanmishkin/supra-native-hud/releases/tag/v2.2.0)
+  [Compatibility](https://github.com/bryanmishkin/supra-native-hud/blob/90ae42b/COMPATIBILITY.md).
+- **Dual-display lead for the cluster PiP project.** At `23fd472`, paired-receiver emulator
+  runs 34/35 show separate cluster panels from a 460×237 source while retaining the 230×36
+  HUD strip, with both full displays restored afterward. The source uses an owned native
+  QNX Screen secondary window and a separate cluster producer, with host Screen forwarding
+  disclosed in paired runs. The candidate is scoped to a 120-second stationary trial on the
+  author's baseline. The physical Screen-to-cluster link, permanent acceptance and safe
+  cohabitation on our car are unverified. Use the branch's ownership and explicit withdrawal
+  evidence as a design reference for a cluster music panel, separate from the windshield goal.
+  [Dual-display handoff](https://github.com/bryanmishkin/supra-native-hud/blob/23fd472/docs/DUAL-NEXT-CAR-2026-12-12.md).
+- **Telemetry isolation lead for BoostDeck.** `c31293b` exercises retained native MOST
+  registration/routing for separate RPM and optional diagnostic/sport clients, including
+  overlapping Vehicle controller ownership and destination filtering. This is a retained-native
+  CPU fixture with modeled scheduling and a separate production-callback test. It leaves real
+  DSI startup and transport scheduling unverified. At `1627761`, merely reducing optional
+  sends did not prevent a blocked send from starving shared RPM progress. An independent
+  notification prototype avoided that stall in host fixtures; its native serializer and actual
+  callback independence remain open. The release's reference RPM input is factory MOST CD0
+  (unsigned big-endian quarter-RPM). Reference boost/gear through factory diagnostics is no
+  evidence of Zestek immunity or a native IAT/ATF route on this Supra.
+  [Native client evidence](https://github.com/bryanmishkin/supra-native-hud/blob/c31293b/docs/NATIVE-OPTIONAL-CLIENTS-2026-12-11.md)
+  [Feed alignment](https://github.com/bryanmishkin/supra-native-hud/blob/1627761/docs/FACTORY-FEED-ALIGNMENT-2026-12-11.md).
+- **Full-area scope.** The latest public release still describes V3 408×132 external graphics
+  on a modified emulator receiver only. There is no stock full-area vehicle result or supported
+  loader in these reviewed refs. The documented `NBTevo_T24081I` implementation is a reference;
+  our `NBTevo_T20454I` still needs its own ABI and capture qualification. Upstream source has
+  no general public reuse license grant.
+  [Current status](https://github.com/bryanmishkin/supra-native-hud/blob/90ae42b/APP-STATUS.md).
+
+### Supra native HUD historical checkpoint, 2026-12-05
 
 - **Public release and branch state.** Git refs checked on December 5: `main` is still
   `e9cd92d`, and the latest public release is still the
