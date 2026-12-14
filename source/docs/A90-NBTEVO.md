@@ -2729,6 +2729,32 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     (13 reads); Fetch_HgResource sets HGB available = 1 for our element. The emulated instrument display
     shows the guidance panel ("Main Street", "600 ft"), but the maneuver graphic slot is empty (no arrow, no
     marker); the HUD frame does not change. Screens: private captures, not committed.
+  - Run 20 (run 19 + watches on the stored record): during the template replay (method 2/3 resource
+    frames) a container lookup at `0x2c0152` (container `0x02054a94`) walks the store and reads our stored
+    rid (keys `0x01000009`, `0x03000000`; callers lr `0x2b9b85`, `0x2beebb`, `0x2beed9`). After our element
+    is processed (HGB available = 1), nothing reads the stored rid or the stored RLE. So the renderer still
+    never resolves our picture id to bitmap data.
+  - Static, type records (custom descriptors: vtable `0x00aeefa4`, name, type id): the stored record is
+    `Ric::DataModel::Common::BitmapImage` (descriptor `0x0061c090`, id `0x00d15716`); our element is
+    `Ric::DataModel::Guidance::ManeuverHighRoundAboutElement` (`0x0061cc38`). A separate
+    `Ric::DataModel::Common::HgBitmapImage` exists (descriptor `0x0061c0cc`, id `0x00d15717`, next to
+    `AbstractImage` `0x0061bf18`).
+  - Run 21: full B006 create-reply configuration dumped (22 entries). Resource configurations: tag 33 =
+    resource type 1 (`0x01000000`+, 10 ids, 150×36, RLE32 only) - the one upstream uses; **tag 35 = resource
+    type 2 (`0x02000000`+, 5 ids, 320×320, trailing bytes `01 00`)**; tag 36 = resource type 3 (10 ids, 40,
+    text); tag 32 = resource type 7 (2 ids). Interpretation (unverified): type 2 is the high-guidance bitmap
+    (HgBitmapImage) that a ManeuverHigh element's picture id is meant to reference. Control in the same run
+    (factory type-7 element + original description): no guidance panel appeared in the instrument display
+    snapshots, unlike runs 19-20 with our type-10 element; not understood yet.
+  - Run 22: type-2 upload (id `0x02000004`, 320×320 RLE32 marker, 12,518-byte body) over UDP timed out
+    with every tag tried (2, 1, 3, 4): HMIEmu's gateway sends one Ethernet frame per UDP datagram and does
+    not fragment, so oversized datagrams never reach the cluster (emulator limit, not a cluster verdict).
+    Its TCP path (ports.json `someip.tcp.30502`) segments writes into 1000-byte pieces.
+  - Run 23 (B006 session over TCP via `someip.tcp.30502`): the type-2 upload (id `0x02000004`, 320×320
+    RLE32, tag 2, 12,518 bytes) is **accepted** (rc 0). Template replay + our type-10 element with
+    picture id `0x02000004`: all 35 messages ACKed; Fetch_HgResource sets HGB available = 1. Emulated
+    screens: no new content (HUD start-up animation only; instrument guidance panel did not appear in
+    this run's snapshots). Whether anything reads the type-2 bitmap: run 24.
   Status: emulator traces show that the bitmap is stored and method 11 writes its resource ID into
   the maneuver model. The complete reference chain in runs 10–14 let the navigation aggregator read
   that ID and publish HGB availability. In run 16, after the HUD lit, the watched availability flag,
@@ -2736,8 +2762,10 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   navigation-enable flag in runs 15–16 did not change that result. Runs 17-19 resolved the activation question for
   the instrument display: the HGB flag is read inside UpdateGuidingStep, which needs a distance model
   (guiding step >= 13). With the factory template graph (run 19) the guidance panel shows from our own
-  client and our element is flagged HGB-available, but no bitmap is drawn in the maneuver slot. Whether
-  the renderer ever fetches the stored bitmap (run 20) and whether the HUD can show it remain open.
+  client and our element is flagged HGB-available, but no bitmap is drawn in the maneuver slot. Run 20:
+  the renderer never fetches the type-1 bitmap. Run 21: the create reply also advertises resource type 2
+  (320×320), likely the high-guidance bitmap; run 23 uploads one over TCP and points our element at it.
+  Whether it is fetched and drawn (and whether the HUD shows it) remains open.
   Caveat: CPU watchpoints see only
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
