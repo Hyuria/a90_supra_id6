@@ -1198,6 +1198,14 @@ engine state. On Dec 13 Henry reported that the refusal also occurs with the eng
 running therefore cannot explain every refusal. The engine-off event's ignition state, diagnostic
 route/session, hub state, and installed build were not reported. The ECU precondition remains unknown.
 
+**EngineCodes addressing lead (Claude report, 2026-12-14).** Claude identified physical DME
+clear in the current implementation and an upstream iDrive 7 scanner whose source reports a
+functional clear working in some engine-off cases where a physical clear returned NRC 22.
+This is a cross-platform lead, with no reproduced A90 result. The experimental branch's
+functional operation addresses multiple modules, beyond the scope of the DME-only action.
+Claude reported offline tests passing. The Dec 5 and engine-off refusals still lack the
+actual route, source and diagnostic session in the retained evidence.
+
 **Clear analysis, 2026-12-14 (code and host fixtures; nothing run on the car).**
 - What the app sends (`engine_codes_worker.c`): physical only, `14 FF FF FF` to `0x12`. NRC 21 → one
   retry after 350 ms; NRC 22/31/7E/7F → `10 03`, clear again, `10 01`; NRC 22 on MOST → close the
@@ -3061,6 +3069,19 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   missing overlay, a changed factory-region pixel, stale/future RPM and unknown factory priority.
   Twelve PNG identities and dimensions are recorded in `frames/frames.json`. Host-only evidence;
   there is no verified live renderer admission, projector placement, or factory handoff on the car.
+
+  **Shared 008 bench handoff (2026-12-14).** Claude provided a private local recipe diff,
+  launch notes and capture scripts under `_install_work/hmiemu-008-bench/`. Codex reused the
+  pinned HMIEmu `4323d0b` recipe in isolated WSL `A90HudBench`, built QEMU 11.1.3 with the
+  upstream boards and rebuilt images from local Toyota ISTA inputs. All four flat units and
+  decoded graphics application match Claude's SHA-256 list. The handoff contains no firmware
+  or raw captures. Codex then cold-booted the paired emulator and visually verified the stock
+  HUD speed digits change from `31` to `81` with synthetic `30 → 80 km/h` inputs. Two 480×240
+  GPU resolves and hashes are retained privately in `_install_work/full-hud-tach/stock-baseline/`.
+  The first run caught startup animation; a second whole-frame stability check also rejected
+  a changing frame. The passing run checked the speed region independently of animation and
+  the low-fuel indicator. It stopped cleanly at 89 s. The captured frames establish a stock
+  baseline and speed control. Custom HUD admission and final projector composition remain open.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
