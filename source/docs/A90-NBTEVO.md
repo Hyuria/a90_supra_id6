@@ -2888,12 +2888,34 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     `HmiShiftlights_ReqShow/Hide`, `Cdam_node_donut`); signal mapping names
     `IF_SR_UCV_HMIGAUGEVALUES_TACHOMETER`, `IF_SR_DFE_VARIANTE_TACHODIGITAL`. Not yet known: whether
     the HUD M design has its own scene/graphics in this firmware's asset package and what selects it.
-    The asset package `boot/4A450000.bin` (37 MB, header name `ProjectBMW_35up.VASHMI`) is a filesystem
-    with compressed contents; no readable HUD names without unpacking.
+    `boot/4A450000.bin` is the NORboot initial-data section. It has the `ProjectBMW_35up.VASHMI`
+    header and is mostly zero padding in its expanded representation. The identified bitmap
+    asset catalogue is in the separate `00005ffe` image.
+
+  **Codex sport-HUD offline traces.** Reused the verified Toyota 008 application and rebuilt
+  the standalone `00005ffe` asset image (SHA-256
+  `2d03446a1522d1c68661097a825e8b5905eab67a527d0dbc39063370a6ad02d3`).
+  - **G1:** Event table index `129` (`evHc_HudMDesign`) owns transition records `178–179`.
+    Record `178` changes HUD design `AG` to `MDesign`; both records raise internal event `1787`.
+    Event `124` (`evHc_HudAGDesign`) owns records `168–169` for the AG design and raises `1782`.
+    These are chart event IDs, distinct from transition record IDs and widget-table indices.
+    The production signal or coding source and emitter are still unidentified.
+  - **G2:** Parsed the type-7 bitmap catalogue from `00005ffe` using the read-only table layout
+    in the upstream `testbmp-scene/prepare.py`. Of 1,065 entries, 440 contain `hud`; the named
+    HUD groups cover navigation, speed, lists, warnings and test images. No HUD tach,
+    shift-light, or M-design bitmap name appeared in that table. The compiled chart contains
+    M design and shift-light states, but their presence does not establish a complete HUD
+    sport-tach scene. Independently decompressed built-in TestBmp entries `0x5c` and `0x5d`
+    with zlib and verified 408×132 dimensions. Those are existing patterns in the asset catalogue.
+  - **G3:** The `imgviewHUD` handler at `0x154f4e` takes a single image argument. Its lookup at
+    `0x156378` strips path components and compares the basename against a compiled name table.
+    The handler reads dimensions and compressed data from the matched descriptor, then creates
+    the HUD window. This handler does not take a caller-supplied pixel buffer. The window's
+    composition relative to the normal HUD was not observed dynamically.
   **Codex H1/H2/M1/M2 offline traces (2026-12-13).** Re-decoded the hash-matched Toyota 008
   application and parsed the chart with HMIEmu `statechart.Chart` (10,052 transitions, 2,736
   states). Addresses below are Thumb execution VAs in `49800000.bin` (`file + 0x10000`).
-  - **H1:** Event `2252` dispatches capture action `649` at `0x2a7086` only with `PIP_Off`,
+  - **H1:** Transition record `2252` (event `1893`) dispatches capture action `649` at `0x2a7086` only with `PIP_Off`,
     `GS3_Kombi_On`, and `APIX_Link`. The action writes `1` to datapool `0x126` through
     `0x1a6744`. This is the cluster capture gate. The sink service at `0x1a8002` takes the
     selection as an argument and `0x1a809c` supports both `0` and `1`; neither establishes a
@@ -2902,11 +2924,11 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   - **H2:** The metadata handler has a real HUD branch. At `0x2b86fc` it reads the plane byte;
     plane `0` maps to internal `1` (HUD) and plane `1` to `2` (DFE). At `0x2b8734` it checks
     the expected selection before the `0x2bd` update. The callback at `0x2b7ecc` maps
-    datapool `0x1ee` values `1/2` to selections `0/1` via `0x2b8b9e`. Chart event `258` can
-    enter `MetaData.HUD`, but there is no `PiPNaviHUD` name in this image. HUD metadata
+    datapool `0x1ee` values `1/2` to selections `0/1` via `0x2b8b9e`. Event `197`, transition
+    record `258`, can enter `MetaData.HUD`. The image has no `PiPNaviHUD` name. HUD metadata
     recognition is verified statically. A stock path to select and composite the HUD video
     on this firmware remains unverified.
-  - **M1:** Run 31 establishes a 120 s observed hold on the emulator. Events `2259` and `2262`
+  - **M1:** Run 31 establishes a 120 s observed hold on the emulator. Transition records `2259` and `2262` (events `1897` and `1899`)
     run stop action `650` (`0x2a708c`, datapool `0x126=0`). The chart has a separate PiP timer
     (`652` passes `0xbb8` to the timer helper), but the observed hold does not establish an
     indefinite lifetime and this timer constant does not measure the display lifetime.
