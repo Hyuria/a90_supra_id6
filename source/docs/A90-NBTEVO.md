@@ -2854,6 +2854,14 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     window is about 407 px wide (x 836-1243) and 218 px high (y 126-344), so the right ~50 px of a 460-px
     card are hidden. Candidates (untested): the type-29 distance model's bar byte (255 = hidden, per the
     nbtevo writer) and its unit byte.
+  - Runs 32-33 (music card cleanup): card drawn inside the measured visible area (405×216 at the top
+    left of the 460×237 frame, rest transparent): full title and remaining time visible; the cluster fades
+    the window's left edge. Type-29 distance model: `body[22]` (red distance bar) set to 255 -> ACKed and
+    the bar is no longer drawn. Unit byte (after the distance text; template value 5 = "ft") set to 255
+    -> ACKed, but the cluster then draws "km", so it shows some unit text for any value tried (only 255
+    tested). Window start time varies between boots: about 5 s after the graph in run 31, between 10 and
+    120 s in run 32, about 95 s in run 33 (snapshot interval 5 s); once up it stayed until the run ended.
+    Run 33 also saw one B009 subscription refused, then accepted on the next offer.
   **Codex T-014 C1–C3 static cross-check (2026-12-13).** Independently expanded Toyota ISTA
   `swfl_00005ffc.bin.008_000_000` using `swfl_unpack.py` and `norboot_unpack.py`. SHA-256 of the
   decoded `49800000.bin` is `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`,
