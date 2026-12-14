@@ -2862,6 +2862,35 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     tested). Window start time varies between boots: about 5 s after the graph in run 31, between 10 and
     120 s in run 32, about 95 s in run 33 (snapshot interval 5 s); once up it stayed until the run ended.
     Run 33 also saw one B009 subscription refused, then accepted on the next offer.
+
+  **Codex H1/H2/M1/M2 offline traces (2026-12-13).** Re-decoded the hash-matched Toyota 008
+  application and parsed the chart with HMIEmu `statechart.Chart` (10,052 transitions, 2,736
+  states). Addresses below are Thumb execution VAs in `49800000.bin` (`file + 0x10000`).
+  - **H1:** Event `2252` dispatches capture action `649` at `0x2a7086` only with `PIP_Off`,
+    `GS3_Kombi_On`, and `APIX_Link`. The action writes `1` to datapool `0x126` through
+    `0x1a6744`. This is the cluster capture gate. The sink service at `0x1a8002` takes the
+    selection as an argument and `0x1a809c` supports both `0` and `1`; neither establishes a
+    coding writer that selects HUD. The decoded chart lacks the BMW Mid `TS_Navi_Switch`/
+    `GS3_HUD` states and named `HmiNaviHg_DisplaySink_RequestHUD` action.
+  - **H2:** The metadata handler has a real HUD branch. At `0x2b86fc` it reads the plane byte;
+    plane `0` maps to internal `1` (HUD) and plane `1` to `2` (DFE). At `0x2b8734` it checks
+    the expected selection before the `0x2bd` update. The callback at `0x2b7ecc` maps
+    datapool `0x1ee` values `1/2` to selections `0/1` via `0x2b8b9e`. Chart event `258` can
+    enter `MetaData.HUD`, but there is no `PiPNaviHUD` name in this image. HUD metadata
+    recognition is verified statically. A stock path to select and composite the HUD video
+    on this firmware remains unverified.
+  - **M1:** Run 31 establishes a 120 s observed hold on the emulator. Events `2259` and `2262`
+    run stop action `650` (`0x2a708c`, datapool `0x126=0`). The chart has a separate PiP timer
+    (`652` passes `0xbb8` to the timer helper), but the observed hold does not establish an
+    indefinite lifetime and this timer constant does not measure the display lifetime.
+  - **M2:** The retained head-unit inventory `002-omap-someip-inventory.log:112–114` identifies
+    Guidance and DisplaySink as `BMW.Kombi` services. `hu-scan.txt:359` shows an APIX2 SPI
+    configuration. This identifies the control peer and an APIX component, with the head-unit
+    video producer still unknown. `cds-probe.txt:39–40` and repeats advertise
+    `entertainment.rhmi.coverArt`, `entertainment.md.coverArt`, `entertainment.drive.coverArt`,
+    RHMI/MD `statusMetaInfo`, and MD `statusPlayback`. These are source candidates. Payloads,
+    delivery for the active media source, and artwork decoding remain unverified.
+
   **Codex T-014 C1–C3 static cross-check (2026-12-13).** Independently expanded Toyota ISTA
   `swfl_00005ffc.bin.008_000_000` using `swfl_unpack.py` and `norboot_unpack.py`. SHA-256 of the
   decoded `49800000.bin` is `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`,
