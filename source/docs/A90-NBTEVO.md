@@ -1235,6 +1235,17 @@ actual route, source and diagnostic session in the retained evidence.
   reply decides accepted/refused/unconfirmed; it is never repeated; with HSFZ silent the result is the
   NRC 22 message as before; (3) worker `--clear-all` (functional only). Host fixtures pass; not yet run on
   the car. The full-screen and EntryNav copies of the worker are unchanged.
+- **Exact EngineCodes candidate built (Codex, 2026-12-14).** The isolated
+  `Hyuria/a90_supra_id6` checkout was pinned to
+  `6fb19649371eb416b5776a3dda0f52456d144ce2`, verified at both requested fork branches.
+  The unchanged tracked build script succeeded under QNX 6.5 ARM GCC 4.4.2.
+  The local upstream checkout is a separate revision (`inotbarnacle/ID6_apps_prerelease`
+  at `475198c`). `_install_work/a90-v0720-6fb1964/` contains the ARM QNX worker,
+  ARM plugin, parsed EngineCodes XML, previously verified private 3,994-line DME TSV,
+  and validated `SHA256SUMS`. Five focused host fixtures passed, covering physical
+  refusal then one functional clear, accepted/refused/absent DME functional replies
+  and suppression of duplicate writes after an unconfirmed clear. These fixtures
+  used loopback. The candidate is staged offline and its behavior on the car is unverified.
 - Web reports (subagent search 2026-12-14, not re-checked here): iDriveDeck issue #153 is the only public
   `NBTevo_T20454I` report — installer passed, Apps menu opened, launching any app restarted the head unit
   (open). Other T23235J Supras had their HSFZ gateway at `169.254.86.23` (#37) and `169.254.80.48`
@@ -2328,6 +2339,28 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   established: an automotive cluster of this era almost certainly has hardware-rooted secure
   boot, so the deepest layer is probably hardware.
 
+  **Direct psdzdata read of the signing gate (Claude, 2026-12-14, Toyota ISTA4J29
+  `psdzdata\swe\swfl`).** Confirmed by reading the container XML itself, not inferred: the
+  cluster graphics application `swfl_00005ffc.xml.008_000_000` carries `SignatureTable`
+  `SignatureStatus=SIGNED`, `SignatureKeyLength=1536`, `SignatureHashMode=SHA256`,
+  `SignatureMode=rsa`, over **27 `SignatureSegment` entries spanning target `DC580000`–`DDFFFFFF`**
+  (the whole graphics-app region, 1 MB per segment). Built with `GSS_Appl_signed.cfg`. The other
+  three cluster SWE units (`5ffb`/`5ffd`/`5ffe`) carry the same SIGNED/rsa/SHA256 marking. So a
+  byte-modified 5ffc has a broken signature over whatever segment changed. `psdzdata\security`
+  holds only **public** material — `sec_certificates.pem` (CERTIFICATE blocks), `sec_ncdkeys`,
+  `sec_transkeys`, `sec_smacmasterkeys_mapping`, `sec_keyreference` (NCD/coding/session keys) —
+  **no private signing key** (grep for PRIVATE KEY: none). The private key is BMW-side and not
+  obtainable; re-signing a modified image is therefore not a route. This read settles the key
+  question (no key present) but NOT layer (5): whether the cluster SoC enforces the signature at
+  boot against fused keys is a hardware property and is not in psdzdata. **Modifiable vs signed,
+  for the record:** the 604 `cafd_*` coding files are parameter data, not signed code, and are
+  editable and reflashable the normal way — but they only flip options the signed app already
+  implements and cannot introduce custom full-area HUD rendering. Conclusion for the firmware-mod
+  question: the realistic modification surface through psdzdata is coding (CAFD), which does not
+  reach a custom tach; modifying the application binary is gated by a signature whose key is not
+  present, leaving only the unverified possibility that the cluster does not enforce it at boot —
+  an empirical hardware question, not a psdzdata one.
+
   **Active strategy for full-HUD takeover (T-014, 2026-12-09, Henry's directive to treat no wall
   as final).** Route AROUND the signed-firmware gate rather than through it — we do not forge
   signatures. Treat the cluster's stock, signed, already-running software as a display SINK:
@@ -2338,8 +2371,11 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   but none render; the factory TestBmp node already renders custom content across the full
   408×132 (owner A102 photos). The missing contract is named-package admission — pointing the
   named provider/consumer (TestBmp: provider 0x29ce6c8, lookup 0x2e9de4, names 5c/5d) at an
-  uploaded numeric ID. Trace targets: imgview name-select 0x155ed1 + 45-entry name table at data
-  0x1fbac; TestBmp source-init 0x298357-0x2983cc; upload cache ptr app+0x1917c0. (Note: the
+  uploaded numeric ID. The matched 008 trace targets are TestBmp selector lookup at
+  `0x298330`, provider dispatch at `0x2981ec`, and the separate B006 bitmap store routine
+  at `0x2bc1b4`. Both interpretations of the earlier `app+0x1917c0` candidate land
+  on executable code in this revision. The imgview name-select and 45-entry table
+  belong to the separate built-in viewer lead. (Note: the
   320,320/variant-35 pair is in the B006 probe reply; B00E separately advertises variant 33,
   128x128 max — do not conflate.) (2) the other 8 of 10 bitmap slots at
   0x01000000 (app uses 8/9); (3) the POSITIVE admitted resource-type/tag set for the Supra
@@ -3067,8 +3103,266 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   checks the complete unwarped RGB output against a known overlay plus retained baseline and
   detects changes outside the overlay. Fourteen host checks passed, including rejection of a
   missing overlay, a changed factory-region pixel, stale/future RPM and unknown factory priority.
-  Twelve PNG identities and dimensions are recorded in `frames/frames.json`. Host-only evidence;
-  there is no verified live renderer admission, projector placement, or factory handoff on the car.
+  Twelve PNG identities and dimensions are recorded in `frames/frames.json`. These checks cover
+  host behavior. The native emulator rendering and withdrawal results below are separate evidence.
+
+  **A90 sport tach in native TestBmp scene (Codex, 2026-12-14).** In a disposable copy of the
+  verified 008 paired emulator bench, `asset_scene.py` replaced only two preloaded bitmap
+  payloads in `00005ffe` and rebuilt the copied NAND asset storage. Graphics application, NOR
+  and function processor image hashes were unchanged. The original Toyota units and baseline
+  NAND remained byte-identical. Both the asymmetric pattern and tach matched all 53,856 RGB
+  pixels at `(36,54)` in emulated 480×240 HUD frames. This establishes native placement for
+  preloaded artwork under the bench renderer. It leaves continuous updates and external
+  delivery to the stock receiver unverified.
+
+  **Withdrawal reproduced with factory and custom artwork.** In Codex's local HMIEmu
+  `4323d0b` Linux software renderer, the command was acknowledged and the factory speed digits
+  returned, but a portion of the active image remained in the sampled HUD resolve. The custom
+  run differed from baseline at 9,428 pixels and the unmodified-asset control at 9,591 pixels
+  after the 15 s observation window. Every differing pixel matched its respective active image.
+  The private `native-scene-review/comparison.json` records the bounds and exact-pixel checks.
+  Replaying the upstream A→B→A selection order reproduced the initial A frame byte-for-byte,
+  but left 3,416 pixels matching active A after the acknowledged stop. Across all three
+  observations the mismatch ended at row 112 (exclusive). Residue therefore reproduces with
+  original assets and both tested selection sequences. Its location in the software renderer,
+  the native scene, or physical scan-out is unknown. The earlier upstream clean withdrawal
+  is a separate run and has not been reproduced locally.
+
+  **Withdrawal GPU replay (Codex, 2026-12-14).** A fresh 008 factory-artwork A→B→A
+  control at HMIEmu `4323d0b` acknowledged STOP with `7102a102` and failed the
+  15-second exact restoration check. The speed digits returned. The upper area retained
+  11,757 pixels differing from baseline, all identical to the last active test frame.
+  Bounds were `[36,54,444,112)` with exclusive right and bottom edges. The baseline's
+  fuel icon was absent in that area after STOP. The annotated comparison is private at
+  `_install_work/full-hud-tach/hud-clear-comparison.png`.
+  With `HMIEMU_DEV_KEEPSPOOL` enabled, `asset_scene.py:238–250` timestamped the
+  host STOP exchange and saved the comparison frame. `trace_hud.py:60–118` replayed
+  the retained GPU records using the same software GPU model without the live PNG writer.
+  At `/opt/a90-hud/scene-trace.cQ41xw` in A90HudBench, `replay.json` reports 135
+  HUD resolves and zero draw exceptions. Resolve 135 from chunk 43 exactly matched the
+  withdrawal capture and was the only HUD resolve in chunks written after the host
+  acknowledgement. Chunk write time is a host observation. This reproduces the residue
+  independently of the live PNG writer. The software GPU model, guest composition and
+  physical receiver remain separate hypotheses or validation targets.
+
+  **Blank-before-STOP control (Codex, 2026-12-14).** In the pinned 008 bench,
+  `asset_scene.py --blank-before-stop` kept factory bitmap 5c and substituted an opaque
+  black 408×132 bitmap for 5d in a disposable asset copy. The emulator rendered the full
+  black rectangle exactly, then acknowledged STOP. The grid disappeared and all rows from
+  112 onward matched baseline, including the speed digits. After the 15-second window,
+  2,647 pixels in the upper area still differed from baseline, all black and matching the
+  blank frame. The fuel warning and upper graphics did not return. The private captures and
+  `result.json` are under `/opt/a90-hud/scene-blank.VT1UrS/test` in A90HudBench. The
+  side-by-side comparison is `_install_work/full-hud-tach/hud-blank-handoff.png`.
+  This was a blank image selection through TestBmp. A supported receiver operation that
+  clears the scene and repaints all current factory content has yet to be identified.
+
+  **Software-model wipe localization (same 008 fixture and HMIEmu revision).** Chunk 43
+  of the original stock-artwork trace contains a clear with a 512×128 window and a
+  companion height field of 128, followed by factory draws 1605–1611 on the intermediate
+  surface. The pinned software renderer takes only the primary clear height for an existing
+  color surface, while its non-clear resolve path combines both pipe heights
+  (`hmiemu/run/vivrender.py:310–334`). The 128 cleared buffer rows and 112 remaining
+  display rows align with the observed boundary after the display flip. The final draw
+  samples that intermediate composition. In offline `trace_hud.py` replay, wiping the
+  final drawing surface before draw 1612 yielded the original withdrawal frame byte for
+  byte. Wiping the whole intermediate surface before draw 1605 yielded the blank-before-STOP
+  result byte for byte, including the missing fuel warning. This pins down the modeled
+  residue path and shows that a full wipe still needs a separate complete factory repaint.
+  How the physical GPU interprets the clear and companion registers remains unverified.
+  Register extracts are in `scene-trace.cQ41xw/withdrawal-resolve-registers.json` and
+  injected replay results are in `scene-trace.cQ41xw` and `scene-wipe-intermediate.UjS8uv`
+  under the bench root.
+
+  **Factory redraw input checks (Codex, 2026-12-14).** The same pinned 008 fixture ran
+  `asset_scene.py --blank-before-stop --factory-refresh`. Stock controls provided full
+  30 and 80 km/h reference frames before TestBmp. After verified black and acknowledged
+  STOP, both speed changes returned the matching digits and all rows from 112 downward.
+  Each still differed from its reference at the same 2,647 upper pixels, all black. A
+  15-second pause of the emulator's synthetic CAN feed yielded a fully black capture.
+  Resuming the feed produced no fresh reference-speed frame during the 25-second exact
+  comparison plus 3-second speed-only fallback. This is one emulator wake observation.
+  The experiment exited normally with every `full_match` false. Private evidence is
+  `/opt/a90-hud/scene-refresh.ILrPE7/test/result.json` and its PNGs.
+  A separate read-only chart decode found `evHc_HudSelectionOff/On` (130/131, records
+  180–183), which raise 1793/1794. Records 1974–1980 reach HUD terminal and content-routing
+  states with state requirements. This is a distinct factory display-selection lead.
+  Its external input and whether it repaints the entire HUD after TestBmp are unverified.
+
+  **HUD chart-selection bench check (Codex, 2026-12-14).** With the same pinned 008
+  bench, `asset_scene.py --blank-before-stop --chart-refresh` posted the two factory
+  selection events through an owned loopback QEMU debugger after the incomplete STOP.
+  Both calls returned at the checked emulator breakpoint. Selection off produced an
+  entirely black 480×240 frame. Selection on produced orange horizontal strokes in the
+  upper HUD, but no exact baseline match within the first 10 seconds. At that sample
+  the speed and fuel warning were absent and 4,245 pixels differed from baseline.
+  Private evidence is `/opt/a90-hud/scene-chart.ST99EX/test/result.json` and
+  `_install_work/full-hud-tach/chart-redraw-comparison.png`. This test bypasses the
+  upstream selection-input path inside the emulator. The source of a stock request
+  for those events is still unverified. In the chart, downstream event 1788 reaches
+  `ScreenBlack.ShutDownDelay` in records 1963–1965. Event 1790 has guarded targets
+  for the stand, AG design and welcome screen in records 1966–1969. Selection on
+  can therefore pass through a startup scene.
+  A second cold boot with a 35-second selection-on window again failed the exact
+  baseline comparison. Selection off reached a black frame in 2.402 host seconds.
+  The selection-on sample matched the factory speed digits exactly and drew the
+  upper bars, but the fuel-warning region went from 868 lit pixels at baseline to
+  zero. The total difference was 1,906 pixels. A successful debugger call or speed
+  redraw alone is insufficient to validate the handoff. The evidence is in
+  `/opt/a90-hud/scene-chart-long.DoG0IF/test/result.json` and the corresponding
+  PNGs. A separate Check Control redraw or a composition path that keeps the
+  factory warning layer active remains an open test. No physical module was tested.
+
+  **Check Control visibility probe (Codex, 2026-12-14).** The pinned 008 chart
+  gives the HUD warning separate logic and widget visibility state. Internal event
+  2273 targets logical visibility in record 3108 and raises 4373. Record 7799
+  requires a hidden, active widget before it enters `CcHud_Show` and executes
+  action 273. The already-visible path 7800 does not execute that action.
+  In `asset_scene.py --blank-before-stop --chart-refresh --check-control-refresh`,
+  both internal event calls returned after the usual 35-second chart-selection
+  handoff. Neither restored any lit warning pixels within its eight-second
+  comparison window. The two saved frames differed from baseline in 1,079 and
+  874 pixels respectively. The debugger test did not establish the required
+  widget state or that a current warning record was available to either event.
+  This result applies to visibility requests in this run. The producer of a
+  fresh factory Check Control warning remains open. Evidence is
+  `/opt/a90-hud/scene-check-control.V49Cki/test/result.json` and the saved PNGs.
+
+  **Sparse transparent TestBmp (Codex, 2026-12-14).** A fresh 008 bench run used
+  `asset_scene.py --transparent-control` with an otherwise transparent 408×132
+  image containing two 16×16 magenta markers of alpha 0 and 255. The opaque
+  marker rendered exactly, and the zero-alpha region matched its factory baseline.
+  The 868 lit fuel-warning pixels and 1,249 lit speed-region pixels remained
+  byte-identical. The only 256 differences in the full 480×240 frame were the
+  opaque marker at `[420,66,436,82)`. Direct STOP returned `7102a102` but left
+  that exact active marker onscreen through the 15-second check. This establishes
+  coexistence with those factory widgets for preloaded, non-overlapping artwork
+  in the emulator. It leaves clean removal, warnings that overlap custom pixels,
+  and external runtime delivery to the stock receiver open. Private evidence is
+  `/opt/a90-hud/scene-transparent.sgBPvM/test/result.json` and its PNGs.
+
+  **Sparse marker withdrawal controls (Codex, 2026-12-14).** Selecting a fully
+  zero-alpha 5c after the sparse 5d left all 256 magenta pixels through STOP in
+  `scene-alpha-handoff.jY06b3`. In `scene-mask-handoff.TaIjHP`, 5c was transparent
+  except for opaque black precisely over the marker's 16×16 stock-black area. It
+  removed the marker before STOP. The captured frame after STOP was byte-identical
+  to the frame just before it. Relative to the active frame, exactly those 256
+  pixels changed. Speed and the fuel icon were byte-identical in all three frames.
+  The full image did not match the earlier baseline: 1,575 pixels of the earlier
+  refuel text at `[230,134,340,174)` were absent already in the active frame.
+  The targeted wipe is a bench result for a known black region. It does not
+  establish where a full-area tach can safely overlap factory content or how live
+  artwork reaches an unmodified receiver. Private evidence is in each bench
+  directory's `test/result.json` and `masked-handoff-comparison.png` in the fixture
+  directory.
+
+  **HUD warning overlap control (Codex, 2026-12-14).** With a stock fuel warning
+  lit before the test, `--transparent-control --warning-overlap-control` placed
+  a 13×16 opaque marker at `[326,77,339,93)`, over part of that icon. The marker
+  drew all 208 pixels and overwrote all 148 lit factory pixels beneath it.
+  The only changes in the full active frame were the two opaque markers
+  (464 pixels). TestBmp therefore draws above the factory fuel symbol in this
+  emulator overlap. Sparse transparency preserves the parts outside opaque
+  custom art. A Sport view needs explicit priority or non-overlapping factory
+  warning areas before this path could be considered for use. Private evidence
+  is `/opt/a90-hud/scene-warning-overlap.Fo4zMJ/test/result.json` and the baseline
+  and active frames. There was no vehicle test.
+
+  **Stock warning timing control (Codex, 2026-12-14).** With no TestBmp
+  commands, the first settled speed frame sometimes lacked the fuel icon.
+  A constant-input observation got only one distinct HUD PNG write over
+  90 seconds and could not measure redraw behavior. Adding five synthetic
+  30/80 km/h speed transitions produced 11 observed PNG writes in 90.101
+  seconds. The first two warning crops were black, the reference icon appeared
+  at 0.754 host seconds, and all subsequent sampled crops through 86.495 seconds
+  were nonblack. The final crop retained all 868 lit pixels at the reference
+  bounds, while exact RGB changed. Exact RGB is useful for a same-run handoff
+  control, and cross-run warning tests also need visibility and content checks.
+  This sampled control does not establish continuous scanout or the timing of
+  every warning. Evidence is `/opt/a90-hud/scene-warning-steps.5OHrv6/test/result.json`.
+
+  **HUD review disposition (Claude and Codex, 2026-12-14).** Work against the
+  unmodified receiver is gated on a stock upload reaching an actual full-area
+  renderer owner. The TestBmp artwork substitutions are positive controls for
+  local rendering only. Compare the existing B006 upload path with the named
+  TestBmp owner and its selected image, and require a new admission-to-pixel
+  observation before further withdrawal or layout iterations. Check the upstream
+  V3 path register and the documented stock 230×36 scope before selecting cases.
+  No cluster flash or alternate physical loader was tested here.
+
+  At HMIEmu `4323d0b`, `vivrender.py:319–331` and `vivgl.py:169–181` both
+  handle a direct color clear with the primary window dimensions before adding
+  a companion height on the copy path. In the recorded final HUD frame, the
+  512×128 clear targets `0x13f10000`, distinct from tile-status address
+  `0x23e9c280`. The later 16×24 clear instead targets the aliased tile-status
+  address `0x13e9c280`, which matches the draw-time masked address. The first
+  clear aligns with the 112-row residue boundary. The full-surface replay wipe
+  removes the prior artwork in the software model and reproduces the blank
+  handoff, with 2,647 factory pixels still missing. The OpenGL path was inspected
+  statically. Physical clear coverage remains unverified.
+
+  The stock reference warning first matched at 0.754 s into the observation,
+  before the first speed step at 10.066 s. Prior missing-icon and missing-text
+  reports describe their saved frames. They do not by themselves establish a
+  withdrawal defect. Future withdrawal attribution needs a stock control with
+  the same startup, input and capture timing. The simultaneous opaque-overlap
+  test remains a separate visibility result.
+
+  **F10 example and NBT Evo precedents (2026-12-14).** Henry supplied a photo attributed
+  to an F10 with ID6. The visible tach, gear, speed limit and navigation establish the
+  displayed combination. Original post, module identities, and rendering method are
+  unverified. BMW's [F10 M5 training](https://bmwrepairguide.com/virtual-library/technical-training/ST1201-F10-M5-Complete-Vehicle.pdf#page=29)
+  documents a factory M View with shift lights, tach, gear and speed, selectable through
+  M Drive or the HUD settings. BMW's [G80/G82 release](https://www.press.bmwgroup.com/belux/article/attachment/T0317559FR/461188#page=23)
+  documents a factory Sport view combining the tach, gear, speed, navigation and speed limits.
+  Those precedents establish that the visible feature set alone cannot identify the sender.
+  [CarPlay Advanced issue #25](https://github.com/st1ng/nbtevo-carplay-advanced/issues/25)
+  independently reports retrofit NBT Evo navigation working on an F10 6WB windshield HUD
+  after detection and routing changes for MOST HUDTerminal `82/02`. It is a navigation
+  report. [nbtevo-hud-sport](https://github.com/ronpyvn/nbtevo-hud-sport) separately reports
+  a custom QNX tach on an F80 M3 6WA via MOST HUDTerminal `82/00`, yielding to navigation.
+  Henry's prior capture found no response on `82/00` and found the J29's Ethernet IC.Guidance
+  service `B006` (see section 11). The F10 report shows why terminal instance and visible
+  output matter. Equivalent Supra full-area composition and handoff remain unverified.
+  Henry prefers the layout in the photo for the next visual pass and asked to finish
+  the current engineering work before revisiting the artwork.
+
+  **G8X M–inspired tach and speed layout (Codex, 2026-12-14).** Henry asked for a wide
+  motorsport-style tach with vehicle speed. The current original layout in
+  `_install_work/full-hud-tach/frames-m-sport/` uses a segmented RPM ribbon, shift cue,
+  large central mph digits and a separate gear indicator. A stale or invalid speed sample
+  hides only speed while the other inputs remain eligible. Seventeen host checks passed,
+  and a fresh render reproduced all 14 PNG hashes. On the pinned 008 paired emulator,
+  its preloaded artwork at 6,900 RPM, 82 mph and gear 3 matched all 53,856 content pixels
+  at `(36,54)` in the 480×240 HUD resolve. These values were synthetic. The native capture
+  is `m-sport-native/tach.png`; its A→B→A sequence again left 3,416 active-pattern pixels
+  after withdrawal. This verifies layout and placement in the emulator, while live stock
+  receiver delivery, optical placement and clean restoration remain unverified.
+
+  **Redline flash fixture (Codex, 2026-12-14).** The filled ribbon turns yellow at 5,500 RPM
+  and red at the 6,500 RPM shift cue. At the synthetic 7,000 RPM redline the entire RPM
+  ribbon and shift cue pulse red at 4 Hz, with a 125 ms bright phase and a 125 ms dim phase.
+  The first phase is bright. This supersedes the earlier 2 Hz fixture. Speed, gear and the
+  numeric RPM readout stay steady during the pulse. Dropping below threshold, stale RPM,
+  or lost factory clearance resets the flash episode. Focused host checks passed at all
+  color and timing boundaries, including pixel-identical numeric fields. `frames-redline/redline-preview.gif`
+  is a synthetic host preview. Native flash cadence, live RPM delivery, and physical redline
+  calibration remain unverified.
+
+  `frames-redline/rev-sweep-1000-to-redline.gif` runs the same renderer from synthetic
+  1,000 to 7,000 RPM in third gear, with speed rising proportionally to 82 mph. The decoded
+  480×240 GIF contains 96 frames over 6.4 seconds, including eight redline flash cycles.
+  GIF phases alternate 120 and 130 ms to preserve a 250 ms cycle within 10 ms GIF units.
+  The numeric region was byte-identical across all decoded redline phases.
+
+  **Sport-only behavior (Henry, 2026-12-14).** The full-area custom tach should appear
+  only in Sport mode. Every other mode should use the factory HUD. Treat missing or
+  ambiguous mode input as factory HUD, and verify factory warnings retain priority. The
+  local registry advertises `driving.mode35up`, with no captured mode callback on this car.
+  Verify startup, Normal/Comfort → Sport → Normal/Comfort, and reconnect behavior with a
+  read-only capture before relying on the property. A mode callback alone cannot select
+  or withdraw a full-area render. Stock-receiver live image admission and exact visual
+  restoration are independent gates. The existing 230×36 strip is a separate track.
 
   **Shared 008 bench handoff (2026-12-14).** Claude provided a private local recipe diff,
   launch notes and capture scripts under `_install_work/hmiemu-008-bench/`. Codex reused the
