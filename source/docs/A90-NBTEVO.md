@@ -2972,6 +2972,22 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     50/90 toggle either. So this publish alone does not drive the HUD redraw; another condition (change
     detection, layout switch, or a separate HUD speed source) decides when the HUD digits update. In run
     40's first boot the HUD never switched on (dark); the second boot lit at loop 30.
+  - **Full-HUD track: stock production-test HUD image path (run 42).** Henry (2026-12-14 01:09 ET):
+    focus on a full-HUD takeover. The image viewer table lives in RAM at start-up (names `0x00c7fbac`,
+    descriptors `0x00c7fc60`, count byte `0x00494670` = 45): 43 images 1280×480 for the instrument
+    display (black mura, chess, flicker, full colours, gamma, gradients, greyscale, image sticking, colour
+    checker...) and **two 480×240 HUD test images, `480x240_TestHUD_red` and `480x240_TestHUD_text`**
+    (descriptor: width u16, height u16, compressed size u32, data pointer). The handler `0x154f4e`
+    (`argc == 2`, `argv[1]` = name) looks the name up (`0x156378`, basename compare), decompresses with
+    `0x17e638`, creates the HUD window with `0x155690(1)` and shows it with `0x156214(1, image)`. Called on
+    the live bench via GDB (HUD lit, normal HMI running): serial log `[PROD_TEST] INFO imgviewHUD:
+    '480x240_TestHUD_red'` then `[PROD_TEST] ERROR imgviewHUD: No window was created!`; HUD unchanged.
+    Window creation (`0x1556ca` -> HUD branch `0x1557f0`) refuses when the flag read at `0x155832` is set,
+    apparently while the normal HMI owns the HUD (unverified); semaphore name `ProdTest_Sem`. So the stock
+    production-test path shows only built-in images and only outside normal HMI operation: not a live
+    full-HUD route. It does show that the graphics unit has a native full-frame (480×240) HUD window path,
+    separate from the Candera scene, that patched code could use. HMIEmu's HUD screenshots are built from
+    GPU resolves (`vivrender.py`), so a 2D/layer window would not necessarily appear in `hud.png`.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
