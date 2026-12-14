@@ -2785,7 +2785,9 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   client and our element is flagged HGB-available, but no bitmap is drawn in the maneuver slot. Run 20:
   the renderer never fetches the type-1 bitmap. Run 21: the create reply also advertises resource type 2
   (320×320), likely the high-guidance bitmap; run 23 uploads one over TCP and points our element at it.
-  Whether it is fetched and drawn (and whether the HUD shows it) remains open.
+  Runs 28-30: type 2 is the picture-in-picture video resource; with the factory video path (type-2
+  set-resource, element high-guidance field, B009 display sink, video frames) our own picture is drawn
+  in the emulated instrument display (run 30). Whether the HUD (selection 0) can be selected remains open.
   Caveat: CPU watchpoints see only
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
@@ -2802,6 +2804,44 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     `+0x2c` (guiding step) = 13, `+0x38` = 4132.0, `+0x40` = 3952.0 (doubles), `+0x7c` = 1. Instrument
     guidance panel: not visible in this run's snapshots.
 
+  - Run 29 (C3 controlled comparison: one boot, one TCP session, template graph fixed; only the type-10
+    element's picture id varies, NaviState read at each step): type-1 id -> `+0x7c` = 1, `+0x2c` = 13;
+    type-2 id -> 1 / 13; none (`0xFFFFFFFF`) -> 0 / **12**; type-1 again -> 1 / 13. `+0x24` = 2 and the
+    distances 4132.0 / 3952.0 stay fixed. This confirms dynamically that a picture id only switches the
+    guiding step between 13 and the fallback 12. The instrument guidance panel did not appear in any
+    variant. Across runs 19-29 it appeared only in run 19; run 20, with the same UDP setup and a type-1
+    picture, showed none. So the panel in run 19 is not explained by the picture choice; it looks like
+    bench timing (as the HUD's own start-up is, per HMIEmu). C3 closed as "not picture-dependent; cause
+    unknown".
+  - **Resource type 2 is the head unit's picture-in-picture video, not a bitmap.** HMIEmu
+    `hmiemu/ports/pip_template.py` (after NBT-AAD's pull request 232, checked by HMIEmu on the emulated
+    G30 "IC High") adds before the route: method 2 "check resource" and method 3 "set resource" for
+    `0x02000000` with tag 3 and payload `rid, type 2, width (u16), height (u16), colour depth 0,
+    packaging 1`, and sets each type-7 detailed maneuver's high-guidance resource (element bytes 35-38)
+    from `FFFFFFFF` to `0x02000000`. With that the cluster's guiding step reaches the picture step near the
+    turn, it switches its video input on and shows the head unit's video in place of the right dial, or in
+    the HUD when coded for navigation there. The video comes over the display-sink hand-over (service
+    B009: event 8001 "new display sink" with scale, width, height, selection 0 = HUD / 1 = instrument
+    display; answer 0001 "sink switch complete") and frames on the video link whose first bytes carry a
+    frame number and the display plane (0 = HUD, 1 = instrument display); see `pip_frames.py`,
+    `pip_picture.py`, `display_sink.py`. HMIEmu's supra-mid notes: the cluster asks for 460×237 for the
+    instrument display (selection 1) and shows the video there; a HUD picture (selection 0) was not tried.
+    This explains run 28's empty type-2 record (an RLE body in place of the video description).
+  - **Run 30: first custom image shown by the (emulated) 008 cluster.** One TCP B006 session from client
+    `0x5348`: create, method 4, method 2 check + method 3 set for video resource `0x02000000` (tag 3,
+    800×480, depth 0, packaging 1; ACKed), then template frames 0-32 with the type-7 element's
+    high-guidance field (bytes 35-38) set to `0x02000000`. In parallel HMIEmu's `DisplaySink` (B009 via
+    `someip.tcp.30503`) and `VideoFeed` (video port) from our own script: the cluster offered B009, we
+    subscribed, it sent "new display sink" **selection 1 (instrument display), 460×237, scale 1.0**, and we
+    sent our own 460×237 test card (magenta, green circle, text) twice a second. About 80 s after the
+    graph (once guidance reached the picture step) the instrument display shows our test card in the
+    guidance panel, under "Main Street", with "600 ft" and the distance bar overlaid. The HUD shows only its
+    speed and fuel symbol (the cluster asked for selection 1, not 0). Screens: private captures.
+    Meaning: the factory high-guidance path is a video window whose content the head unit supplies; on
+    the emulated 008 unit it accepts arbitrary pictures. Open: whether this HMI ever asks for selection 0
+    (HUD) and what controls it (coding "navigation in the HUD", HMIEmu's note that this HMI has no
+    `TS_Navi_Switch`), and the car-side video link (the cluster variant `IC_MID-BO_G4-IC-APIX_HUD`
+    receives the head unit's video over APIX).
   **Codex T-014 C1–C3 static cross-check (2026-12-13).** Independently expanded Toyota ISTA
   `swfl_00005ffc.bin.008_000_000` using `swfl_unpack.py` and `norboot_unpack.py`. SHA-256 of the
   decoded `49800000.bin` is `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`,
