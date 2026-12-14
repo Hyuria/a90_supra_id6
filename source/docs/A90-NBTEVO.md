@@ -2695,15 +2695,50 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     start-up animation (orange band sweeping in), not our marker. Consistent with HMIEmu's note for this
     unit: its HMI has no `TS_Navi_Switch` and draws guidance in the instrument display only; with the HUD
     on, factory guidance still did not appear in the HUD (one run, theirs).
-  Status: upload, deserialization and storage of our bitmap work, and the method-11 handler writes our
-  rid into the maneuver model. In the emulator nothing reads that model afterwards: not its picture id,
-  not its header, not the parsed message. So the stall is before any resource lookup: no display-side
-  consumer of the roundabout model (type 10) runs at all. Hypothesis (not yet tested): the maneuver view
-  is only consumed when the cluster's HUD/guidance view is active, and that state is not set on the
-  bench (no guidance session / HUD content selection), so the binding question cannot be answered until a
-  consumer is running. Superseded by runs 10-14: the missing piece was the reference chain (methods 10,
-  12, state.active); with it the aggregator reads our picture id. The open question is now which
-  consumer reads HmiAggrNaviState `+0x7c` and what enables it (datapool `0xed` / `0x1c7` candidate). Caveat: CPU watchpoints see only
+  - Run 17 (positive control, factory-style guidance): HMIEmu `probe supra-mid guidance` with the guidance
+    writer built from nbtevo-carplay-advanced `src/kombi.h` + the host harness in `tests/test_kombi.py`.
+    The host build assumes BSD sockets (QNX/Mac `sockaddr_in` with a length byte, BSD SOL_SOCKET
+    constants), so on Linux it fails with "connect failed or timed out"; a local copy with the socket shims
+    translated to Linux connects (private build, not committed). With it (right turn, "Main Street", 300 m,
+    HUD lit): the HGB flag at NaviState `+0x7c` **is read**, at pc `0x2b6330` (lr `0x2b60f1` / `0x2b6121`),
+    in a callback dispatched through `0x1aa15b` (r0 = 13 is the guiding step, see run 18); `+0x1c` is read at `0x2b67c2` /
+    `0x2b67e4` from the method-11 path. Fetch_HgResource ran on the factory element `0x0211eba8`, type 7
+    (no picture), so the factory flag = 0 (an arrow, not a bitmap). In runs 1-16 the event-13 callback never
+    ran. Difference in session handling: HMIEmu's RicSession sends `ric_initialize` (method 4 with the
+    handle) right after create, before any graph; our traffic sent method 4 only inside the graph (or not
+    at all). The writer itself uses client id `0x7E01` over TCP through HMIEmu's gate.
+  - Run 18: our chain in HMIEmu's order (create, method 4 right after create, upload, 9 state(1), 11, 10,
+    12, 9 state(2, active)). Now `+0x1c` is read by the same readers as in the factory run (`0x2b67c2`,
+    `0x2b67e4`) and the HGB flag is set to 1, but the HGB reader `0x2b6330` still does not run.
+  - Static, why: `0x2b6330` is inside `HmiAggrNaviState::UpdateGuidingStep` (fn `0x2b6220`, called from the
+    datapool-`0x1e1` callback `0x2b60ca`). It derives a guiding step (GS, `this+0x2c`) from the distance to
+    the maneuver (double compares; "not initialized m_mnvrDistanceToTarget = -DOUBLE_MAX" when unset), and
+    only when GS >= 13 does it read the HGB flag (available -> stay at GS; not available -> "no HG is
+    available; fall back"). The `r0 = 0xd` in run 17 was GS = 13, not an event id (correction of the run-17
+    note). Our description had `distance_id = ABSENT`, so GS never reached 13.
+  - The factory template (nbtevo-carplay-advanced `src/kombitemplate.h`, 97 frames captured from a J29
+    head unit) has per maneuver: road (method 3, type 3), type 39 (method 14), type 34 (method 10), element
+    type 7 (method 11), distance type 29 (method 10), description type 15 (method 10, detailed = element,
+    distance = type 29), list (method 12), method 4, state (method 9).
+  - Run 19 (first live guidance from our own client): create, method 4, upload, then the factory template
+    frames 0-26 and 28 sent raw from client `0x5348` (upstream's `SharedSession` guard refuses template
+    model/resource ids as "outside selected allocation" before sending; the cluster itself accepts them),
+    our type-10 element as model `0x0A000000` with picture id `0x01000009`, template description 29
+    re-encoded with `detailed = 0x0A000000`, then frames 30-32 (list, method 4, state with active = the
+    description). All 34 messages ACKed by the cluster. GS reaches 13; UpdateGuidingStep reads the HGB flag
+    (13 reads); Fetch_HgResource sets HGB available = 1 for our element. The emulated instrument display
+    shows the guidance panel ("Main Street", "600 ft"), but the maneuver graphic slot is empty (no arrow, no
+    marker); the HUD frame does not change. Screens: private captures, not committed.
+  Status: emulator traces show that the bitmap is stored and method 11 writes its resource ID into
+  the maneuver model. The complete reference chain in runs 10–14 let the navigation aggregator read
+  that ID and publish HGB availability. In run 16, after the HUD lit, the watched availability flag,
+  detailed maneuver ID, and stored bitmap had zero observed reads in 40 s. Forcing the candidate
+  navigation-enable flag in runs 15–16 did not change that result. Runs 17-19 resolved the activation question for
+  the instrument display: the HGB flag is read inside UpdateGuidingStep, which needs a distance model
+  (guiding step >= 13). With the factory template graph (run 19) the guidance panel shows from our own
+  client and our element is flagged HGB-available, but no bitmap is drawn in the maneuver slot. Whether
+  the renderer ever fetches the stored bitmap (run 20) and whether the HUD can show it remain open.
+  Caveat: CPU watchpoints see only
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
 
