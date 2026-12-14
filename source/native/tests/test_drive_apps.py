@@ -134,6 +134,62 @@ class DriveAppsTest(unittest.TestCase):
         self.assertEqual(result,"Clear refused (NRC 22)\nEngine off, ignition on, parked\n")
         self.assertTrue(all(len(line) <= 32 for line in result.splitlines()))
 
+    def run_functional_clear(self, dme_reply, others=("54",)):
+        """A gateway that answers one functional 14 FF FF FF (target DF) with a reply from each
+        module, then the DME's 19 02 AF read. Physical clear is never sent."""
+        errors, seen = [], []
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0)); listener.listen(); listener.settimeout(3)
+            def gateway():
+                try:
+                    while True:
+                        conn = listener.accept()[0]; conn.settimeout(8)
+                        with conn:
+                            while True:
+                                try: header = exact(conn, 6)
+                                except EOFError: break
+                                size, control = struct.unpack(">IH", header)
+                                body = exact(conn, size); seen.append(body.hex())
+                                if body.hex() == "f43e00":
+                                    conn.sendall(frame(1, bytes.fromhex("12f47e00")))
+                                elif body.hex() == "f4df14ffffff":
+                                    for i, r in enumerate(others):
+                                        conn.sendall(frame(1, bytes.fromhex(f"{0x40+i:02x}f4"+r)))
+                                    if dme_reply is not None:
+                                        conn.sendall(frame(1, bytes.fromhex("12f4"+dme_reply)))
+                                elif body.hex() == "f4121902af":
+                                    conn.sendall(frame(1, bytes.fromhex("12f45902ff")))
+                                else:
+                                    raise AssertionError("unexpected " + body.hex())
+                        if seen and seen[-1] == "f4121902af": return
+                except socket.timeout:
+                    pass
+                except Exception as error:
+                    errors.append(error)
+            thread = threading.Thread(target=gateway); thread.start()
+            result = subprocess.run([BUILD/"engine-codes", "--host", "127.0.0.1", "--transport", "hsfz",
+                                     "--clear-all", "--port", str(listener.getsockname()[1])],
+                                    capture_output=True, text=True, timeout=40)
+            thread.join(10)
+            if errors: raise errors[0]
+            return result.stdout, seen
+
+    def test_clear_all_is_one_functional_request(self):
+        out, seen = self.run_functional_clear("54", others=("54", "7f1422"))
+        self.assertNotIn("f41214ffffff", seen)          # no physical clear
+        self.assertEqual(seen.count("f4df14ffffff"), 1)  # sent once, never repeated
+        self.assertEqual(out, "All modules: 2 cleared, 1 refused\nClear accepted; 0 engine codes remain\n")
+
+    def test_clear_all_reports_the_dme_refusal(self):
+        out, seen = self.run_functional_clear("7f1422")
+        self.assertEqual(seen.count("f4df14ffffff"), 1)
+        self.assertEqual(out, "All modules: 1 cleared, 1 refused\nClear refused (NRC 22)\nEngine off, ignition on, parked\n")
+
+    def test_clear_all_without_a_dme_reply_is_unconfirmed(self):
+        out, seen = self.run_functional_clear(None)
+        self.assertEqual(seen.count("f4df14ffffff"), 1)
+        self.assertTrue(out.startswith("All modules: 1 cleared, 0 refused\nClear unconfirmed"), out)
+
     def test_warmdeck_reads_each_temperature_independently(self):
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as listener:
             listener.bind(("127.0.0.1",42862))

@@ -105,13 +105,56 @@ static int send_clear(struct diag_link *link, unsigned char *reply, unsigned cap
     return n==1 ? 1 : n;
 }
 
+/* Clear-all: one functional ClearDiagnosticInformation to every module (HSFZ target 0xDF), as the
+   workshop tester and idrive7-apps' dtc_scanner clear. That scanner's comment says the engine,
+   e-motor and brake units refuse the physical request with 7F 14 22 when the engine is off but
+   take the functional one; unverified on the A90 (2026-12-14). It clears EVERY module's fault
+   memory, not only the DME's. HSFZ only: the MOST tunnel addresses one module. */
+struct functional_tally { int dme, dme_nrc, ok, refused; };
+
+static void tally_reply(void *ctx, unsigned module, const unsigned char *r, unsigned len) {
+    struct functional_tally *t=ctx;
+    const int ok = len>=1 && r[0]==0x54;
+    if (ok) ++t->ok; else ++t->refused;
+    if (module==0x12) {
+        t->dme = ok ? 1 : (len>=3 && r[0]==0x7f && r[1]==0x14) ? -2 : -1;
+        if (t->dme==-2) t->dme_nrc=r[2];
+    }
+}
+
+static int send_clear_all(struct diag_link *link, unsigned *negative, struct functional_tally *t) {
+    const unsigned char request[]={0x14,0xff,0xff,0xff};
+    int replies;
+    memset(t,0,sizeof *t);
+    if (diag_link_on_most(link) && !diag_link_switch_transport(link)) return -4;   /* no HSFZ route */
+    replies=diag_link_functional(link,0xdf,request,sizeof request,5000,20000,tally_reply,t);
+    if (replies<0) return -4;
+    if (t->dme==-2) *negative=(unsigned)t->dme_nrc;
+    return t->dme==1 ? 1 : t->dme==-2 ? -2 : -1;
+}
+
 static void fault_codes(struct diag_link *link, int clear, int trace) {
     unsigned char reply[4094];
     unsigned negative;
     unsigned supported_fault_status;
     int n, i, count=0, shown=0, full, extended=0, unconfirmed=0;
     if (!diag_link_up(link)) { puts("Diagnostic gateway unavailable"); return; }
-    if (clear) {
+    if (clear==2) {
+        struct functional_tally t;
+        n=send_clear_all(link,&negative,&t);
+        if (n==-4) { puts("Clear all needs the Ethernet route\nNothing was sent"); return; }
+        printf("All modules: %d cleared, %d refused\n",t.ok,t.refused);
+        if (n==-1) {   /* no DME reply: the request was sent, it may have run */
+            unconfirmed=1;
+            diag_link_drop(link);
+            if (!diag_link_up(link)) { puts("Clear unconfirmed\nRead codes before retrying"); return; }
+        } else if (n==-2) {
+            if (negative==0x22 || negative==0x83 || negative==0x88)
+                printf("Clear refused (NRC %02X)\nEngine off, ignition on, parked\n",negative);
+            else printf("Clear rejected by DME (NRC %02X)\n",negative);
+            return;
+        } else code_wait(350);
+    } else if (clear) {
         n=send_clear(link,reply,sizeof reply,&negative,&extended);
         if (n==session_refused) return;                       /* already reported */
         /* NRC 22 over the MOST tunnel while the Ethernet path is untried: upstream clears over
@@ -202,10 +245,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i],"--trace")) trace=1;
         else if (!strcmp(argv[i],"--codes") && !mode) mode=1;
         else if (!strcmp(argv[i],"--clear") && !mode) mode=2;
+        else if (!strcmp(argv[i],"--clear-all") && !mode) mode=3;
         else break;
     }
     if (i!=argc || !mode || (trace && mode!=1) || (transport==DIAG_HSFZ && !host)) {
-        fprintf(stderr,"Usage: %s [--host IPv4] [--transport auto|hsfz|most] [--port 6801] (--codes [--trace] | --clear)\n",argv[0]);
+        fprintf(stderr,"Usage: %s [--host IPv4] [--transport auto|hsfz|most] [--port 6801] (--codes [--trace] | --clear | --clear-all)\n",argv[0]);
         return 2;
     }
     diag_link_signals();
@@ -218,7 +262,7 @@ int main(int argc, char **argv) {
                                : "Could not reserve the diagnostics connection");
         return 0;
     }
-    fault_codes(&link,mode==2,trace);
+    fault_codes(&link,mode==3 ? 2 : mode==2,trace);
     result_done();
     diag_link_close(&link);
     return 0;

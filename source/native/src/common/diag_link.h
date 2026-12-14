@@ -56,6 +56,15 @@ int  diag_link_up(struct diag_link *);
 int  diag_link_request(struct diag_link *, unsigned ecu, const unsigned char *uds, unsigned n,
                        const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                        unsigned timeout_ms, unsigned *negative);
+/* Functional request over HSFZ only (the MOST tunnel addresses one module): one UDS request to the
+   functional address `target` (0xDF = every module, as a workshop tester clears), then every reply
+   from every module is passed to each(ctx, module, uds_reply, length) until idle_ms pass with none
+   (bounded by limit_ms). A module's 7F xx 78 (pending) is not passed on and extends its wait.
+   Returns the number of replies passed on, or -1 when HSFZ is unavailable or the send failed. */
+int  diag_link_functional(struct diag_link *, unsigned target, const unsigned char *uds, unsigned n,
+                          unsigned idle_ms, unsigned limit_ms,
+                          void (*each)(void *ctx, unsigned module, const unsigned char *reply, unsigned len),
+                          void *ctx);
 /* Tear the MOST tunnel down and bring it back up, clearing the lost latch. 1 when up again.
    A single unanswered target latches that flag, so without this every later request on the link
    returns -1 untried and reads as a silent module. */

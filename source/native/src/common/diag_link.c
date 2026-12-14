@@ -381,6 +381,51 @@ int diag_link_up(struct diag_link *l) {
     return 0;
 }
 
+/* ---- Functional requests (HSFZ). -------------------------------------------------------------- */
+
+static int bring_up(struct diag_link *l, int most);
+
+int diag_link_functional(struct diag_link *l, unsigned target, const unsigned char *uds, unsigned n,
+                         unsigned idle_ms, unsigned limit_ms,
+                         void (*each)(void *ctx, unsigned module, const unsigned char *reply, unsigned len),
+                         void *ctx) {
+    unsigned char request[48] = {0,0,0,0,0,1,0xf4,0};
+    unsigned char header[6], body[4096];
+    const uint64_t limit = bd_mono_ms() + limit_ms;
+    uint64_t idle;
+    int count = 0;
+    if (n > sizeof request - 8 || !n) return -1;
+    if (l->fd < 0 && !bring_up(l, 0)) return -1;
+    request[3] = (unsigned char)(n+2);
+    request[7] = (unsigned char)target;
+    memcpy(request+8, uds, n);
+    if (diag_hsfz_verbose) hsfz_dump("tx", 1, request+6, n+2);
+    if (!transfer(l->fd, request, 8+n, 1, limit)) return -1;
+    idle = bd_mono_ms() + idle_ms;
+    while (diag_running) {
+        uint32_t len;
+        unsigned ctrl;
+        const uint64_t deadline = idle < limit ? idle : limit;
+        if (!transfer(l->fd, header, 6, 0, deadline)) break;      /* quiet for idle_ms: done */
+        len = ((uint32_t)header[0]<<24)|((uint32_t)header[1]<<16)|((uint32_t)header[2]<<8)|header[3];
+        ctrl = ((unsigned)header[4]<<8)|header[5];
+        if (len > sizeof body || !transfer(l->fd, body, len, 0, limit)) break;
+        if (diag_hsfz_verbose) hsfz_dump("rx", ctrl, body, len);
+        if (ctrl == 0x12) {
+            unsigned char alive[8] = {0,0,0,2,0,0x13,0,0xf4};
+            if (!transfer(l->fd, alive, 8, 1, limit)) break;
+            continue;
+        }
+        if (ctrl != 1 || len < 3 || body[1] != 0xf4) continue;
+        l->hsfz_seen = 1; l->hsfz_mute = 0;
+        idle = bd_mono_ms() + idle_ms;
+        if (len == 5 && body[2] == 0x7f && body[3] == uds[0] && body[4] == 0x78) continue;
+        each(ctx, body[0], body+2, len-2);
+        ++count;
+    }
+    return count;
+}
+
 /* ---- Transport failover (DIAG_AUTO). -------------------------------------------------------- */
 
 static int hsfz_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
