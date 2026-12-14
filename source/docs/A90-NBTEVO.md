@@ -2904,6 +2904,20 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     `0x14b`-`0x14e` are mapped; key `0x139` -> datapool `0xed`). The HUD M-design chart states and event 129
     are compiled in, but their stock M-mode trigger is not wired. Whether event 129 can be raised another
     way (coding/variant, injected event) is open.
+  - **HMI event injection on the 008 bench (runs 36-37).** Chart event post function `0x2a5e7a` (r0 = event
+    number; ring of 1000 16-bit entries, write at `0x2a5ed6`, wakes the pump `0x2a5c72` on the first entry;
+    the first post at start-up is 0 = `SE_RESET`). Event names start at `0x00658ba6` (`SE_RESET`,
+    `SE_NOACTION`, then the `ev...` list; 1,630 names); by position `evHc_HudAGDesign` = 124,
+    `evHc_HudMDesign` = 129, `evHc_HudSelectionOn` = 131, `evShiftlights_Enable` = 1393,
+    `evShiftlights_On` = 1399 (matches Codex's event-table indices). Injection as HMIEmu's
+    `g30high_events.py`: stop at a function entry (a natural post, or the datapool setter `0x191178`, which
+    is called often), save registers and CPSR, call `0x2a5e7a(event)` returning to a breakpoint at
+    `0x2a5e78`, restore. Run 36: no natural post occurred within 20 s, so 129 was not injected; 1393 and
+    1399 were (the HMI then posted 1394 itself). Run 37 (plan 60 s after the HUD lit, rpm 6500, speed 80):
+    129, 1393 and 1399 all injected via the datapool-setter stop. Result: no visible change in the HUD
+    (speed, bars, low-fuel icon blinking on its own) or the instrument display (only needle motion); no
+    shift-light graphic. Whether the chart took the transitions (required/forbidden states of records
+    178/179) was not checked; posting the event alone does not switch the HUD to an M design on the bench.
   **Codex sport-HUD offline traces.** Reused the verified Toyota 008 application and rebuilt
   the standalone `00005ffe` asset image (SHA-256
   `2d03446a1522d1c68661097a825e8b5905eab67a527d0dbc39063370a6ad02d3`).
