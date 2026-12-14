@@ -2932,6 +2932,12 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     the power state `PWF_AbFahren` (with `PWF_AbWohnen`) and runs show action 396 (records 2295, 9531,
     9538, 9554, 9556); hide is action 395 (record 9547). The bench is not in `PWF_AbFahren`, consistent with
     no shift-light graphic in run 37. Which display shows the shift lights is not established.
+  - Run 38 (Codex's rpm bench check; speed 80 fixed, rpm 1000 -> 3500 -> 6500 on CAN `0F3`, 20 s each,
+    HUD lit): breakpoints at the tach handler `0x149f04`, HUD speed widget callback `0x23621e` and speed
+    publishers `0x2d1b54` / `0x2d1b74` saw **zero hits in every phase**; the rev-counter needle stayed at
+    rest and the HUD changed only by its own animation. HMIEmu's supra-mid notes say the same (engine
+    speed on `0F3` does not move the needle; also on g30-high). So the bench does not deliver rpm to the
+    HMI and cannot yet test an rpm -> HUD path; the speed callbacks did not fire because speed was constant.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
