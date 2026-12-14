@@ -1193,8 +1193,10 @@ closed.
 2026-12-05 from the EngineCodes plugin; the message “Clear refused (NRC 22). Park with ignition on
 and engine off.” was cut off on screen (“Par with igni…”). From `a90-v0720` after `c3332f4` the
 worker prints a short header and one short row (“Clear refused (NRC 22)” / “Engine off, ignition
-on, parked”); the other clear messages were split the same way. Whether the engine was running at
-the time is not recorded.
+on, parked”); the other clear messages were split the same way. The Dec 5 entry does not record
+engine state. On Dec 13 Henry reported that the refusal also occurs with the engine off. Engine
+running therefore cannot explain every refusal. The engine-off event's ignition state, diagnostic
+route/session, hub state, and installed build were not reported. The ECU precondition remains unknown.
 
 **EngineCodes code list (2026-12-05, `a90-v0720`, not yet on the car).** Henry asked for every
 code on one scrollable page instead of four rows and an options-menu “Next page”. The state now has
