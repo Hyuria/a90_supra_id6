@@ -2755,6 +2755,24 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     picture id `0x02000004`: all 35 messages ACKed; Fetch_HgResource sets HGB available = 1. Emulated
     screens: no new content (HUD start-up animation only; instrument guidance panel did not appear in
     this run's snapshots). Whether anything reads the type-2 bitmap: run 24.
+  - Run 24: RAM scan right after the accepted type-2 upload finds the payload only in receive buffers
+    (`0x00e9f...`, `0x00ea0...`) and the parse area (`0x00fc7...`); no persistent copy in the scanned
+    store ranges (`0x00e00000`-`0x011fffff`, `0x01000000`-`0x013fffff`, `0x02000000`-`0x027fffff`), unlike
+    the type-1 bitmap at `0x02054f4c`.
+  - Runs 25-26 (store function `0x2bc1b4` bp; store lookup `0x2c0144` bp armed after the type-2 upload,
+    logging keys with type byte 1 or 2): the store function runs once, for the type-1 upload only (writes
+    record `0x02054f2c`). The type-2 upload never goes through it. After the type-2 upload, no lookup of a
+    type-1 or type-2 key occurs in that container, including after our element references `0x02000004`.
+    So type 2 (presumably HgBitmapImage) has its own store and consumer, not the BitmapImage container.
+    (Run 25 lost the session: breakpoints in the lookup loop slowed the guest past the client's 2 s
+    presence-check timeout.)
+  - Run 27 (method-3 deserializer bp armed just before the type-2 upload, then a call trace): processing
+    path of a type-2 upload: method-3 caller `0x15e848` -> `0x1a9be2` -> handle's resource store via
+    `0x1a9886` (returns `0x02054818`) -> resource-add `0x2b9b26(store, rid 0x02000004, type 2, handle 0xC8)`
+    -> type check `0x2bb14c` (returns 1) -> lookup `0x2beec8` in container `0x02054a90` (vtable `+0x44`
+    lookup at `0x2b9b82`). So type 2 is added to the same container as type 1 but not through the type-1
+    store function `0x2bc1b4`. In this run the client timed out because the call trace stalled the guest
+    (the uploads arrived late; a later lookup of key `0x02000004` from `0x2b9b85` was seen at 235.7 s).
   Status: emulator traces show that the bitmap is stored and method 11 writes its resource ID into
   the maneuver model. The complete reference chain in runs 10–14 let the navigation aggregator read
   that ID and publish HGB availability. In run 16, after the HUD lit, the watched availability flag,
