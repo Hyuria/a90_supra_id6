@@ -2863,6 +2863,18 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     120 s in run 32, about 95 s in run 33 (snapshot interval 5 s); once up it stayed until the run ended.
     Run 33 also saw one B009 subscription refused, then accepted on the next offer.
 
+  - Run 34 (Codex checkpoints, observe only; music-card traffic): `0x1a8002` never fired. The display-sink
+    request was serialized once at `0x1a809c` (77 s; lr `0x1a7d99`, stack `0x1a7f1c`, `0x15d4d0`,
+    `0x175ebd`) with **selection 1**; capture action 649 (`0x2a7086`) followed at 78.4 s; the metadata
+    handler (`0x2b86fc`, `0x2b8734`) ran per received frame with an incrementing counter (`r2`). The
+    `0x1ee` callback `0x2b7ecc` fired once at boot (5.7 s); `0x2b8b9e` did not fire.
+  - Run 35 (selection forced to 0 at `0x1a809c`, `r1` 1 -> 0): the cluster's event 8001 then carried
+    **selection 0, 277×160** (the HUD size); our feed answered and sent plane-0 frames of 277×160. Result:
+    the cluster drew those frames in the **instrument display** video window (smaller card, same place);
+    the HUD output did not change. So the request's selection controls the size asked for, but on this
+    unit the captured video is composited only into the instrument display, consistent with Codex's
+    static H2 (HUD metadata branch present, no stock HUD composition path found). Getting the picture
+    into the HUD would need a different route than the stock high-guidance video window.
   **Codex H1/H2/M1/M2 offline traces (2026-12-13).** Re-decoded the hash-matched Toyota 008
   application and parsed the chart with HMIEmu `statechart.Chart` (10,052 transitions, 2,736
   states). Addresses below are Thumb execution VAs in `49800000.bin` (`file + 0x10000`).
