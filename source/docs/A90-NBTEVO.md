@@ -2763,15 +2763,17 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     logging keys with type byte 1 or 2): the store function runs once, for the type-1 upload only (writes
     record `0x02054f2c`). The type-2 upload never goes through it. After the type-2 upload, no lookup of a
     type-1 or type-2 key occurs in that container, including after our element references `0x02000004`.
-    So type 2 (presumably HgBitmapImage) has its own store and consumer, not the BitmapImage container.
+    These runs did not identify the type-2 store or consumer. Run 27 subsequently observed a type-2
+    lookup in the shared container during upload handling.
     (Run 25 lost the session: breakpoints in the lookup loop slowed the guest past the client's 2 s
     presence-check timeout.)
   - Run 27 (method-3 deserializer bp armed just before the type-2 upload, then a call trace): processing
     path of a type-2 upload: method-3 caller `0x15e848` -> `0x1a9be2` -> handle's resource store via
     `0x1a9886` (returns `0x02054818`) -> resource-add `0x2b9b26(store, rid 0x02000004, type 2, handle 0xC8)`
     -> type check `0x2bb14c` (returns 1) -> lookup `0x2beec8` in container `0x02054a90` (vtable `+0x44`
-    lookup at `0x2b9b82`). So type 2 is added to the same container as type 1 but not through the type-1
-    store function `0x2bc1b4`. In this run the client timed out because the call trace stalled the guest
+    lookup at `0x2b9b82`). This confirms that the type-2 upload path queries the shared container.
+    The lookup alone leaves successful insertion, the record creator, pixel storage, and the display
+    consumer unverified. In this run the client timed out because the call trace stalled the guest
     (the uploads arrived late; a later lookup of key `0x02000004` from `0x2b9b85` was seen at 235.7 s).
   Status: emulator traces show that the bitmap is stored and method 11 writes its resource ID into
   the maneuver model. The complete reference chain in runs 10–14 let the navigation aggregator read
@@ -2787,6 +2789,39 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   Caveat: CPU watchpoints see only
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
+
+  **Codex T-014 C1–C3 static cross-check (2026-12-13).** Independently expanded Toyota ISTA
+  `swfl_00005ffc.bin.008_000_000` using `swfl_unpack.py` and `norboot_unpack.py`. SHA-256 of the
+  decoded `49800000.bin` is `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`,
+  matching the reported running bench's base image. Capstone 5.0.3 Thumb disassembly uses
+  `file offset = execution VA - 0x10000`. These are static results for this base image.
+
+  - **C1, type-2 record.** `0x2b9b26` checks the resource type and ID and returns status. At
+    `0x1a9c0e` the caller requests a record through `0x2b9f60` and the container vtable's `+0x5c`
+    entry. Type 2 dispatches through `0x2bf07c` to `0x2bfa72`, which finds a matching occupied
+    record or an available slot in an inline pool of five records at `container + 0xC85E8`,
+    stride `0x20`, with occupancy bytes at `pool + 0xA0`. `0x2bc4a6` writes the ID/type at
+    record `+0x00/+0x04`; its type-2 branch calls `0x2bc0c0` and `0x2bc240`. The first copies
+    a vector to record `+0x0c` with a count at `+0x0c`, capacity at `+0x10`, and at most two
+    16-bit values starting at `+0x14`. The second copies two 32-bit fields to `+0x18/+0x1c`.
+    The meanings of those fields and any graphics-side transfer remain unverified. This branch
+    has no bulk RLE copy comparable to type 1 at `0x2bc1b4`. On the success path, `0x2b9f88`
+    dispatches through vtable `+0x54` to `0x2bf18a`, then `0x2bfc0c` for type 2, which marks
+    occupancy at `0x2bfc30`; `0x2bf1dc` calls the index update. A dynamic type-2 run should check
+    the copy return, occupancy write and index update before treating an ACK as a stored record.
+  - **C2, consumer.** `Fetch_HgResource` (`0x2b6916`) reads a type-10 element's picture ID
+    at `+0x14`, checks it against `0xFFFFFFFF`, and writes a Boolean at NaviState `+0x7c`.
+    It performs no resource lookup. `0x2beece` can retrieve a record by ID and type through
+    the shared index, but the two direct branches to it identified in the Thumb image pass
+    type 1 or type 3. Indirect callers and the type-2 display reader remain open. A watch on
+    the committed type-2 record in a run with a stable guidance panel can identify the reader.
+  - **C3, panel comparison.** `UpdateGuidingStep` (`0x2b6220`) uses mode `+0x24`, distance
+    fields `+0x38/+0x40`, and thresholds at `+0x58` onwards to select the step at `+0x2c`.
+    At `0x2b6330` a set HGB flag bypasses the fallback to a lower step. Thus the HGB flag is
+    neither a bitmap fetch nor proof the panel is active. Run 21 changed the element and
+    description from run 19, and the reported run-23 HGB value alone cannot account for panel
+    visibility. The cause remains open pending a same-transport replay with a fixed graph,
+    matched capture timing, and a comparison of the guiding step plus panel visibility.
 
   **B00E resource scope.** Fourteen retained B00E create replies advertise type-1 RLE32
   bitmap support through config variant 33, with 128×128 advertised maximum, plus text
