@@ -2785,8 +2785,9 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   the instrument display: the HGB flag is read inside UpdateGuidingStep, which needs a distance model
   (guiding step >= 13). With the factory template graph (run 19) the guidance panel shows from our own
   client and our element is flagged HGB-available, but no bitmap is drawn in the maneuver slot. Run 20:
-  the renderer never fetches the type-1 bitmap. Run 21: the create reply also advertises resource type 2
-  (320×320), likely the high-guidance bitmap; run 23 uploads one over TCP and points our element at it.
+  no renderer read of the watched type-1 bitmap was observed. Run 21: the create reply also advertises
+  resource type 2 (320×320). Run 23 tried it with a bitmap payload over TCP, before its video format
+  was identified.
   Runs 28-30: type 2 is the picture-in-picture video resource; with the factory video path (type-2
   set-resource, element high-guidance field, B009 display sink, video frames) our own picture is drawn
   in the emulated instrument display (run 30). Whether the HUD (selection 0) can be selected remains open.
