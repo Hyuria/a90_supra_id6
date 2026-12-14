@@ -2892,6 +2892,18 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     header and is mostly zero padding in its expanded representation. The identified bitmap
     asset catalogue is in the separate `00005ffe` image.
 
+  - **M-mode -> HUD path is cut on this firmware (static, Claude 2026-12-13).** Henry: on BMW M cars
+    the HUD M design is selected by choosing an M mode (M button, or M1/M2 presets). The 008 application
+    has the matching receive handlers: `0x14e4e2` reads Rumba frame `0x5a` signal 5
+    (`ST_MDRV_2_DISP_HUD`, via `0x13ea94`), stores it as internal signal key `0x145` (`0x1427b8`), looks
+    the key up in the signal->datapool table and writes the mapped datapool via `0x191178`; if the key has
+    no entry it logs "Missing signal mapping from Rumba -> HMI: ..." (adr at `0x14e528`). The table is
+    static: lookup `0x3fdc66` scans 244 `(datapool id, key)` pairs at `0x00b1da24` (keys `0x34`-`0x162`).
+    **Keys `0x145` (`ST_MDRV_2_DISP_HUD`), `0x144` (`ST_MDRV_2`) and `0x13d` (`CTR_DISP_MDRV_3`) have no
+    entry**, so these CAN inputs never reach the HMI on this Supra build (neighbours such as `0x147`,
+    `0x14b`-`0x14e` are mapped; key `0x139` -> datapool `0xed`). The HUD M-design chart states and event 129
+    are compiled in, but their stock M-mode trigger is not wired. Whether event 129 can be raised another
+    way (coding/variant, injected event) is open.
   **Codex sport-HUD offline traces.** Reused the verified Toyota 008 application and rebuilt
   the standalone `00005ffe` asset image (SHA-256
   `2d03446a1522d1c68661097a825e8b5905eab67a527d0dbc39063370a6ad02d3`).
