@@ -2875,6 +2875,21 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     unit the captured video is composited only into the instrument display, consistent with Codex's
     static H2 (HUD metadata branch present, no stock HUD composition path found). Getting the picture
     into the HUD would need a different route than the stock high-guidance video window.
+  - **Goal restated by Henry (2026-12-13 22:51 ET): completely overwrite the HUD and show a sport tach
+    like the G8X M cars.** Static string leads in the 008 application `49800000.bin` (execution VAs):
+    `imgview` / `imgviewHUD` (command names at `0x004940e0` / `0x004940f0`; messages at `0x00154e64`-
+    `0x00155264`: argument count check, image decompression, window creation, "Image Display Failed")
+    - a built-in image viewer with a HUD variant; HUD framebuffer layers `fbhandle_hudLayer_t` /
+    `fbhandle_hudBgLayer_t` (`0x0015613c`-`0x001566a8`); HUD controller states
+    `TS_HudControl.r.HC.Design.AG` / `.Design.MDesign` (`0x00662f39` / `0x00662f56`), event
+    `evHc_HudMDesign` (`0x00649633`), `TS_HudControl.r.HC.MStartUp.StartUp.r.AG` / `.r.MSport`
+    (`0x0067434f` / `0x00674378`), `TS_HudControl.r.HC.HudSelection.HS.Navi.On/Off`; a `Shiftlights`
+    widget with its own state machines (`WS_Shiftlights`, `Logic_Shiftlights`, `RM_Shiftlights`,
+    `HmiShiftlights_ReqShow/Hide`, `Cdam_node_donut`); signal mapping names
+    `IF_SR_UCV_HMIGAUGEVALUES_TACHOMETER`, `IF_SR_DFE_VARIANTE_TACHODIGITAL`. Not yet known: whether
+    the HUD M design has its own scene/graphics in this firmware's asset package and what selects it.
+    The asset package `boot/4A450000.bin` (37 MB, header name `ProjectBMW_35up.VASHMI`) is a filesystem
+    with compressed contents; no readable HUD names without unpacking.
   **Codex H1/H2/M1/M2 offline traces (2026-12-13).** Re-decoded the hash-matched Toyota 008
   application and parsed the chart with HMIEmu `statechart.Chart` (10,052 transitions, 2,736
   states). Addresses below are Thumb execution VAs in `49800000.bin` (`file + 0x10000`).
