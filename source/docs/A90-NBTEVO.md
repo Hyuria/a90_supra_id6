@@ -2932,6 +2932,32 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     the power state `PWF_AbFahren` (with `PWF_AbWohnen`) and runs show action 396 (records 2295, 9531,
     9538, 9554, 9556); hide is action 395 (record 9547). The bench is not in `PWF_AbFahren`, consistent with
     no shift-light graphic in run 37. Which display shows the shift lights is not established.
+  **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
+  Toyota 008 application, using Thumb execution addresses.
+  - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
+    The parser at `0x236294` reads a 16-bit value at payload start and digit/unit attributes,
+    including bytes `+6` through `+10`. The `HmiApplCurrentSpeed_SpeedDigitalCbk` producer
+    publishes `0x2b5` at `0x2d1b54` / `0x2d1b74`. The consumer redraws via `0x23625c` and
+    uses value thresholds at `0x2362f8` for digit visibility. This is the speed widget's formatter.
+    Separately, the tachometer Rumba handler at `0x149f04` decodes a 16-bit value, looks up key
+    `0xdf`, and publishes it through `0x191178` on a mapping hit. Local table `0x00b1da24`,
+    244 `(datapool, key)` pairs, maps `0xdf` to `0x116`. The adjacent missing-map message is an
+    error branch, and the key is present. The same table has no entries for `0x145/0x144/0x13d`.
+    No verified consumer connects `0x116` to HUD digits, and no HUD gear consumer is established.
+  - **R2, layers.** Driver code at `0x155f40` / `0x155f7a` references separate HUD foreground
+    and background handles. Cleanup diagnostics at `0x1565d8` / `0x15661e` reference those
+    layers again. Chart actions `301/302` toggle FrameHUD widget index `7` and `395/396`
+    toggle Shiftlights index `0x82` through `0x2a8fe4`. These establish widget visibility
+    and layer handling. They do not identify a final compositor binding for a custom texture.
+  - **R1.** Event `1663` reaches the MSport startup substate in record `1678`. A scan of every
+    chart transition's raise list found no emitter of `1663`; the external event producer remains
+    unknown. This is independent of event `129` and its MDesign latch.
+  - **R3.** The retained HMIEmu Supra-mid notes document a 480×240, 18-bit warped HUD image
+    and a type-2 function-processor projector driver that communicates on the second remote
+    link and reaches display-on after initialization. Their explicit two-channel LVDS result
+    is for the 1280×480 instrument panel. The projector's physical pixel transport, pinout,
+    and suitability for an inline hardware source are unverified.
+
   **Codex sport-HUD offline traces.** Reused the verified Toyota 008 application and rebuilt
   the standalone `00005ffe` asset image (SHA-256
   `2d03446a1522d1c68661097a825e8b5905eab67a527d0dbc39063370a6ad02d3`).
