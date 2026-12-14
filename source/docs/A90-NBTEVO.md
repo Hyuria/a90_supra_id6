@@ -2948,6 +2948,20 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     ignition on plus `engine_state=2`. The recorded run does not establish whether the function
     processor accepted `0F3`, emitted `0x30`, or requires another input. Compare the actual
     bench CAN bytes and the FP-to-graphics traffic, using a changing-speed phase to verify the trace.
+  - **Run 39: rpm reaches the HMI with vehicle state 12 (first moving rev counter on the bench).** Own
+    CAN sender using HMIEmu's encoder (`hmiemu.probe.Message`: counters and CRC as controls.json),
+    messages 510, 03C, 380, 1A1, 0F3 (`engine_state` 2). Phase 1 (03C `vehicle_state` 10, speed toggling
+    50/90 every 5 s, rpm 1000): positive control OK - speed publisher `0x2d1b74` (r1 = datapool
+    `0x2b5`, lr `0x1aa713`) and HUD speed widget callback `0x23621e` (lr `0x236e9d`) fire; the Rumba
+    getter `0x13eaa0` reads selector `0x30` signal 0 (lr `0x149cd9`). Phase 2 (`vehicle_state` 12, speed 80,
+    rpm 3500): same hits; no tach handler hit within 25 s. Phase 3 (`vehicle_state` 12, rpm 6500):
+    **tach handler `0x149f04` fires** and reads selector `0x30` signal 1 (lr `0x149f13`); the instrument
+    display's needle sweeps to about 6.5k with its grey sweep band and the lower field changes to trip /
+    odometer ("READY" text remains). The HUD shows only its speed and bars; no rpm element appears.
+    Bytes sent (first frame per phase): 03C `2900000000010a00` (state 10) / `9c00000000010c00` (state 12);
+    0F3 `1940062000000000` (1000), `09e0152000000000` (3500), `a2a0282000000000` (6500); 1A1
+    `0000001401` (80 km/h). Whether state 12 or the time after the switch (tach hit about 10 s into phase 3)
+    is the condition was not separated.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
