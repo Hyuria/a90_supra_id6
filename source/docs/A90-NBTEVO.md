@@ -2842,6 +2842,15 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     (HUD) and what controls it (coding "navigation in the HUD", HMIEmu's note that this HMI has no
     `TS_Navi_Switch`), and the car-side video link (the cluster variant `IC_MID-BO_G4-IC-APIX_HUD`
     receives the head unit's video over APIX).
+  - Run 31 (music-player content in the same window): run-30 path, our renderer draws a 460×237
+    music card (generated placeholder art, title, artist, album, progress bar with elapsed/remaining
+    time), sent twice a second; template road texts (method 3) and distance texts (method 10, type 29)
+    replaced by same-length spaces. The window appeared within 5 s of the graph and stayed for the whole
+    120 s; the progress bar updates live (0:06 -> 1:05 between snapshots); no street name. Remaining
+    overlays: the distance unit "ft" and the orange distance bar at the window's right edge. The visible
+    window is about 407 px wide (x 836-1243) and 218 px high (y 126-344), so the right ~50 px of a 460-px
+    card are hidden. Candidates (untested): the type-29 distance model's bar byte (255 = hidden, per the
+    nbtevo writer) and its unit byte.
   **Codex T-014 C1–C3 static cross-check (2026-12-13).** Independently expanded Toyota ISTA
   `swfl_00005ffc.bin.008_000_000` using `swfl_unpack.py` and `norboot_unpack.py`. SHA-256 of the
   decoded `49800000.bin` is `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`,
