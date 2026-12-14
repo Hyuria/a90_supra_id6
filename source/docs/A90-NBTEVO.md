@@ -2790,6 +2790,18 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
 
+  - Run 28 (Codex's C1 checkpoints, TCP session, template graph, type-10 element -> picture id
+    `0x02000004`; breakpoints only, armed just before the type-2 upload): `0x1a9c12` record pointer
+    `0x0211d078`; `0x1a9c26` copy result 0; `0x2bfc30` occupancy byte `0x0211d118` set to 1; `0x2bf1dc`
+    index update on container `0x02054a90` (record `0x0211d078`). So the type-2 upload is **committed**.
+    Record content at commit and at run end: `+0x00` id `0x02000004`, `+0x04` type 2, `+0x08`
+    `0x0061be48`, `+0x0c` vector count **0**, `+0x10` capacity 2, `+0x14`-`+0x1f` all zero. Our 12,488-byte
+    RLE32 payload is not in the record (consistent with Codex's static finding that the type-2 branch has
+    no bulk copy); the count 0 suggests our body did not match the type-2 field layout. Read-watches on
+    record `+0x00/+0x14/+0x18`: zero reads in 40 s. NaviState at graph end and at run end: `+0x24` = 2,
+    `+0x2c` (guiding step) = 13, `+0x38` = 4132.0, `+0x40` = 3952.0 (doubles), `+0x7c` = 1. Instrument
+    guidance panel: not visible in this run's snapshots.
+
   **Codex T-014 C1–C3 static cross-check (2026-12-13).** Independently expanded Toyota ISTA
   `swfl_00005ffc.bin.008_000_000` using `swfl_unpack.py` and `norboot_unpack.py`. SHA-256 of the
   decoded `49800000.bin` is `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`,
