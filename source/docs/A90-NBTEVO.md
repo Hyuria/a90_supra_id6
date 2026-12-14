@@ -1198,6 +1198,34 @@ engine state. On Dec 13 Henry reported that the refusal also occurs with the eng
 running therefore cannot explain every refusal. The engine-off event's ignition state, diagnostic
 route/session, hub state, and installed build were not reported. The ECU precondition remains unknown.
 
+**Clear analysis, 2026-12-14 (code and host fixtures; nothing run on the car).**
+- What the app sends (`engine_codes_worker.c`): physical only, `14 FF FF FF` to `0x12`. NRC 21 → one
+  retry after 350 ms; NRC 22/31/7E/7F → `10 03`, clear again, `10 01`; NRC 22 on MOST → close the
+  session there and try once over HSFZ if the gateway answers TesterPresent. It never sends a
+  functional (all-module) clear.
+- The DME sees a different tester per route: MOST tunnel (gateway routine `0x0F0B`, instance 06.F0)
+  carries source `0x63`; HSFZ carries source `0xF4`. Which route each refusal came on was not recorded,
+  and on this car HSFZ (`169.254.34.18`) is sometimes silent, so the HSFZ retry may never have run.
+- Lead (unverified on NBT EVO / A90): idrive7-apps `apps/dtc_scanner/main.js` (around lines 425–430)
+  first sends one functional `14 FF FF FF` to all units, with the comment that the engine, e-motor and
+  brake units answer the physical request with `7F 14 22` when the engine is off but accept the
+  functional one; it falls back to the physical clear per unit. That is iDrive 7 transport.
+- Built for testing on fork branch `engine-clear-functional` (`fd5ba92`, not merged, not in the plugin):
+  `diag_link_functional()` (HSFZ target `0xDF`, all replies until 5 s idle, 20 s cap) and worker
+  `--clear-all` (sent once, per-module tally, DME reply decides). HSFZ only: the tunnel addresses one
+  module. It erases every module's fault memory, not only the DME's. Host tests: accepted, DME
+  refusal, no DME reply → unconfirmed; full `make test` passes.
+- Open, car only: two separate variables — addressing (physical vs functional) and route/source
+  (MOST `0x63` vs HSFZ `0xF4`). Change one at a time, with engine off and ignition on, and record the route.
+- Upstream iDriveDeck 0.7.20 (`ce31e12`) changes the read (`19 02 AF` → `19 02 0C` on NRC 31), the
+  clear timeout (3500 ms), the MOST reply ECU check and the `10 03` retry, but still clears physically
+  only. Not merged into `a90-v0720`.
+- Web reports (subagent search 2026-12-14, not re-checked here): iDriveDeck issue #153 is the only public
+  `NBTevo_T20454I` report — installer passed, Apps menu opened, launching any app restarted the head unit
+  (open). Other T23235J Supras had their HSFZ gateway at `169.254.86.23` (#37) and `169.254.80.48`
+  (#250). On supramkv, one user made installed apps load by setting REMOTE_HMI, A4A and A4A_REMOTE_APS
+  active in the 3000 HMI coding (posts #44–45).
+
 **EngineCodes code list (2026-12-05, `a90-v0720`, not yet on the car).** Henry asked for every
 code on one scrollable page instead of four rows and an options-menu “Next page”. The state now has
 one `<list>` (component 325) on a Richtext `raListModel` 85: one row per code (`123456   Active`)
@@ -2982,12 +3010,50 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
     `0x17e638`, creates the HUD window with `0x155690(1)` and shows it with `0x156214(1, image)`. Called on
     the live bench via GDB (HUD lit, normal HMI running): serial log `[PROD_TEST] INFO imgviewHUD:
     '480x240_TestHUD_red'` then `[PROD_TEST] ERROR imgviewHUD: No window was created!`; HUD unchanged.
-    Window creation (`0x1556ca` -> HUD branch `0x1557f0`) refuses when the flag read at `0x155832` is set,
-    apparently while the normal HMI owns the HUD (unverified); semaphore name `ProdTest_Sem`. So the stock
-    production-test path shows only built-in images and only outside normal HMI operation: not a live
-    full-HUD route. It does show that the graphics unit has a native full-frame (480×240) HUD window path,
-    separate from the Candera scene, that patched code could use. HMIEmu's HUD screenshots are built from
-    GPU resolves (`vivrender.py`), so a 2D/layer window would not necessarily appear in `hud.png`.
+    Static follow-up: the HUD branch has two early state checks, plus a separate native window
+    creation result; `0x155832` is an early-path join, and the wrapper reports the same error on
+    nonzero start result. Run 42 alone does not identify which branch fired or prove that normal
+    HMI ownership is the cause. The viewer selects built-in images and no external pixel input
+    was found. HMIEmu's `hud.png` is derived from GPU resolves (`vivrender.py`); a separate layer
+    would need an output capture that includes that layer before asserting optical composition.
+
+  **Codex full-HUD alternatives review (2026-12-14).** Independently rechecked road-image
+  disassembly in the hash-matched Toyota 008 app. `0x2dbf5e` and `0x2dbf8a` narrow dimensions
+  from halfwords to bytes; the widget additionally checks total width and row height at
+  `0x267ff4` and `0x26804a`. The upstream positive control is 150×36, while a 204×132 image
+  reached the consumer's road-image state byte-for-byte and rendered no custom HUD pixels.
+  A separate-entry 64×36 tile showed on the reference windshield. This supports additional
+  **horizontal** layout work on that reference, with no evidence of arbitrary vertical placement.
+  [Road image limits](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-ROAD-IMAGE-LIMITS-2026-11-30.md)
+  [Separate-entry live result](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/DESTINATION-SURFACE-LIVE-2026-11-20.md).
+
+  Upstream tested full-size uploads before and after factory TestBmp replacement. Uploads
+  were accepted, while the resolved TestBmp provider remained tied to a compiled name and its
+  factory pixels. The tried stock combination does not bridge external numeric resources to
+  the full-area consumer. The initialized Supra loader comparison found no supported runtime
+  activation route in its observed namespace. These tests exclude specific mechanisms, not
+  every possible stock interface. [Full-area rebind](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-EXTERNAL-FULLAREA-REBIND-2026-12-02.md)
+  [Loader comparison](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/V3-NONFLASH-ACTIVATION-2026-12-04.md).
+
+  Toyota ISTA `swfl_00005ffc.xml.008_000_000:9,61–67` directly identifies the application
+  SWFL itself as signed (RSA-1536/SHA-256). That establishes package provenance and scope, not
+  where a physical cluster checks it, a boot-ROM fuse state, or acceptance of modified code.
+  Keep the modified-emulator renderer as an offline visual reference. A factory-projector
+  hardware route remains a distinct research possibility only if the pixel transport and
+  coexistence with factory warnings can be demonstrated independently of the control link.
+
+  **Original sport-tach renderer fixture (Codex, 2026-12-14).** Private local work at
+  `_install_work/full-hud-tach/`. `render.py` renders synthetic RPM into 408×132 RGBA and
+  centers it at `(36,54)` in a 480×240 raster for bench comparison, with optional independently
+  fresh gear and a shift cue. The offset and 6,500-RPM cue threshold are fixture choices, not
+  vehicle calibration. Loss of fresh RPM or an affirmative factory-clear state yields a
+  transparent custom frame. `capture-pattern-raster.png` marks all four corners of the content
+  and is asymmetric so an observed raster can reveal orientation and clipping. `verify_capture.py`
+  checks the complete unwarped RGB output against a known overlay plus retained baseline and
+  detects changes outside the overlay. Fourteen host checks passed, including rejection of a
+  missing overlay, a changed factory-region pixel, stale/future RPM and unknown factory priority.
+  Twelve PNG identities and dimensions are recorded in `frames/frames.json`. Host-only evidence;
+  there is no verified live renderer admission, projector placement, or factory handoff on the car.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
