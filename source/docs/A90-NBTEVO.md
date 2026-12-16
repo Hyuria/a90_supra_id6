@@ -2361,6 +2361,103 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   present, leaving only the unverified possibility that the cluster does not enforce it at boot —
   an empirical hardware question, not a psdzdata one.
 
+  **Root-of-trust identified — i.MX6 HAB (Claude, static read of the decoded 008 flash, 2026-12-15).**
+  This resolves layer (5) above from "probably hardware" to evidence-backed. All from the decoded
+  images (no car, no ROM dump, no bypass attempted):
+  - **SoC = NXP/Freescale i.MX6, Vivante GC2000 GPU.** Kernel `40800000.bin` carries `i.MX`,
+    `Freescale`, `GC2000`, `Vivante`; the HMIEmu QEMU board for this family (`boards/qemu/minidig.c`,
+    sibling cluster IC_MID-G3_5) is built on QEMU's i.MX6 sabrelite (`#include hw/arm/fsl-imx6.h`).
+    The vehicle's cluster is IC_MID-BO_G4, same i.MX6 graphics-unit family.
+  - **Secure boot = i.MX6 HAB.** `nor.bin` holds HAB structures: IVT tag `D1 00 20 4x` (Image Vector
+    Table), a `D4` CSF (Command Sequence File) block, and `HAB`/`SRK` strings. HAB lives in the i.MX6
+    on-chip boot ROM (mask ROM, not in NOR, not modifiable) and verifies the image's CSF signature
+    against the SRK whose SHA-256 hash is burned into OTP/eFuse (kernel references `eFuse`/`OTP`/`fuse`).
+  - **No pre-boot verifier in NOR.** The flash region before the signed container
+    (`0xDC320000`–`0xDC580000`, 2.4 MB) is near-zero entropy (0.44): fill plus HUD asset-name tables,
+    no reset vector, no SHA-256 constants, no RSA exponent. The signed NORboot container begins exactly
+    at `0xDC580000` (`nor.bin`+0x260000, magic `NORboot`, declares kernel `0x40800000`; entropy 7.17).
+    So nothing in NOR authenticates the container — the authenticator is upstream in the boot ROM.
+  - The RSA-1536/SHA-256 verifier that IS in the image (kernel: RSA exponent 65537 near
+    `0x30240`/`0x3127c`/`0x3176c`; SHA-256 K-table in `k_image`) is downstream software — it verifies
+    units presented at diagnostic flash-programming time and chain sub-images, and cannot be the
+    cold-boot root for the container it lives in.
+  **Verdict (feasibility, not a how-to):** modifying `5ffc` and booting it on the real cluster is a
+  dead end. A changed byte breaks its segment hash; HAB in ROM rejects it at boot; re-signing needs
+  the private key matching the OTP-fused SRK hash (BMW's, not in psdzdata). "Patch the bootloader"
+  does not apply — the container cannot authenticate itself and the authenticator is mask ROM gated
+  by OTP, neither modifiable.
+  **Single remaining unknown, hardware-only:** whether the i.MX6 `SEC_CONFIG` fuse is blown "closed"
+  on this specific cluster. Closed → ROM enforces HAB (the production case, effectively certain for an
+  automotive cluster). Open → ROM runs HAB but does not reject on failure. Not readable from these
+  images; it is a hardware read at the car (HAB status via the ROM's OCOTP), deferred until Henry is
+  at the car. **Caveat:** the boot ROM itself is not in these images; its enforcing role is inferred
+  from the HAB structures + the empty pre-container region + the i.MX6 part ID, not observed directly.
+  No HAB-bypass work was done or implied; the standing KB decision holds — do not modify the real
+  cluster firmware (it drives the gauges/telltales; a failed flash can brick it).
+
+  **G29 Z4 / G8X M View cross-flash assessment (Codex, 2026-12-14).** Toyota
+  specifies an 8.8-inch Supra gauge cluster. BMW's G29 training manual describes a
+  12.3-inch cluster and identifies ID7 as the operating concept used with its Head Unit
+  High 3. This verifies that the documented complete cluster assemblies differ in
+  display specification. Shared PCB or controller hardware remains unverified.
+  BMW describes the early G80/G82 M View as an M Mode feature spanning the cluster
+  and HUD. SPORT already selects the M tach, shift lights, speed and gear. TRACK
+  also selects M View and changes other vehicle systems. A Z4 software load would
+  leave a separate compatibility question for G8X M View. The local Toyota ISTA
+  `psdzdata/mainseries` contains S18T only. No matching three-car hardware IDs
+  (HWEL), bootloaders (BTLD), graphics applications (SWFL), or cross-flash
+  verification were established. The Supra 008's compiled M-design state and
+  missing stock trigger mappings are documented below and do not establish working
+  M View. A read-only comparison of exact cluster and HUD part/revision IDs and
+  matching software inventories would be the first hardware compatibility check.
+  [Toyota Supra specs](https://pressroom.toyota.com/2020-supra-product-supra/)
+  [BMW G29 training manual, Displays and Operation](https://bmwtechinfo.bmwgroup.com/tech_training_manual/ST1834%20G29%20Complete%20Vehicle.pdf#page=149)
+  [BMW G80/G82 M Mode](https://www.press.bmwgroup.com/canada/article/detail/T0317595EN/the-new-bmw-m3-sedan-and-bmw-m3-competition-sedan-the-new-bmw-m4-coup%C3%A9-and-bmw-m4-competition-coup%C3%A9).
+
+  **Read-only identification evidence.** With the car connected, Toyota ISTA's
+  vehicle test and ECU Identification view can provide the available cluster and
+  HUD identification fields. Collect any separate HUD entry only if it is present.
+  For a compatible E-Sys session, use Expert Mode → Coding → SVT Actual →
+  Read (ECU) → Save to obtain the as-installed unit inventory. Collect full
+  HWEL/BTLD/SWFL IDs and versions, model and build date, HUD option, and current
+  integration level if available. An OEM parts lookup or an accessible unit label
+  can provide a projector part number when there is no separate HUD row. Keep VINs
+  and serials out of shared extracts. Request the same read-only evidence from a
+  G29 with a factory HUD and an early G80/G82 with iDrive 7 and working M View.
+  [ISTA manual, ECU functions](https://www.manualzz.com/doc/6747100/bmw-ista-user-s-manual?lang=uk)
+  [E-Sys manual, SVT Actual](https://bimmerguide.de/wp-content/uploads/2022/10/E-Sys_Manual_V22_06_ENG.pdf#page=22).
+
+  **Offline BMW/Toyota cluster catalogue comparison (Codex, 2026-12-14).** A separate
+  BMW ISTA install at `C:\EC-APPS\ISTA\PSdZ\data\psdzdata` has S18A KIS
+  `000_024_147`. BMW service bulletin 62 03 21 groups G29, G80 and G82 under
+  S18A for its 2021 HUD software fix. A read-only HSQL query of the BMW catalogue
+  and Toyota S18T KIS `000_005_143` joined `BORDNETZTEILNEHMER`,
+  `TECHNISCHEVERWENDUNG` and `TECHNISCHEEINHEIT` at cluster diagnostic
+  address 96 (0x60). Toyota's sole matching cluster family is
+  `IC_MID-BO_G4-IC`. Its catalogue hardware IDs (WERT 1) are
+  `0000476C`, `0000476D` and `0000476E`. Its bootloader (WERT 6) is
+  `00005AB0`, and the application/data entries (WERT 8) are
+  `00005FFB` through `00005FFE`, all with an `008_000_000` entry.
+  The BMW catalogue has five cluster families at that address. Exact ID
+  intersections were empty in all three classes. This is catalogue evidence
+  against treating a direct donor flash as compatible. The query does not
+  identify installed donor or Supra revisions, compare physical PCBs, or
+  establish whether a projector is shared. Private reproduction files and
+  output are in `_install_work/full-hud-tach/kis-cluster-compare/`.
+  [BMW service bulletin 62 03 21](https://static.nhtsa.gov/odi/tsbs/2021/MC-10202474-9999.pdf#page=1).
+
+  **008 TestBmp assets within a signed SWFL segment (Codex, 2026-12-14).**
+  `audit_named_asset_spans.py` maps catalogue records 5c and 5d from the
+  pinned flat `5ffe.bin` to target addresses using the 008 Toyota ISTA manifest.
+  Both are inside `SignatureSegment2` (`D9900000–D99FFFFF`), declared
+  RSA-1536/SHA-256 in `swfl_00005ffe.xml.008_000_000:61–67,78–80`.
+  The full-HUD sport fixture changed 24,108 bytes in 5c's record and 31,804 in
+  5d's record. Those changes are within the declared signing coverage even
+  though they are artwork. The emulator's rebuilt NAND CRC and ECC are a
+  different integrity mechanism. This audit reads the signed spans and bytes.
+  The physical signature verification path and enforcement point were untested.
+  Private JSON: `/opt/a90-hud/named-assets.1vcSfk/5ffe-signed-spans.json`.
+
   **Active strategy for full-HUD takeover (T-014, 2026-12-09, Henry's directive to treat no wall
   as final).** Route AROUND the signed-firmware gate rather than through it — we do not forge
   signatures. Treat the cluster's stock, signed, already-running software as a display SINK:
@@ -3174,6 +3271,24 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   injected replay results are in `scene-trace.cQ41xw` and `scene-wipe-intermediate.UjS8uv`
   under the bench root.
 
+  **Matched-model withdrawal replay (Codex, 2026-12-15).** Replayed the same GPU
+  spool with the 512×128 + 128 direct clear modeled as 512×256 consistently on the
+  observed HUD intermediate `0x13f10000`. Register reconstruction ties the clear
+  to draws 1605–1611, the copy to `0x13e9ce80`, and the final pass to the
+  distinct `0x13e11280` surface. Both software replays resolved 135 HUD frames
+  with zero draw exceptions. Comparing factory resolve 131 with post-STOP resolve
+  135 gave 11,757 changed RGB pixels in the original software model and zero
+  in the expanded-clear model (132 matching clears). However, the expanded-clear
+  factory reference itself already lacked the same 2,647 upper-area pixels,
+  including the fuel warning, relative to the original factory reference. The
+  upper area was black in both expanded-clear comparison frames. Thus this
+  control verifies same-model removal of the test image. Factory warning
+  preservation and the physical GPU's clear behavior remain unverified.
+  For warning preservation the next comparison needs a freshly requested warning
+  in both the factory-only and custom-scene sequences, with frame timing checked.
+  Reports and compared PNGs are under `/opt/a90-hud/scene-clear-compare.6Kje5e`
+  in A90HudBench (`control` and `model-v2`). No firmware or archived spool changed.
+
   **Factory redraw input checks (Codex, 2026-12-14).** The same pinned 008 fixture ran
   `asset_scene.py --blank-before-stop --factory-refresh`. Stock controls provided full
   30 and 80 km/h reference frames before TestBmp. After verified black and acknowledged
@@ -3213,6 +3328,32 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   PNGs. A separate Check Control redraw or a composition path that keeps the
   factory warning layer active remains an open test. No physical module was tested.
 
+  **HUD selection registration (Codex, 2026-12-15).** The pinned 008 native calls
+  at `0x1a0d62` and `0x1a0d6e` both register datapool signal `0x187`.
+  Zero selects chart event 130 and one selects 131. The
+  `_install_work/full-hud-tach/audit_hud_selection.py` Unicorn fixture checked
+  those arguments by executing the two registration call sites, with the
+  registration routine intercepted. This resolves the receiver-side input
+  before the earlier chart event test.
+  The callback at `0x2ca262`, registered at `0x2ca252/0x2ca25c` for inputs
+  `0x04/0x153`, publishes `0x187` at `0x2ca304`. For an update on `0x04`,
+  it reads `0x153` and the configuration word through pointer-table slot
+  `0x51c05c+0x10`. It sets `0x187` only with flag bit 0 set and input
+  `0x153 >= 2`. The 32 synthetic callback cases independently varied those
+  two inputs, config bit 4, and the byte pointed to by the incoming `0x04`
+  callback. That byte did not affect the results in this fixture. Config bit 4
+  instead controlled sibling output `0x188`.
+  Static trace ties Rumba's `IF_PIA_PROFILEDATA_HUDSELECTION` to key `0x5c`
+  at `0x144342–0x14438e`, which maps to `0x04`. The bridge therefore has
+  a profile-data notification, but its actual Off/On value is gated by other
+  inputs. A verified head-unit control path that changes those inputs remains
+  open. The BMW CA6 adjustment captures do not establish such a path.
+  Two direct publishers of `0x153` are adjacent to asset-load completion
+  diagnostics at `0x1b149c` and `0x2b70ee`. The latter supplies the compiled
+  byte `0xff`, and the former publishes a native asset object's virtual
+  return value. This static evidence ties known sources to asset-loading state.
+  It gives no external command to choose a profile or render a custom HUD.
+
   **Check Control visibility probe (Codex, 2026-12-14).** The pinned 008 chart
   gives the HUD warning separate logic and widget visibility state. Internal event
   2273 targets logical visibility in record 3108 and raises 4373. Record 7799
@@ -3227,6 +3368,53 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   This result applies to visibility requests in this run. The producer of a
   fresh factory Check Control warning remains open. Evidence is
   `/opt/a90-hud/scene-check-control.V49Cki/test/result.json` and the saved PNGs.
+
+  **Replayed refuel warning with an overlapping TestBmp marker (Codex, 2026-12-15).**
+  A local processor-link proxy substituted one captured refuel NEW record
+  (warning 286, reason 4) for one P1Roll record (reason 6) in each of two owned
+  emulator boots. An independent decode verified the replacement in each
+  delivered stream with valid inner and outer checksums. The original startup
+  stream errors were also present on the proxy side. The strict first pair made
+  zero substitutions because it stayed quarantined after early errors.
+  The successful transport retry used the upstream resynchronizing proxy.
+  No emulated executable or live head-unit/vehicle interface was modified.
+  The factory-only image became warning-visible before the input receipt, so
+  the PNGs alone cannot attribute warning onset to the replay. In the overlap
+  case, all seven post-receipt warning-phase exports retained 208 cyan pixels
+  inside the warning box and a separate 256-pixel marker. Both markers also
+  persisted through four fresh exports after acknowledged STOP, through
+  about 33.2 seconds after input receipt. This fails the clear and visible
+  warning-priority checks for the raw preloaded TestBmp scene in the observed
+  emulator. Native request and visibility timing were not collected in this
+  pair. The active test uses sparse overlapping markers to isolate ownership
+  and removal, without assuming the full tach composition is safe.
+  Private evidence is `/opt/a90-hud/scene-fresh-warning-recover.LJTzeY/comparison.json`
+  and the corresponding PNGs, processor-link audits, and proxy logs.
+
+  **Native warning state and non-overlapping handoff controls (Codex, 2026-12-15).**
+  A second factory/custom pair collected 150 owned-emulator read-only QMP
+  samples per case, verifying the graphics memory mapping against the pinned app.
+  Both progressed from refuel 286, mode 6, request/visibility 0/0 to mode 4
+  with request/visibility 1/1 after the replay receipt. A fresh export in each
+  was bracketed on both sides by those mode-4 observations. The factory warning
+  had 868 lit pixels. In the overlapping TestBmp case, 148 of those pixels were
+  replaced by the cyan marker. Outside the cyan region the warning crop matched
+  pixel-for-pixel. Both markers persisted after acknowledged STOP. This confirms
+  a visible warning-priority failure even with the valid native request and
+  visible factory node. Private evidence is
+  `/opt/a90-hud/scene-warning-state.6n4T6w/state-comparison.json`.
+
+  A third fixture used a non-overlapping 256-pixel marker on a verified black
+  stock region. During the fresh warning it matched the factory mode-4 icon
+  exactly. It then selected a sparse black mask, verified that the marker
+  disappeared, and sent STOP. Four post-STOP frames bracketed by active warning
+  observations retained the 868 lit warning pixels and had zero marker pixels.
+  The first post-STOP warning crop differed from the pre-STOP mask crop at
+  190 RGB pixels with the same lit-pixel mask. This establishes localized
+  removal while the tested warning stayed visible. It leaves full-screen
+  restoration, overlapping content, arbitrary live stock uploads, and physical
+  behavior unverified. Evidence is
+  `/opt/a90-hud/scene-warning-mask.UccoP3/mask/mask-comparison.json`.
 
   **Sparse transparent TestBmp (Codex, 2026-12-14).** A fresh 008 bench run used
   `asset_scene.py --transparent-control` with an otherwise transparent 408×132
@@ -3268,6 +3456,29 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   is `/opt/a90-hud/scene-warning-overlap.Fo4zMJ/test/result.json` and the baseline
   and active frames. There was no vehicle test.
 
+  **Stock file-backed provider follow-up (Codex, 2026-12-14).** The local
+  decoded 008 main and secondary graphics applications contain the exact
+  `__ghs_VFSClientConnection` name at `0x1d978` and `0x213e0`; their
+  mount-decoder lists start with zero at `0xc56178` and `0x3d214`. Disassembly
+  in the main image confirms that `0x1d642` reads the cache at `0xd1844c`
+  and calls the resource lookup at `0x3a498c` when the cache is empty.
+  The file-backed stream open at `0x2fa0e0` dispatches to `0x384e40`.
+  In an independent stock-asset factory control, both the mount-decoder first
+  word and VFS cached handle were zero before selection and while factory 5c
+  was visible after the 5c→5d→5c sequence. All three 408×132 crops matched
+  exactly. Private runtime evidence is
+  `/opt/a90-hud/scene-stock-vfs.CdDAJq/test/result.json`. STOP acknowledged
+  and the exact baseline comparison failed at the existing upper-band
+  boundary. These observations do not establish whether a service was
+  briefly available outside those samples.
+  Upstream's separately tested native fopen returned `0xd1` at connection
+  initialization before pathname dispatch in the paired emulator. A
+  successful host-modeled file parser is distinct from an initialized stock
+  file service and an external, authorized named-package publisher. The
+  reviewed evidence does not establish that publisher.
+  [Named-file admission](https://github.com/bryanmishkin/supra-native-hud/blob/v2.0.0/docs/HUD-NAMED-FILE-ADMISSION-2026-12-02.md)
+  [Stock mount configuration](https://github.com/bryanmishkin/supra-native-hud/blob/v2.0.0/docs/HUD-VFS-STOCK-SERVICE-2026-12-02.md).
+
   **Stock warning timing control (Codex, 2026-12-14).** With no TestBmp
   commands, the first settled speed frame sometimes lacked the fuel icon.
   A constant-input observation got only one distinct HUD PNG write over
@@ -3308,6 +3519,32 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   the same startup, input and capture timing. The simultaneous opaque-overlap
   test remains a separate visibility result.
 
+  **Stock selector and B006 resource-type checks (Codex, 2026-12-14).** The
+  hash-matched 008 stock-assets run `scene-stock-owner.nZTHAH/test/result.json`
+  read the initialized table at `0xc85990` through the owned emulator debugger.
+  All 25 selector records point to the expected compiled TestBmp names, with
+  24 distinct names. Entries 00 and 60 share the ABK1 name in the table. The
+  renderer handles selector 00 on a separate color branch, so table presence alone
+  does not prove that route draws the alias. The normal 5c→5d→5c sequence displayed
+  all 53,856 expected factory pixels per frame. STOP acknowledged and the
+  15-second exact restoration check failed with the earlier upper-band bounds.
+  The selector callback copies five bytes at `0x298022–0x298038`. The image path
+  looks up a compiled name at `0x298330` and calls the existing provider at
+  `0x2981ec`. ARM `0x2e9de4` passes its named context into `0x2f97a8`.
+  These checks constrain TestBmp selector traffic to its factory source path.
+
+  B006's advertised resource type 7 passes the type predicate at `0x2bb14c`.
+  The matched method-3 resource copy dispatcher at `0x2bc4a6` writes ID/type
+  through `0x2bc762`. Its type-7 branch returns success directly via `0x2bc576`.
+  Exact ARM/Thumb execution in `audit_resource_kind.py` confirmed a zero return,
+  unchanged record tail and no reads from the synthetic payload for type 7.
+  Types 1, 2 and 3 reached the expected bitmap, video and text branch boundaries;
+  the fixture stops before their handlers. This eliminates type 7 as a way to
+  supply bitmap bytes through this copy path. It does not establish the external
+  protocol behavior of every type-7 operation. Evidence is
+  `/opt/a90-hud/resource-kind.F0Z1Sj/result.json`. No vehicle or signed firmware
+  operations were performed.
+
   **F10 example and NBT Evo precedents (2026-12-14).** Henry supplied a photo attributed
   to an F10 with ID6. The visible tach, gear, speed limit and navigation establish the
   displayed combination. Original post, module identities, and rendering method are
@@ -3324,6 +3561,11 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   Henry's prior capture found no response on `82/00` and found the J29's Ethernet IC.Guidance
   service `B006` (see section 11). The F10 report shows why terminal instance and visible
   output matter. Equivalent Supra full-area composition and handoff remain unverified.
+  A follow-up checked the 111 explicit registry rows at lines 2–112 of each
+  retained `_install_work/ring.txt` and `_install_work/ring2.txt` log. Neither
+  lists FBlock `82` on any instance, including `82/02`. This applies to the
+  retained registry snapshots; it is not a current ring scan or a proof of
+  absence in other vehicle states.
   Henry prefers the layout in the photo for the next visual pass and asked to finish
   the current engineering work before revisiting the artwork.
 
@@ -3376,6 +3618,13 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   a changing frame. The passing run checked the speed region independently of animation and
   the low-fuel indicator. It stopped cleanly at 89 s. The captured frames establish a stock
   baseline and speed control. Custom HUD admission and final projector composition remain open.
+  **Image hash cross-check (2026-12-15).** The shared bench's decoded
+  `49800000.bin` is 12,873,728 bytes. Its first 12,870,136 bytes match the
+  upstream 008 main-section SHA-256
+  `4d0206b3fdc55661f40e360b49495e0043bd0838102291219aa393a76427779e` exactly.
+  The final 3,592 bytes are zero padding. The full-file hash and the upstream
+  section hash therefore identify the same application bytes in different
+  file lengths. This does not compare emulator coding or running state.
   **Codex R1–R3 HUD render follow-up (2026-12-14).** Read-only trace of the same hash-matched
   Toyota 008 application, using Thumb execution addresses.
   - **R2, HUD speed and rpm.** `CurrentSpeedHud` accepts datapool `0x2b5` at `0x23621e`.
@@ -3494,6 +3743,30 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   [B00E 28×28 result](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/docs/HUD-B00E-RECEIVER-BINDING-2026-11-30.md)
   [Wire fields](https://github.com/bryanmishkin/supra-native-hud/blob/491f65e/RIC-BITMAP-RESOURCE.md).
 
+  **008 List icon sizing, verified offline 2026-12-14.** In the pinned decoded Toyota 008
+  application (SHA-256 `0abbea78eb2be934234bec41a7d947e41aa981e0aa0636413a262821c075e056`),
+  `0x2471c4–0x2471e2` reads the destination extent from the native widget using property
+  descriptor `0xd38d9c`. The bitmap cache lookup at `0x24724c` is separate.
+  `0x247306–0x24730e` supplies the cached source dimensions to the common attachment
+  routine `0x257f4c`. The attached icon's scaling callback `0x257c02` invokes
+  `0x257ba0`. The private `_install_work/full-hud-tach/audit_list_icon_scale.py`
+  executed the native floating-point fit to `0x257be0` in Unicorn 2.1.4. With the
+  upstream-measured 28×28 destination supplied as input, the model gives about 28×9.06
+  for a 408×132 source, 28×28 for 128×128 and 16×8 for 16×8. These are calculated
+  bounds before rasterization. The fixture supplies dimensions only and sends no uploads.
+  Substituting a synthetic 56×56 destination changes the fit, with no evidence that a
+  stock List upload can change the widget property.
+
+  The table title call at `0x25059a` (identified from the adjacent title-icon error
+  reference at `0x2505a8`) and three table line calls at `0x250862`, `0x250880`
+  and `0x25089e` share `0x25092c`. Its cached-bitmap branch fetches the same
+  property descriptor at `0x250976–0x250994` and attaches at `0x250a76`;
+  the individual widget extents are unmeasured by this fixture. Upstream paired
+  UnifiedCall and IncomingCall replays already showed uploaded header icons confined
+  to their popup/header geometry across the tested sizes, then exact baseline
+  restoration. No full-area stock destination was demonstrated by these List paths.
+  [Upstream phone replays at v2.0.0](https://github.com/bryanmishkin/supra-native-hud/blob/deb80ea14cb2e783361517609a96affc64ac91e1/docs/HUD-FULL-AREA-ACCEPTANCE-2026-11-30.md#phone-positive-control-repaired--december-1).
+
   **Exact replay checks.** The upstream 008 predicate sweep reports resource types `1,2,3,7`
   for B006 Guidance and `1,3,7,10` for B00E List. Unsupported handler tests used synthetic
   connected objects. These results cover admission predicates and provide no new visible output.
@@ -3558,6 +3831,22 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   cohabitation on our car are unverified. Use the branch's ownership and explicit withdrawal
   evidence as a design reference for a cluster music panel, separate from the windshield goal.
   [Dual-display handoff](https://github.com/bryanmishkin/supra-native-hud/blob/23fd472/docs/DUAL-NEXT-CAR-2026-12-12.md).
+  **Physical follow-up (reference Supra, reported December 14).** The author's
+  stationary dual-display candidate rebooted iDrive twice, once after the owner
+  selected Independent and once while still in Mirror. Neither run demonstrated
+  a separate physical cluster panel. The owner confirmed normal factory displays
+  and the restored public 2.2 strip after restart. Both reboot causes remain
+  unverified. The upstream candidate is suspended. This supersedes the earlier
+  readiness of the 120-second trial for that reference car, while the paired
+  emulator observations remain valid in their original scope.
+  [Physical trial](https://github.com/bryanmishkin/supra-native-hud/blob/ecbdde9/docs/DUAL-CAR-TRIAL-2026-12-14.md)
+  [Crash follow-up](https://github.com/bryanmishkin/supra-native-hud/blob/a945c01/docs/DUAL-CRASH-AND-22-STABILITY-2026-12-14.md).
+  The separate `52af5ca` 2.2 stabilization candidate addresses stale queued
+  frames and late cleanup verification. Its four original-receiver bench runs
+  retain the 230×36 width and returned both saved displays to their exact baseline.
+  It is an offline candidate for that strip and does not establish a full-area
+  HUD or a fix for the dual-display restarts.
+  [2.2 stabilization](https://github.com/bryanmishkin/supra-native-hud/blob/52af5ca/docs/22-STABILITY-UPGRADE-2026-12-14.md).
 - **Telemetry isolation lead for BoostDeck.** `c31293b` exercises retained native MOST
   registration/routing for separate RPM and optional diagnostic/sport clients, including
   overlapping Vehicle controller ownership and destination filtering. This is a retained-native
