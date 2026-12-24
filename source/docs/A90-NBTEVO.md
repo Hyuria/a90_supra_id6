@@ -790,6 +790,30 @@ worker in `9563148`, `-1` drops the link, `-3` is the counted unanswered result,
 is a temporary busy result excluded from parking. The lower-level link can return `-2`
 for an inner negative response and uses `last_busy` to qualify a `-3` (section 1).
 
+### BoostDeck Supra Orange center-screen design, 2026-12-16
+
+Henry supplied five photos of a third-party Supra center-screen application and
+requested a similarly polished result with a Supra-orange background. The photos
+establish the visual reference and show screens for engine readings, fuel and
+ignition, diagnostics, and settings with tyre data. They leave telemetry sources,
+refresh cadence and firmware implementation unverified.
+
+The original BoostDeck offline prototype at `_install_work/boostdeck-orange/index.html`
+uses the documented 1280×480 display size. The overview pairs engine oil, intake
+air, coolant and transmission temperatures with four corner-specific tire
+pressure and temperature readouts. Boost, AFR, oil pressure and fuel rail
+pressure are on the separate Pressure & AFR tab. Tabs and the sample availability
+toggle work with keyboard navigation. All values and meter positions are
+simulated. An unavailable reading is a dash with no bar fill, and each tire
+field can be unavailable independently. The three PNGs are 1280×480. Native
+RHMI implementation, controller focus behavior and vehicle rendering are pending.
+
+Henry's follow-up revised the palette to a black base (`#09090a`) and
+Supra-orange accents (`#ff853e`). The TPMS grid now uses a generated graphite
+A90 overhead rendering, front up, with the four readouts placed by corner.
+The local alpha PNG is `_install_work/boostdeck-orange/supra-a90-top.png`.
+The preview layout uses sample data and does not validate live pressure corner order.
+
 ### BoostDeck tyre tiles (branch `tyre-tiles`, current plugin `73e0e02` and worker `a804c1c` as of 2026-12-02)
 
 **Installed 2026-12-02 22:44 (parked, Henry's approval):** `libBoostDeck.so` 137,421 B
@@ -1122,6 +1146,25 @@ approved entry in `installer-profiles.json`, so this car matches an approved pro
 the X20511I group. The libraries themselves are kept at
 `_install_work/libAppFramework.A.so` and `libCoreFramework.A.so` on the build machine, which is
 what made this checkable without touching the car.
+
+**Portable installer build, 2026-12-16.** The MhdMaps plugin and its map and
+exhaust-flap workers were built with QNX 6.5 ARM GCC 4.4.2 from fork commit
+`2cea7ba33385d7afafb59b8562ab07c3f2ee3f54` using the unmodified standard
+build script and private framework copies. The shipped appearance archive
+comes from the same revision's dashboard package. Its manifest and XML
+match the tracked version byte for byte, and its 14 images cover both initial
+and runtime IDs. The standalone generator emits an older map-only layout
+and was unsuitable for this suite. Installer stages and hashes are in
+`installer/payload` and `_install_work/mhdmaps-2cea7ba`.
+
+The target profile includes the two individual hashes above, reproduced
+from local framework copies whose ordered concatenation exactly matches
+`_install_work/hu-logs/014-framework-pair.get.log:2`. The tool inventory
+`_install_work/hu-logs/008-tool-inventory.log:18,35` found no `sha256sum`
+on either node. The installer hashes binary SSH stdout on Windows and
+rejects missing or differing identity evidence by default. Local mocked
+SSH verified binary hashing, failed read behavior and the gate. The bundle
+was staged locally, with no vehicle installer session.
 
 **ENET and the dongle can be fitted together.** A passive OBD splitter carrying pins 3, 11,
 12, 13 and the pin-8 activation line brought the link up at 100 Mbps with the dongle fitted,
@@ -2971,6 +3014,17 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   CPU accesses through the watched virtual address; an access through another alias or by DMA/GPU
   would not show, though an RLE stream would normally be decoded by the CPU first. — Claude, 2026-12-13.
 
+  **Retained vehicle capture audit (Codex, 2026-12-15).** The offline
+  `_install_work/full-hud-tach/audit_display_sink_capture.py` decoded 13
+  B009 OfferService entries from `003-vlan73-someip-capture.log`. Its event/RPC
+  phase contained 128 TCP frames, 42 snapped short. No complete B009/8001
+  event was identified inside a captured segment. The `012` capture was
+  UDP-only and filtered to the gateway exchange. There is no verified
+  HUD-navigation activation marker in these recordings. Complete HUD and
+  cluster event controls and truncated-event controls passed. This confirms
+  the service advertisement on the car. Destination selection and
+  reconstructing messages across TCP segments remain open.
+
   - Run 28 (Codex's C1 checkpoints, TCP session, template graph, type-10 element -> picture id
     `0x02000004`; breakpoints only, armed just before the type-2 upload): `0x1a9c12` record pointer
     `0x0211d078`; `0x1a9c26` copy result 0; `0x2bfc30` occupancy byte `0x0211d118` set to 1; `0x2bf1dc`
@@ -3811,6 +3865,65 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   into `a90-v0720`. Open reports: ShiftDeck options empty / freeze on RPM change (#256);
   no data with NBT-AAD installed (#255).
 
+### NBTFoundry install-guide and source follow-up, 2026-12-18
+
+- **Portable installer.** NBTFoundry checks HU_NBT app coding on Connect using
+  the native read-only coding shell through OMAP on split-node units.
+  `REMOTE_HMI`, `A4A`, and `A4A_REMOTE_APPS` are the documented app-loading
+  flags. The installer disabled its automatic coding writes after a reported
+  T23235J Supra loss of coding on restart. Existing BoostDeck operation on
+  Henry's T20454I already demonstrates app loading, though no new individual
+  flag read was taken. Useful references for other cars are a read-only
+  Connect report, section exit statuses, and the documented write-mount and
+  read-only restore lifecycle. These complement the exact framework hash gate.
+  [Install guide](https://nbtfoundry.github.io/install.html#coding)
+  [Pinned installer](https://github.com/NBTFoundry/installer/blob/fbd3470a1b3f0c8814913b3092853387a7cb951d/README.md#coding-for-apps).
+- **BoostDeck center screen.** SDK `c5cbca1` offers an EGL surface and rotary
+  input with a Linux desktop build, plus an LVGL UI kit. It is a reference
+  for an eventual native version of the black/orange dashboard. Adopting its
+  runtime entails an NBT Manager application port and target validation.
+  [Pinned SDK](https://github.com/NBTFoundry/sdk/blob/c5cbca118a05481552e0d643d5c25ee30b5767d1/README.md).
+- **Telemetry and displays.** Gauges `9eec4ec` documents diagnostic reads
+  across HSFZ and the MOST tunnel, with iDrive car-data fallback. Its F-series
+  scope and UDS transport do not establish Zestek-independent Supra readings.
+  Manager `6518b67` catalogs `driving.mode35up` and the cover-art property
+  names previously seen on this car. The cover-art rows lack a decoded
+  payload, and the tire-warning property is a status field. NBTFoundry's
+  Android Auto adapter documents manager-mediated SOME/IP cluster links as
+  an integration reference. This review established no new Supra
+  windshield destination, verified live cover-art feed, or combination
+  with Supra Native HUD.
+  [Gauges data sources](https://github.com/NBTFoundry/nf-gauges/blob/9eec4ecb855623aebce6b4594077bee294503b11/README.md#data)
+  [Manager CDS catalogue](https://github.com/NBTFoundry/manager/blob/6518b67751de1e2c55c84c436b6c81fd3f29674b/docs/car-data-properties.tsv)
+  [Android Auto adapter](https://github.com/NBTFoundry/nf-android-auto).
+
+### MDeck Gauges 0.8.12 source review, 2026-12-18
+
+- Reviewed `mohamaddude1/mdeck-gauges` at `9cd31f5`. Host WSL `make test`
+  passed 364/364 assertions and the bridge 1.20 manifest check. This is
+  an NBT Manager center-display app with a QNX GLES2 renderer and a
+  1440×540 drawing coordinate space. The A90 screen reviewed here is
+  1280×480. Native rendering and rotary navigation are references for
+  BoostDeck; the manifest and pages reviewed expose no per-corner TPMS
+  or windshield HUD feature. No A90 runtime test was performed.
+  [Package capabilities](https://github.com/mohamaddude1/mdeck-gauges/blob/9cd31f5f5c512f63432f5e0a7f3db10bbf2a3f97/release/package.args#L6-L14)
+  [Renderer and input](https://github.com/mohamaddude1/mdeck-gauges/blob/9cd31f5f5c512f63432f5e0a7f3db10bbf2a3f97/src/main.cpp#L506-L559).
+- The collector batches visible-page DME DIDs in one UDS `0x22` request,
+  shrinks the batch after repeated failures, falls back to single reads,
+  and periodically retries batching. This is a testable way to improve
+  cadence when the ECU already answers. It still relies on diagnostics
+  for intake and transmission temperature. The manifest's CDS access is
+  limited to RPM, engine temperature, speed, gear and mode. The source
+  supplies no evidence of Zestek immunity for the missing A90 gauges.
+  [Batch scheduling](https://github.com/mohamaddude1/mdeck-gauges/blob/9cd31f5f5c512f63432f5e0a7f3db10bbf2a3f97/src/main.cpp#L260-L411).
+- The author reports that a 3 s expiry produced alternating temperature
+  dashes with rotating requests. Pinned code gives slower channels 8 s
+  and resets dial smoothing on invalid data. For BoostDeck, measure
+  sample age and answer rate with the hub attached before deciding on
+  per-channel freshness thresholds. The similar flicker is a hypothesis
+  to check against our own traces.
+  [Freshness and smoothing](https://github.com/mohamaddude1/mdeck-gauges/blob/9cd31f5f5c512f63432f5e0a7f3db10bbf2a3f97/src/core.hpp#L116-L165).
+
 ### Supra native HUD follow-up, 2026-12-14
 
 - **Published reference implementation.** Fresh Git clone shows `main` at `90ae42b`,
@@ -3844,9 +3957,21 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   The separate `52af5ca` 2.2 stabilization candidate addresses stale queued
   frames and late cleanup verification. Its four original-receiver bench runs
   retain the 230×36 width and returned both saved displays to their exact baseline.
-  It is an offline candidate for that strip and does not establish a full-area
-  HUD or a fix for the dual-display restarts.
-  [2.2 stabilization](https://github.com/bryanmishkin/supra-native-hud/blob/52af5ca/docs/22-STABILITY-UPGRADE-2026-12-14.md).
+  It was offline on December 14. On December 16 the author reported the internal
+  2.4.6-frame-stability strip installed and running on the reference car after
+  one normal restart. Public release remained v2.2.0. This leaves the dual-display
+  reboots and full-area HUD open.
+  [2.2 stabilization](https://github.com/bryanmishkin/supra-native-hud/blob/52af5ca/docs/22-STABILITY-UPGRADE-2026-12-14.md)
+  [December 16 strip install](https://github.com/bryanmishkin/supra-native-hud/blob/22e2a54/docs/FRAME-STABILITY-INSTALLED-2026-12-16.md).
+  **Dual recovery, December 16.** Branch `9fd74e3` includes a reproducible QNX
+  build and one paired receiver-emulator boot with simultaneous cluster and
+  narrow HUD output. The next two cold boots failed factory-baseline
+  initialization before the app started. The package sets
+  `stationary_trial_ready=false` and its predecessor remains suspended. The
+  local music-card bench result used placeholder artwork. Live album-art
+  integration and readiness to run alongside Supra Native HUD on this Supra
+  remain unverified.
+  [Dual recovery qualification](https://github.com/bryanmishkin/supra-native-hud/blob/9fd74e3/docs/DUAL-RECOVERY-TRIAL-2026-12-16.md).
 - **Telemetry isolation lead for BoostDeck.** `c31293b` exercises retained native MOST
   registration/routing for separate RPM and optional diagnostic/sport clients, including
   overlapping Vehicle controller ownership and destination filtering. This is a retained-native
@@ -4015,3 +4140,83 @@ Compiled by Codex, 2026-11-29. Nothing here is established for this car.
   artifact (per-unit support profile + live allocation at handle 200, resource_id
   0x01000008/09) rather than fabricating — that artifact comes from a live car capture OR a
   g30-high run. (Self-test not yet executed this session.)
+
+### HUD-Plus (LeongKY) — the factory HUDTerminal ingress, verified on F-series, 2026-12-17
+
+Reviewed `github.com/LeongKY/HUD-Plus` v1.0.8 (Henry pointed us to it). It is a live rev-band / minimal
+sport tach on the **factory windshield HUD** of NBT Evo ID6 cars, and it establishes the stock,
+unsigned ingress the full-HUD effort was missing. **Verified by its authors on BMW F15
+(NBTevo_Y24073J) and F30 (NBTevo_Y21432J); not on the Supra.** MIT for the worker/renderers/scripts;
+PolyForm-Noncommercial for the iDrive plugin and compiled libHUDPlus.so.
+
+**Mechanism (from its source `src/hudplus.c`, `dsi.c`, `bitmap.c`, `mhud.c` and `docs/F15-Wide-HUD-Field-Guide.md`):**
+- The cluster exposes the factory navigation **junction bitmap surfaces** through the MOST
+  **HUDTerminal service, FBlock `0x82` instance `0x00`** (registered at MOST node `0x0101` on the F15;
+  resolve per car). These are the same surfaces the factory uses to draw turn-by-turn junction art on
+  the HUD — not a modified graphics app, not a compositor takeover.
+- Flow: `0xC04` ImageGetSize to find a drawable handle/size; the factory visibility sequence
+  (`0x204` hide, `0x220` remove items, `0x204` hide distance bar, `0xC05` **transport 3** upload bitmap
+  to the handle at (0,0), `0x20E` switch surfaces, switch frame 1→3); then for live updates **replace
+  the bitmap in place on the same handle** each RPM change (F15 worker: ~90 ms min interval). Bitmaps are
+  encoded **NBT_RLE16** (`bitmap.c`). Transport is DSI over TCP `:5555` on the head unit's `veom0`.
+- Surfaces are per-cluster: **F15 handle 21/22 = 286×150**; **F30 handle 19 = 250×116** (`mhud.h` targets
+  250×116). A handle can report 0×0 yet still work, and vice-versa — scan and capture, don't assume.
+- Car data over MOST Vehicle FBlock `0x05/0x00`: **RPM `0xCD0`** (first 2 bytes BE ÷4), **gear `0x228`**,
+  **drive mode `0xC73`**. Yields to factory guidance and Android Auto, reclaims when the HUD is quiet.
+- Ships MOST capture/replay tooling (`scripts/most-capture/`, Node analyzer) to derive another cluster's
+  handles and envelope from a parked + drive PCAP. Credits ronpyvn/nbtevo-hud-sport and the NBT-AA
+  HUDTerminal notes — same lineage as supra-native-hud.
+
+**Why this matters / reconciliation:** this is a stock route that puts a custom bitmap on the factory
+HUD **without touching signed firmware**, so the i.MX6 HAB wall (the signed-graphics-app dead end) does
+**not** apply to it. It supersedes, for the "how do we get pixels onto the HUD" question, the closed
+stock routes the 008 bench catalogued (production-test window, imgview, M-design, PIP-video-to-cluster):
+the answer the bench was missing is the HUDTerminal nav-junction surface.
+
+**Supra applicability (hypothesis, to test — not established):** the method transfers; the handles,
+sizes and node address do not. Our own earlier finding is that the Supra cluster requests a **460×237**
+guidance surface (near the full 480×240 HUD). If the Supra's windshield HUD exposes a comparable
+HUDTerminal junction surface, a near-full-HUD sport tach via this path is plausible — and would be the
+full-HUD goal reached over a stock route. Next step on the car (deferred until Henry is at it):
+ImageGetSize scan across handles on FBlock `0x82/00` at the Supra's HUDTerminal node, then a parked MOST
+capture of a factory junction/guidance event on `veom0:5555`, then replay the envelope. HUD-Plus's
+capture tools can be pointed at the Supra directly.
+
+### SupraLink (kchan438) and its B58 DME catalog — reviewed 2026-12-24
+
+`github.com/kchan438/supralink` v0.1.0-beta.9 (MIT). A read-only telemetry dashboard for the Supra NBT
+Evo built on ID6 Apps / iDriveDeck — a more built-out sibling of BoostDeck. Own plugin folder
+`SupraLink`, **connector 130** (no clash with our 100/102/103 or HUD-Plus). Reads MOST-tunnel-first with
+ENET/HSFZ fallback (Auto). Tested parked on **NBTevo_T24081I** (not our T20454I; same 1280×480). Ships a
+Go Windows installer with a firmware compatibility registry + reversible backup, and NBTApps wireless
+install. Pages: boost/AFR/oil/cooling/intake/fuel, per-cylinder ignition-angle deviation (load-gated
+3,000–7,000 RPM, ≥60% rel. air filling), G meter, tire P/T, head-unit stats. Planned MHD+ map controls
+(their issue #33) overlap our MhdMaps. HUD doc (`docs/HUD_SPORT_RIBBON.md`) is a plan only — it states the
+Supra windshield HUD bounds are unverified; does not advance our HUD-Plus/HUDTerminal lead.
+
+**B58 DME scan catalog** (`docs/diagnostics/`, CSV + HTML): 578 service-22 reads of DME 0x12 on a parked
+T24081I, 2026-12-12, each run on MOST and HSFZ separately. **429 positive on MOST; of those 380 also
+positive on HSFZ, 49 timed out; all 504 comparable HSFZ replies agreed with MOST on accept/reject.** A
+high-value independent reference for our collector DIDs and scalings.
+
+**Cross-check against our BoostDeck collector (`collector.c` dids[])** — all nine are confirmed by the
+catalog, identities and idle values matching our scalings (`gauge_core.c`):
+- 0x4201 Ambient pressure · 0x4205 Boost pressure · 0x5889 Lambda · 0x4402 Oil temp after filter
+  (r*.75−48) · 0x580F Intake air temp · 0x586F **Oil pressure** · 0x56D7 Unfiltered rail pressure ·
+  0x4650 Transmission temp · 0x4300 Coolant (r/10−273.15, deci-Kelvin).
+- **Oil-pressure channel difference (worth noting):** we read **0x586F** "Oil pressure" (~2375 hPa warm
+  idle); SupraLink reads **0x4436** "Actual oil pressure value (absolute)" (~2499 hPa warm idle) — two
+  distinct DIDs ~124 hPa (~1.8 psi) apart. If our oil-pressure margin logic needs the absolute channel,
+  0x4436 is the car-verified alternative.
+- **Available, not currently read by us:** 0x2256C1 rail-pressure setpoint (12.998 MPa, car-verified —
+  gives rail-vs-target like SupraLink's Intake page); 0x224807 engine speed (value/2) if ever needed off
+  MOST; 0x224436 absolute oil pressure (above).
+- **HSFZ gaps on this car:** in the warm scan, **0x4201, 0x4205, 0x5889 and 0x4300 timed out on HSFZ**
+  while 0x4402/0x580F/0x586F/0x56D7/0x4650 answered — so ambient, boost, lambda and coolant go stale on an
+  ENET-only route. Corroborates MOST-first; a reason our apps should prefer the tunnel for those gauges.
+
+**Bearing on the EngineCodes fault-clear:** limited. The catalog is service-22 READS, which have no
+engine-off precondition, so MOST/HSFZ read-parity does NOT establish clear (service-14) parity. It does
+confirm this car's HSFZ route is flakier/times out on a sizable fraction of reads — consistent with the
+app's HSFZ clear retry sometimes not completing. It does not resolve the physical-vs-functional clear
+variable; that still needs the on-car one-variable test.

@@ -1,0 +1,15 @@
+# Generated native outputs are assembled locally / staged to the device, not committed
+# to this public repo (Henry's standing rule). The installer reads them from here at run time.
+libBoostDeck.so
+boostdeck-collector-qnx
+BoostDeck_ALL_Images.zip
+libEngineCodes.so
+engine-codes-qnx
+EngineCodes_ALL_Images.zip
+libMhdMaps.so
+mhd-maps-qnx
+exhaust-flap-worker-qnx
+MhdMaps_ALL_Images.zip
+BoostDeck.xml
+EngineCodes.xml
+MhdMaps.xml

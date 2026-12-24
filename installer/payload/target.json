@@ -1,0 +1,10 @@
+{
+  "_note": "Build target. Individual framework SHA-256 values come from the archived NBTevo_T20454I pair verified against its vehicle readback.",
+  "firmware": "NBTevo_T20454I",
+  "resolution": "1280x480",
+  "frameworkSizes": { "libAppFramework.A.so": 51612, "libCoreFramework.A.so": 95456 },
+  "frameworks": {
+    "libAppFramework.A.so": "86afbba9f4b91b6b20c0765bcef1d4f1798ee8cf6bcff7f6765d8fa9e9d6ea2f",
+    "libCoreFramework.A.so": "3130e897b9809347783f107010c85eb66a8cb348b33d6525fc11a482932b2f32"
+  }
+}
