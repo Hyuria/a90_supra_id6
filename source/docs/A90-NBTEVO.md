@@ -4250,3 +4250,40 @@ windshield HUD.
 **Takeaways:** (1) DoIP is worth investigating as an additional diagnostic transport (our collector/
 EngineCodes only do MOST + HSFZ). (2) Its MPL `nbt::dsi` client is an independent reference for our MOST
 read path. (3) UX bar for the BoostDeck "Supra Orange" work: voice, 3D, multi-language, CHRONO.
+
+### DoIP as a transport for our collector? — dig, 2026-12-27
+
+Question (Henry): add DoIP (ISO 13400) to the collector/EngineCodes transports (we do MOST + HSFZ), prompted
+by Supra Live exposing HSFZ/MOST/CDB/DoIP as connections.
+
+**Verdict: the A90 is an HSFZ car; DoIP is very unlikely to be a real transport here, so don't build it blind.**
+- The 2020+ Supra uses the BMW ENET/HSFZ path that ISTA, E-Sys, bootmod3, ProTool, Bimmercode all use —
+  HSFZ (BMW proprietary) over TCP **6801**, UDP discovery 6811, through the BMW ZGW gateway at 169.254.x.x.
+  EDIABAS's Ethernet driver (XEnet32) is HSFZ, not DoIP.
+- Our own evidence agrees: this car answers HSFZ on **169.254.34.18:6801**; SupraLink's 578-read B58 catalog
+  used **HSFZ + MOST only**. No DoIP (13400) has been observed on the A90 anywhere in our data.
+- Supra Live (jza80aaa) shows a DoIP connection option, but its transport code is CLOSED (only its MOST/DSI
+  read path is published, MPL-2.0); the DoIP button is unverified and may be non-functional or mislabeled on
+  the A90.
+
+**DoIP vs our HSFZ, if it existed:** TCP 13400 (vs 6801), UDP discovery 13400, 8-byte header `ver inv type[2]
+len[4]` (vs HSFZ's 6-byte `len[4] ctrl[2]`), **2-byte** logical addressing (vs HSFZ 1-byte), and a **Routing
+Activation handshake is required first** (HSFZ needs none). Unknowns only the car or ISTA can give: tester
+source LA, gateway LA, DME logical address, activation type — none are in our data.
+
+**To settle it cheaply (deferred to the car / Codex):** at the car, UDP 13400 vehicle-identification broadcast
++ TCP connect 13400 + routing activation; or have Codex grep the local Toyota ISTA/EDIABAS config for a DoIP
+gateway entry (fast on the local disk; my connected-folder grep timed out).
+
+**If a probe comes back positive — diag_link integration (by analogy to HSFZ, `diag_link.c`):**
+- add `DIAG_DOIP` to `enum { DIAG_AUTO, DIAG_HSFZ, DIAG_MOST }`; `diag_doip_connect(host, 13400)` (optional
+  UDP 13400 vehicle-ID to discover gateway IP + its LA).
+- after TCP connect: Routing Activation request `02 FD 0005 <len> | SA(2) actType(1) reserved(4)`; expect
+  `02 FD 0006 ... code=0x10` (success). Then per request: Diagnostic Message `02 FD 8001 <len> | SA(2) TA(2)
+  + uds`, reply `02 FD 8002` ack then `02 FD 8001` with the UDS response. Reuse `transfer()` + the existing
+  UDS layer; only the framing/handshake differ. Slot as a third standby in the AUTO failover.
+- Caveat: even if present, DoIP would not beat MOST (already reliable) and would not fix HSFZ's timeouts,
+  which are gateway/DME timing, not a protocol problem. So low priority unless the car proves an endpoint.
+
+Supra Live's DoIP specifics are not obtainable from source (closed binary); extracting them would require
+reverse-engineering the installed QNX binary for interop — a separate step if we decide the car probe isn't enough.
