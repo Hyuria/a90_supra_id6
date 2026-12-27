@@ -4220,3 +4220,33 @@ engine-off precondition, so MOST/HSFZ read-parity does NOT establish clear (serv
 confirm this car's HSFZ route is flakier/times out on a sizable fraction of reads — consistent with the
 app's HSFZ clear retry sometimes not completing. It does not resolve the physical-vs-functional clear
 variable; that still needs the on-car one-variable test.
+
+### Supra Live (jza80aaa) — polished but source-available-only, reviewed 2026-12-27
+
+`github.com/jza80aaa/supra-live` v0.8.6 (app QNX ARM 1280×480; installer v0.4.14). A third Supra NBT Evo
+diagnostic dashboard (after BoostDeck/ours and SupraLink), and the most consumer-finished: four DRIVE
+layouts incl. CHRONO (3D gears/pistons), twin analog gauges + graphs, SYSTEM 3D animations, **EN/JP/DE
+multi-language, spoken (voice) warnings**, USB logging, warnings for boost/lambda/rail/oil/coolant/intake.
+Free "unofficial fan app" (Japan). Installs via a Windows installer or a USB `.update`; uses Monocypher
+(crypto) for package handling.
+
+**Openness — the key difference from SupraLink (MIT) and our fork: source-available, NOT open.** Only a
+subset is disclosed under **MPL-2.0** — the MOST/DSI read path (`src/idrive/src/most_diagnostic.cpp`, a
+vendored `nbt::most`/`nbt::dsi` client from NBTFoundry/manager) + controller input + one QNX startup file.
+Its own words: the source package "cannot build the complete app." Rendering, audio, and the transport
+selection are closed. So its dashboard and transport layer are **not borrowable**; only the MPL MOST/DSI
+read client + QNX crt are.
+
+**Transports — the standout, but unverified from source:** the UI exposes **HSFZ / MOST / CDB / DoIP** and
+lets you pick a connection. **DoIP (ISO 13400, diagnostics over IP)** is a route none of our stack or
+SupraLink uses. BUT DoIP/CDB/HSFZ selection is in the CLOSED app — not in the disclosed source — so we
+cannot confirm from source how (or whether) DoIP actually reaches the B58 DME on the Supra. Treat "DoIP
+works on the Supra" as an unverified vendor claim worth probing, not an established fact.
+
+**HUD:** standard edition "previews HUD graphics on the center screen only" — no real windshield HUD. Does
+NOT advance the HUD-Plus HUDTerminal lead; confirms even the most polished app hasn't cracked the
+windshield HUD.
+
+**Takeaways:** (1) DoIP is worth investigating as an additional diagnostic transport (our collector/
+EngineCodes only do MOST + HSFZ). (2) Its MPL `nbt::dsi` client is an independent reference for our MOST
+read path. (3) UX bar for the BoostDeck "Supra Orange" work: voice, 3D, multi-language, CHRONO.
