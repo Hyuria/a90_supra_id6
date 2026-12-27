@@ -4331,3 +4331,57 @@ data sources beyond MOST+HSFZ.
 diag_link DIAG_DOIP integration: per the sketch in the section above, now justified by real evidence. Best next
 step for the exact addresses: a parked DoIP capture on the car (UDP 13400 vehicle-ID + routing activation +
 one diagnostic message), deferred until Henry is at the car.
+
+### DIAG_DOIP transport + parked DoIP capture probe built, 2026-12-27 18:09 −05:00
+
+Implemented, host-tested, not yet exercised on the car (Henry is away from it "for a while").
+
+**`DIAG_DOIP` transport in `diag_link` (`src/common/diag_link.{c,h}`).** `enum { DIAG_AUTO, DIAG_HSFZ,
+DIAG_MOST, DIAG_DOIP }`. New public primitives mirror the HSFZ ones: `diag_doip_connect(host, port, tester,
+act)` (TCP connect on 13400 + routing activation, returns a connected fd or -1) and `diag_doip_exchange(fd,
+ecu_la, tester, uds, n, prefix, pn, reply, cap, timeout_ms, negative)` (type 0x8001 diagnostic message; handles
+0x8002 ack, 0x8003 NACK → -1, 0x0007 alive-check → answers 0x0008, UDS 0x7F NRC → -2). Wiring: `diag_link_init`
+sets `use_doip` from the transport and defaults the port to 13400; a `fd_connect()` helper and a `fd_only()`
+helper replace the two `diag_hsfz_connect` call sites and the two `transport != DIAG_HSFZ` MOST-fallback guards,
+so DoIP is an fd transport that, like HSFZ, never falls over to MOST. `hsfz_request_link` dispatches to
+`diag_doip_exchange` when `use_doip`. DoIP is an EXPLICIT transport only — NOT wired into `DIAG_AUTO` failover
+(AUTO stays HSFZ↔MOST), and `diag_link_functional` (EngineCodes clear) stays HSFZ-only.
+
+**Config fields (`struct diag_link_cfg`), all overridable, default marked "fill from capture":** `doip_tester`
+(tester source LA, default 0x0EFF — the ISO external test-equipment range), `doip_ecu_base` (target LA =
+base + the 1-byte ecu the caller passes; default 0x0000), `doip_act` (routing activation type, default 0x00).
+These defaults are GUESSES; the real A90 logical addresses are still unmeasured (see the UPDATE section above).
+The probe below is how we fill them.
+
+**Host tests (8 new in `tests/test_diag_link.c`, all green; whole suite `make test` EXIT 0):** a forked fake
+DoIP gateway covering routing activation, positive echo, NRC (→ -2), DoIP NACK (→ -1), no-reply (→ -1),
+gateway alive-check (0x0007 → client answers 0x0008), routing-activation denied (→ connect fails), the
+`DIAG_DOIP` link path reading through `diag_link_request`, and a routing-fail case proving DoIP never binds MOST.
+
+**Parked read-only capture probe: `build/doip-probe` (`src/workers/doip_probe_worker.c`).** Compiled in CI
+(not run — it does live I/O). Run it ON THE HEAD UNIT, car awake but STATIONARY. READ-ONLY: only DoIP
+vehicle-ID (UDP 13400), routing activation, and UDS 0x22 reads — never a write/flash/clear. Bounded (fixed
+iters, short timeouts, self-exits / Ctrl-C). Prints, in order: (1) UDP vehicle-identification → each DoIP
+entity's IP, logical address, VIN; (2) routing activation → the gateway's entity LA + accept code (confirms
+tester 0x0EFF is accepted, or shows the real required SA); (3) labelled 0x22 F190/4201 reads to candidate
+target LAs → which target answers and the SOURCE LA in the response (the ECU's real LA — this is what fills
+`doip_ecu_base`/target); (4) HSFZ-vs-DoIP latency for the ambient read (the numbers behind Supra Live's
+`hsfz_rx_ms`/`doip_rx_ms`); (5) the nine collector DIDs as 9 single reads vs one batched 0x22, AND the RAW
+batched response dumped as hex. Usage: `doip-probe [--doip-host IP] [--hsfz-host IP] [--target LA[,LA]]
+[--bcast IP] [--iters N]`; with no `--doip-host` it discovers over UDP broadcast to 255.255.255.255 and
+169.254.255.255. Smoke-tested end-to-end against a local fake gateway (framing matches `diag_doip_exchange`).
+Note: the internal gateway may not answer broadcast vehicle-ID (see §10's note that 13400 discovery got no
+answer earlier) — if [1] is silent, pass `--doip-host` with the HSFZ gateway IP (169.254.34.18) and probe
+directly; [2]-[5] still run.
+
+**15-DID batching (Supra Live's `maxRead=31`) — deliberately NOT wired into the live collector yet.** The probe
+measures it and dumps the raw multi-DID response, which is exactly the per-DID on-wire length evidence this doc
+otherwise flags as car-only ("only the car settles it", §1/survey). Reasons to hold the live change until that
+capture: (a) `bd_decode_did` exposes no per-DID width, so a splitter would need a hand-maintained width table —
+the thing we want measured, not guessed; (b) the collector's read loop has load-bearing per-DID machinery
+(alternate fallback e.g. 0x581E→0x580F, `ecu_parked` skipping, fast-first/temps-first contention ordering, the
+ambient-before-boost freshness rule) that an all-or-nothing batched read would bypass; (c) the DME and EGS
+(0x6000 on 0x18) can't share one request. So batching is a validated follow-up once the probe confirms
+multi-DID is accepted on the DME LA and shows the true widths — not a blind edit to proven code.
+
+Fork commits this session continue on `main` + `a90-v0720`.

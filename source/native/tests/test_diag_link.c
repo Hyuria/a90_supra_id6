@@ -127,6 +127,205 @@ static int exited_ok(pid_t pid)
     return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+/* ---- DoIP (ISO 13400) fake gateway and cases. ---------------------------------------------------
+ * One connection in its own process: read the routing activation (type 0x0005), answer 0x0006, then
+ * serve diagnostic messages (type 0x8001). Modes shape the answer so each path is exercised. */
+enum { DOIP_OK, DOIP_NRC, DOIP_NACK, DOIP_NOREPLY, DOIP_ROUTEFAIL, DOIP_ALIVE };
+
+static unsigned doip_hdr(unsigned char *o, unsigned type, unsigned n)
+{ o[0]=0x02;o[1]=0xFD;o[2]=(unsigned char)(type>>8);o[3]=(unsigned char)type;
+  o[4]=(unsigned char)(n>>24);o[5]=(unsigned char)(n>>16);o[6]=(unsigned char)(n>>8);o[7]=(unsigned char)n;return 8+n; }
+
+static int doip_recv(int c, unsigned *type, unsigned char *body, unsigned cap, unsigned *len)
+{   unsigned char h[8]; size_t got=0; ssize_t k; unsigned n;
+    while (got<8 && (k=recv(c,h+got,8-got,0))>0) got+=(size_t)k;
+    if (got<8) return 0;
+    *type=((unsigned)h[2]<<8)|h[3];
+    n=((unsigned)h[4]<<24)|((unsigned)h[5]<<16)|((unsigned)h[6]<<8)|h[7];
+    if (n>cap) return 0;
+    got=0; while (got<n && (k=recv(c,body+got,n-got,0))>0) got+=(size_t)k;
+    *len=n; return got==n; }
+
+/* ecu LA the fake answers as; the diag response echoes the tester LA the client addressed. */
+#define DOIP_ECU 0x1726u
+
+static pid_t doip_server(unsigned *port, int mode, const unsigned char *uds, unsigned n,
+                         const unsigned char *reply, unsigned rn)
+{
+    int fd = listener(port);
+    pid_t pid;
+    listen(fd, 1);
+    fflush(NULL);
+    pid = fork();
+    if (pid == 0) {
+        unsigned char body[4096], out[4096];
+        unsigned type, len, ok = 1, c = (unsigned)accept(fd, 0, 0);
+        /* Routing activation. */
+        if (!doip_recv((int)c, &type, body, sizeof body, &len) || type != 0x0005 || len != 7) _exit(1);
+        if (mode == DOIP_ROUTEFAIL) {
+            unsigned char p[9] = {0,0, 0x00,0x10, 0x06, 0,0,0,0};   /* code 0x06 = denied */
+            p[0]=body[0]; p[1]=body[1];
+            send((int)c, out, doip_hdr(out, 0x0006, 9), 0);
+            memcpy(out+8, p, 9); send((int)c, out+8, 9, 0);
+            while (recv((int)c, body, sizeof body, 0) > 0) {}
+            _exit(0);
+        } else {
+            unsigned char p[9] = {0,0, 0x00,0x10, 0x10, 0,0,0,0};   /* code 0x10 = success */
+            unsigned m; p[0]=body[0]; p[1]=body[1];
+            m = doip_hdr(out, 0x0006, 9); memcpy(out+8, p, 9);
+            if (send((int)c, out, m, 0) != (ssize_t)m) _exit(1);
+        }
+        /* Diagnostic messages. */
+        for (;;) {
+            unsigned char *u; unsigned tester_la, ul, m;
+            if (!doip_recv((int)c, &type, body, sizeof body, &len)) break;
+            if (type != 0x8001 || len < 4) continue;
+            tester_la = ((unsigned)body[0]<<8)|body[1];       /* client source */
+            if ((((unsigned)body[2]<<8)|body[3]) != DOIP_ECU) ok = 0;   /* must address the ecu */
+            if (uds && (len-4 != n || memcmp(body+4, uds, n))) ok = 0;
+            if (mode == DOIP_NOREPLY) { while (recv((int)c, body, sizeof body, 0) > 0) {} break; }
+            if (mode == DOIP_ALIVE) {  /* ask alive, require the 0x0008 answer, then reply */
+                unsigned char got[64]; unsigned gt, gl;
+                send((int)c, out, doip_hdr(out, 0x0007, 0), 0);
+                if (!doip_recv((int)c, &gt, got, sizeof got, &gl) || gt != 0x0008) ok = 0;
+            }
+            if (mode == DOIP_NACK) {
+                unsigned char nk[5]; nk[0]=(unsigned char)(DOIP_ECU>>8);nk[1]=(unsigned char)DOIP_ECU;
+                nk[2]=(unsigned char)(tester_la>>8);nk[3]=(unsigned char)tester_la;nk[4]=0x02;
+                m = doip_hdr(out, 0x8003, 5); memcpy(out+8, nk, 5); send((int)c, out, m, 0);
+                continue;
+            }
+            /* positive ack then the UDS response (NRC body when mode==DOIP_NRC) */
+            { unsigned char ack[5]={0,0,0,0,0x00}; ack[0]=(unsigned char)(DOIP_ECU>>8);ack[1]=(unsigned char)DOIP_ECU;
+              ack[2]=(unsigned char)(tester_la>>8);ack[3]=(unsigned char)tester_la;
+              m=doip_hdr(out,0x8002,5); memcpy(out+8,ack,5); send((int)c,out,m,0); }
+            if (mode == DOIP_NRC) { static const unsigned char nrc[]={0x7f,0x22,0x31}; u=(unsigned char*)nrc; ul=3; }
+            else { u=(unsigned char*)reply; ul=rn; }
+            out[8]=(unsigned char)(DOIP_ECU>>8); out[9]=(unsigned char)DOIP_ECU;
+            out[10]=(unsigned char)(tester_la>>8); out[11]=(unsigned char)tester_la;
+            memcpy(out+12, u, ul);
+            m = doip_hdr(out, 0x8001, 4+ul);
+            if (send((int)c, out, m, 0) != (ssize_t)m) ok = 0;
+        }
+        _exit(ok ? 0 : 1);
+    }
+    close(fd);
+    return pid;
+}
+
+static void test_doip_exchange_ok(void)
+{
+    struct diag_link l; unsigned char reply[64]; unsigned port, neg = 1; int fd, rc;
+    pid_t s = doip_server(&port, DOIP_OK, READ_4201, 3, REPLY_4201, 5);
+    (void)l;
+    fd = diag_doip_connect("127.0.0.1", port, 0, 0);
+    CHECK(fd >= 0);
+    rc = diag_doip_exchange(fd, DOIP_ECU, 0, READ_4201, 3, PFX_4201, 3, reply, 64, 800, &neg);
+    CHECK(rc == 5);
+    CHECK(!memcmp(reply, REPLY_4201, 5));
+    if (fd >= 0) close(fd);
+    CHECK(exited_ok(s));
+}
+
+static void test_doip_exchange_nrc(void)
+{
+    unsigned char reply[64]; unsigned port, neg = 0; int fd, rc;
+    pid_t s = doip_server(&port, DOIP_NRC, READ_4201, 3, 0, 0);
+    fd = diag_doip_connect("127.0.0.1", port, 0, 0);
+    CHECK(fd >= 0);
+    rc = diag_doip_exchange(fd, DOIP_ECU, 0, READ_4201, 3, PFX_4201, 3, reply, 64, 800, &neg);
+    CHECK(rc == -2);
+    CHECK(neg == 0x31);
+    if (fd >= 0) close(fd);
+    CHECK(exited_ok(s));
+}
+
+static void test_doip_nack_is_minus1(void)
+{
+    unsigned char reply[64]; unsigned port, neg = 0; int fd, rc;
+    pid_t s = doip_server(&port, DOIP_NACK, READ_4201, 3, 0, 0);
+    fd = diag_doip_connect("127.0.0.1", port, 0, 0);
+    CHECK(fd >= 0);
+    rc = diag_doip_exchange(fd, DOIP_ECU, 0, READ_4201, 3, PFX_4201, 3, reply, 64, 800, &neg);
+    CHECK(rc == -1);
+    if (fd >= 0) close(fd);
+    kill(s, SIGTERM); waitpid(s, 0, 0);
+}
+
+static void test_doip_noreply_is_minus1(void)
+{
+    unsigned char reply[64]; unsigned port, neg = 0; int fd, rc;
+    pid_t s = doip_server(&port, DOIP_NOREPLY, READ_4201, 3, 0, 0);
+    fd = diag_doip_connect("127.0.0.1", port, 0, 0);
+    CHECK(fd >= 0);
+    rc = diag_doip_exchange(fd, DOIP_ECU, 0, READ_4201, 3, PFX_4201, 3, reply, 64, 400, &neg);
+    CHECK(rc == -1);
+    if (fd >= 0) close(fd);
+    kill(s, SIGTERM); waitpid(s, 0, 0);
+}
+
+static void test_doip_alive_check_answered(void)
+{
+    unsigned char reply[64]; unsigned port, neg = 1; int fd, rc;
+    pid_t s = doip_server(&port, DOIP_ALIVE, READ_4201, 3, REPLY_4201, 5);
+    fd = diag_doip_connect("127.0.0.1", port, 0, 0);
+    CHECK(fd >= 0);
+    rc = diag_doip_exchange(fd, DOIP_ECU, 0, READ_4201, 3, PFX_4201, 3, reply, 64, 800, &neg);
+    CHECK(rc == 5);
+    CHECK(!memcmp(reply, REPLY_4201, 5));
+    if (fd >= 0) close(fd);
+    CHECK(exited_ok(s));   /* the gateway's alive request was answered with 0x0008 */
+}
+
+static void test_doip_routing_fail_no_connect(void)
+{
+    unsigned port; int fd;
+    pid_t s = doip_server(&port, DOIP_ROUTEFAIL, 0, 0, 0, 0);
+    fd = diag_doip_connect("127.0.0.1", port, 0, 0);
+    CHECK(fd < 0);                 /* activation denied -> no usable link */
+    if (fd >= 0) close(fd);
+    CHECK(exited_ok(s));
+}
+
+/* The DIAG_DOIP link: connect does routing activation, a read rides a diagnostic message, and the
+   link never falls over to MOST (DoIP is an fd transport like HSFZ). */
+static void test_doip_link_reads_never_most(void)
+{
+    struct diag_link l; unsigned char reply[64]; unsigned port, neg;
+    pid_t s = doip_server(&port, DOIP_OK, 0, 0, REPLY_4201, 5);
+    static struct diag_link_cfg c;
+    setenv("ID6_FAKE_MOST", "up", 1);
+    memset(&c, 0, sizeof c);
+    c.host = "127.0.0.1"; c.port = port; c.transport = DIAG_DOIP; c.kind = DIAG_LOOP;
+    c.dsi_name = "boostdeck"; c.doip_ecu_base = DOIP_ECU;   /* ecu 0x00 -> LA 0x1726 */
+    diag_link_init(&l, &c);
+    CHECK(diag_link_up(&l) == 1);
+    CHECK(!diag_link_on_most(&l));
+    CHECK(diag_link_request(&l, 0x00, READ_4201, 3, PFX_4201, 3, reply, 64, 800, &neg) == 5);
+    CHECK(!memcmp(reply, REPLY_4201, 5));
+    CHECK(!diag_link_on_most(&l));
+    CHECK(fake_most_binds == 0);
+    finish(&l);
+    kill(s, SIGTERM); waitpid(s, 0, 0);
+}
+
+static void test_doip_link_routing_fail_never_most(void)
+{
+    struct diag_link l; unsigned port;
+    pid_t s = doip_server(&port, DOIP_ROUTEFAIL, 0, 0, 0, 0);
+    static struct diag_link_cfg c;
+    setenv("ID6_FAKE_MOST", "up", 1);
+    memset(&c, 0, sizeof c);
+    c.host = "127.0.0.1"; c.port = port; c.transport = DIAG_DOIP; c.kind = DIAG_LOOP;
+    c.dsi_name = "boostdeck";
+    diag_link_init(&l, &c);
+    CHECK(diag_link_up(&l) == 0);       /* activation denied */
+    CHECK(!diag_link_on_most(&l));       /* DoIP never falls over to MOST */
+    CHECK(fake_most_binds == 0);
+    finish(&l);
+    CHECK(exited_ok(s));
+}
+
 /* Another process holding the diagnostic lease until release_holder. */
 static int holder_fd = -1;
 static pid_t hold_lease(void)
@@ -826,6 +1025,14 @@ int main(void)
     RUN(test_obd_actions_never_fail_over);
     RUN(test_loop_yields_to_waiter);
     RUN(test_sigterm_during_open);
+    RUN(test_doip_exchange_ok);
+    RUN(test_doip_exchange_nrc);
+    RUN(test_doip_nack_is_minus1);
+    RUN(test_doip_noreply_is_minus1);
+    RUN(test_doip_alive_check_answered);
+    RUN(test_doip_routing_fail_no_connect);
+    RUN(test_doip_link_reads_never_most);
+    RUN(test_doip_link_routing_fail_never_most);
     printf("test-diag-link: %d tests, %d failures\n", tests, bad);
     return bad != 0;
 }

@@ -176,6 +176,113 @@ int diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned 
     return -1;
 }
 
+/* ---- DoIP (ISO 13400). --------------------------------------------------------------------------
+ * DoIP is the Supra's internal gateway's second diagnostic transport (external/OBD is HSFZ; the
+ * internal gateway on the 169.254 link also runs a DoIP server, which Supra Live uses and benchmarks
+ * -- see A90-NBTEVO.md). Frame: 8-byte header [ver=02][inv=FD][type:2][len:4 BE] + payload. A session
+ * needs routing activation first, then UDS travels in Diagnostic Message (0x8001) frames addressed by
+ * 2-byte logical address. The exact A90 logical addresses are not yet captured; see diag_doip_connect's
+ * defaults and the capture probe. */
+int diag_doip_verbose;
+enum { DOIP_TESTER_DEFAULT = 0x0EFF };   /* external test-equipment source LA range 0x0E00-0x0EFF */
+
+static void doip_dump(const char *dir, unsigned type, const unsigned char *b, uint32_t len) {
+    uint32_t k;
+    fprintf(stderr, "DoIP %s type=%04X len=%u payload=", dir, type, (unsigned)len);
+    for (k = 0; k < len && k < 24; ++k) fprintf(stderr, "%02x", b[k]);
+    fprintf(stderr, "%s\n", len > 24 ? "..." : "");
+}
+
+static unsigned doip_frame(unsigned char *out, unsigned type, const unsigned char *payload, unsigned n) {
+    out[0]=0x02; out[1]=0xFD; out[2]=(unsigned char)(type>>8); out[3]=(unsigned char)type;
+    out[4]=(unsigned char)(n>>24); out[5]=(unsigned char)(n>>16); out[6]=(unsigned char)(n>>8); out[7]=(unsigned char)n;
+    if (n) memcpy(out+8, payload, n);
+    return 8+n;
+}
+
+static int doip_read(int fd, unsigned *type, unsigned char *body, uint32_t cap, uint32_t *len, uint64_t deadline) {
+    unsigned char h[8];
+    uint32_t n;
+    if (!transfer(fd, h, 8, 0, deadline)) return 0;
+    *type = ((unsigned)h[2]<<8) | h[3];
+    n = ((uint32_t)h[4]<<24)|((uint32_t)h[5]<<16)|((uint32_t)h[6]<<8)|h[7];
+    if (n > cap) return 0;
+    if (n && !transfer(fd, body, n, 0, deadline)) return 0;
+    *len = n;
+    if (diag_doip_verbose) doip_dump("rx", *type, body, n);
+    return 1;
+}
+
+int diag_doip_connect(const char *host, unsigned port, unsigned tester, int act) {
+    unsigned char frame[16], body[64], payload[7];
+    uint64_t deadline;
+    unsigned type; uint32_t len;
+    int fd;
+    if (!tester) tester = DOIP_TESTER_DEFAULT;
+    fd = connect_ipv4(host, port ? port : 13400);
+    if (fd < 0) return -1;
+    deadline = bd_mono_ms() + 2000;
+    payload[0]=(unsigned char)(tester>>8); payload[1]=(unsigned char)tester;
+    payload[2]=(unsigned char)act;
+    payload[3]=payload[4]=payload[5]=payload[6]=0;    /* ISO reserved */
+    if (diag_doip_verbose) doip_dump("tx", 0x0005, payload, 7);
+    if (!transfer(fd, frame, doip_frame(frame, 0x0005, payload, 7), 1, deadline)) { close(fd); return -1; }
+    while (diag_running) {
+        if (!doip_read(fd, &type, body, sizeof body, &len, deadline)) break;
+        if (type == 0x0007) {            /* alive check request: answer with our source LA */
+            unsigned char a[2] = { (unsigned char)(tester>>8), (unsigned char)tester };
+            if (!transfer(fd, frame, doip_frame(frame, 0x0008, a, 2), 1, deadline)) break;
+            continue;
+        }
+        if (type == 0x0006)              /* routing activation response: [tester(2)][entity(2)][code] */
+            { if (len >= 5 && body[4] == 0x10) return fd; break; }   /* 0x10 = success */
+        if (type == 0x0000) break;        /* generic header NACK */
+    }
+    close(fd); return -1;
+}
+
+int diag_doip_exchange(int fd, unsigned ecu_la, unsigned tester, const unsigned char *uds, unsigned uds_size,
+                       const unsigned char *prefix, unsigned prefix_size,
+                       unsigned char *reply, unsigned reply_size, unsigned timeout_ms, unsigned *negative) {
+    unsigned char frame[8+4+48], payload[4+48], body[4096];
+    uint64_t deadline = bd_mono_ms() + timeout_ms;
+    unsigned type; uint32_t len;
+    if (!tester) tester = DOIP_TESTER_DEFAULT;
+    if (uds_size > sizeof payload - 4) return -1;
+    *negative = 0;
+    payload[0]=(unsigned char)(tester>>8); payload[1]=(unsigned char)tester;
+    payload[2]=(unsigned char)(ecu_la>>8); payload[3]=(unsigned char)ecu_la;
+    memcpy(payload+4, uds, uds_size);
+    if (diag_doip_verbose) doip_dump("tx", 0x8001, payload, 4+uds_size);
+    if (!transfer(fd, frame, doip_frame(frame, 0x8001, payload, 4+uds_size), 1, deadline)) return -1;
+    while (diag_running) {
+        if (!doip_read(fd, &type, body, sizeof body, &len, deadline)) return -1;
+        if (type == 0x0007) {
+            unsigned char a[2] = { (unsigned char)(tester>>8), (unsigned char)tester };
+            if (!transfer(fd, frame, doip_frame(frame, 0x0008, a, 2), 1, deadline)) return -1;
+            continue;
+        }
+        if (type == 0x8002) continue;     /* diagnostic message positive ack */
+        if (type == 0x8003) return -1;     /* diagnostic message NACK: no UDS reply */
+        if (type != 0x8001 || len < 4) continue;
+        if ((((unsigned)body[0]<<8)|body[1]) != ecu_la) continue;   /* source LA must be the ECU */
+        {
+            const unsigned char *u = body + 4;        /* [src(2)][tgt(2)][uds...] */
+            unsigned un = len - 4;
+            if (un >= 3 && u[0]==0x7f && u[1]==uds[0]) {
+                if (u[2]==0x78) continue;
+                *negative = u[2];
+                return -2;
+            }
+            if (un < prefix_size || memcmp(u, prefix, prefix_size)) continue;
+            if (un > reply_size) return -1;
+            memcpy(reply, u, un);
+            return (int)un;
+        }
+    }
+    return -1;
+}
+
 /* A DSI send has no timeout, so once MOST is in use SIGALRM's default action bounds every loop and the
  * shutdown. */
 enum { LOOP_FAILS_TO_MOST = 5, HSFZ_MUTE_LIMIT = 5, MOST_OPEN_MS = 2000, MOST_RETRY_MS = 30000, MOST_GAUGE_RETRY_MS = 250, MOST_WAIT_MIN_MS = 2000,
@@ -210,9 +317,23 @@ void diag_link_signals(void) {
 enum { DIAG_PROBE_MS = 30000, DIAG_PROBE_BACKOFF_MS = 120000, DIAG_PROBE_BACKOFF_AFTER = 3,
        DIAG_PROBE_TIMEOUT_MS = 600 };
 
+/* The fd transport is HSFZ or DoIP; either way MOST is not a fallback for it. DIAG_AUTO (HSFZ+MOST)
+   and DIAG_MOST still allow MOST. */
+static int fd_only(const struct diag_link *l) {
+    return l->cfg.transport == DIAG_HSFZ || l->cfg.transport == DIAG_DOIP;
+}
+/* Open the fd transport: DoIP (TCP + routing activation) or HSFZ. */
+static int fd_connect(struct diag_link *l) {
+    return l->use_doip
+        ? diag_doip_connect(l->cfg.host, l->cfg.port, l->cfg.doip_tester, l->cfg.doip_act)
+        : diag_hsfz_connect(l->cfg.host, l->cfg.port);
+}
+
 void diag_link_init(struct diag_link *l, const struct diag_link_cfg *cfg) {
     memset(l, 0, sizeof *l);
     l->cfg = *cfg;
+    l->use_doip = (cfg->transport == DIAG_DOIP);
+    if (l->use_doip && !l->cfg.port) l->cfg.port = 13400;
     if (l->cfg.transport == DIAG_MOST) l->cfg.host = 0;
     l->fd = l->lock = l->gauge_most_lock = -1;
     l->most_usable = 1;
@@ -334,7 +455,7 @@ int diag_link_up(struct diag_link *l) {
        every silent request, so by the time this runs the socket is usually already closed, and
        the reconnect that follows would reset hsfz_fails and hide the failure. */
     int hsfz_mute = !l->hsfz_seen && l->hsfz_mute >= (unsigned)HSFZ_MUTE_LIMIT &&
-                    l->cfg.transport != DIAG_HSFZ && l->most_usable;
+                    !fd_only(l) && l->most_usable;
     if (l->on_most) return !l->lost;
     if (hsfz_mute && l->hsfz_mute == (unsigned)HSFZ_MUTE_LIMIT) {
         fprintf(stderr, "transport: HSFZ accepted the connection but answered none of %u requests;"
@@ -346,10 +467,11 @@ int diag_link_up(struct diag_link *l) {
     if (l->cfg.host && !hsfz_mute && now >= l->retry_at) {
         if (session) l->lock = reserve_gateway();
         if (!session || l->lock >= 0) {
-            l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
+            l->fd = fd_connect(l);
             l->hsfz_fails = l->fd < 0 ? l->hsfz_fails+1 : 0;
             if (l->fd >= 0 && !l->hsfz_seen && !l->hsfz_mute)
-                fprintf(stderr, "transport: HSFZ connected to %s, not yet answered\n", l->cfg.host);
+                fprintf(stderr, "transport: %s connected to %s, not yet answered\n",
+                        l->use_doip ? "DoIP" : "HSFZ", l->cfg.host);
             if (l->fd < 0 && session) {
                 release_gateway(&l->fd, &l->lock);
                 l->retry_at = bd_mono_ms()+DIAGNOSTIC_RETRY_MS;
@@ -363,7 +485,7 @@ int diag_link_up(struct diag_link *l) {
        HSFZ back when it answers again. */
     /* A pinned link (a diagnostic session open on HSFZ) never reconnects onto MOST: the session's
        verification read and restore must not land on another route (Codex, 2026-12-06). */
-    if (l->most_usable && l->cfg.transport != DIAG_HSFZ && diag_running && !l->pinned &&
+    if (l->most_usable && !fd_only(l) && diag_running && !l->pinned &&
         now >= l->most_retry_at &&
         (!l->cfg.host || hsfz_mute ||
          l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
@@ -434,7 +556,9 @@ static int hsfz_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     int rc;
     if (l->fd < 0) return -1;
     /* A reply, positive or negative, is what proves HSFZ usable -- not the connect. */
-    rc = diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    rc = l->use_doip
+       ? diag_doip_exchange(l->fd, l->cfg.doip_ecu_base + ecu, l->cfg.doip_tester, uds, n, prefix, pn, reply, cap, timeout_ms, negative)
+       : diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
     if (rc >= 0 || rc == -2) { l->hsfz_seen = 1; l->hsfz_mute = 0; }
     else if (rc == -1) ++l->hsfz_mute;
     return rc;
@@ -502,7 +626,7 @@ static int bring_up(struct diag_link *l, int most) {
     if (!l->cfg.host) return 0;
     if (l->cfg.session && l->cfg.kind == DIAG_LOOP && l->lock < 0 && (l->lock = reserve_gateway()) < 0)
         return 0;
-    l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
+    l->fd = fd_connect(l);
     if (l->fd < 0) { close_hsfz(l); return 0; }
     if (l->cfg.session && l->cfg.kind == DIAG_LOOP) l->lease_until = bd_mono_ms() + DIAGNOSTIC_LEASE_MS;
     return 1;

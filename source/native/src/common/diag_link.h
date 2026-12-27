@@ -6,12 +6,20 @@
 #include <signal.h>
 #include <stdint.h>
 
-enum { DIAG_AUTO, DIAG_HSFZ, DIAG_MOST };   /* transport */
+enum { DIAG_AUTO, DIAG_HSFZ, DIAG_MOST, DIAG_DOIP };   /* transport */
 enum { DIAG_LOOP, DIAG_ONESHOT };           /* kind */
 struct diag_link_cfg { const char *host; unsigned port; int transport; int kind;
                        const char *dsi_name; int session;
                        int check_first;   /* DIAG_AUTO one-shot: TesterPresent an unproven gateway
-                                             before a long request (EngineCodes) */ };
+                                             before a long request (EngineCodes) */
+                       /* DIAG_DOIP only (ISO 13400). 0 selects the defaults in diag_link.c: the
+                          internal gateway speaks DoIP on this car (Supra Live benchmarks it; see
+                          A90-NBTEVO.md), but the exact logical addresses are not yet captured, so
+                          these are overridable once a parked capture has them. doip_ecu_base is
+                          added to the 1-byte ecu of each request to form the 2-byte target LA. */
+                       unsigned doip_tester;      /* tester source logical address (default 0x0EFF) */
+                       unsigned doip_ecu_base;    /* target LA = doip_ecu_base + ecu (default 0x0000) */
+                       int doip_act;              /* routing activation type (default 0x00) */ };
 struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
@@ -42,6 +50,7 @@ struct diag_link {
     uint64_t probe_at;                /* next standby probe (loop workers) */
     unsigned switches;                /* transport changes in this process */
     int pinned;                       /* diag_link_pin: no automatic failover */
+    int use_doip;                     /* the fd transport is DoIP (ISO 13400), not HSFZ */
 };
 
 extern volatile sig_atomic_t diag_running;          /* cleared by SIGINT and SIGTERM */
@@ -94,6 +103,16 @@ extern int diag_hsfz_verbose;
 int  diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned n,
                         const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                         unsigned timeout_ms, unsigned *negative);
+/* DoIP (ISO 13400) equivalents, for DIAG_DOIP links and the read-only capture probe. connect opens
+   TCP to host:port (default 13400) and performs routing activation with the tester source address and
+   activation type; it returns a connected fd (activation accepted) or -1. exchange sends one UDS
+   request to the 2-byte target logical address and returns diag_hsfz_exchange's values (a DoIP-level
+   NACK reads as -1, no reply). diag_doip_verbose dumps frames like diag_hsfz_verbose. */
+int  diag_doip_connect(const char *host, unsigned port, unsigned tester, int act);
+int  diag_doip_exchange(int fd, unsigned ecu_la, unsigned tester, const unsigned char *uds, unsigned n,
+                        const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
+                        unsigned timeout_ms, unsigned *negative);
+extern int diag_doip_verbose;
 /* One-shot: hold the lease for the run, retrying up to 2000 ms. 0 when not held, errno from the last try. */
 int  diag_link_reserve_oneshot(struct diag_link *);
 
