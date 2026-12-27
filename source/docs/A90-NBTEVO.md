@@ -4287,3 +4287,47 @@ gateway entry (fast on the local disk; my connected-folder grep timed out).
 
 Supra Live's DoIP specifics are not obtainable from source (closed binary); extracting them would require
 reverse-engineering the installed QNX binary for interop — a separate step if we decide the car probe isn't enough.
+
+### DoIP UPDATE from binary RE of Supra Live — DoIP is real internally, 2026-12-27
+
+Reverse-engineered the shipped Supra Live v0.8.6 QNX worker (`supra-live-screen`, downloaded from the public
+GitHub release; stripped ARM ELF — strings + capstone). This UPDATES and partly CORRECTS the skeptical verdict
+above: the earlier "DoIP unlikely on the A90" was reasoning from the EXTERNAL (OBD/ISTA) path, which is HSFZ.
+Internally it's different.
+
+**Decisive evidence — DoIP works internally on the Supra:**
+- Debug/telemetry string in the binary: `gateway_session_reused=%u car_second_hsfz=%u car_second_doip=%u
+  hsfz_rx_ms=%u doip_rx_ms=%u`. The app MEASURES DoIP round-trip latency (`doip_rx_ms`) and detects a
+  "car_second_doip" endpoint on the real car, A/B-benchmarked against HSFZ (`hsfz_rx_ms`). Also
+  `gateway_source=%s configured=%u`, `prev_protocol=%u prev_source=%u`.
+- Transport modes present as strings: **HSFZ INT / HSFZ OBD / HSFZ AUTO, DoIP INT / DoIP AUTO (no "DoIP OBD"),
+  MOST, CDS (DATA/HOLD), DID**. The asymmetry is the tell: HSFZ has INT and OBD, DoIP has only INT → DoIP is
+  used from the head unit's INTERNAL network, not the OBD port. `169.254.%u.%u` link-local addressing;
+  `port=%u source_ip=` connection logging. Tested on a real T24081I Supra.
+- DoIP handling is fully built: `DOIP HEADER`, `DOIP FORMAT`, `DOIP NACK`, `DOIP REFUSED`, routing refs.
+
+**Corrected conclusion:** externally (ISTA/OBD/EDIABAS) the A90 is HSFZ (6801); but the Supra's internal
+gateway ALSO exposes a DoIP server (ISO 13400, standard port 13400) reachable from the head unit over the
+internal 169.254.x.x link, and at least one shipping app (Supra Live) uses AND benchmarks it there. So DoIP IS
+a viable INTERNAL transport for an on-head-unit collector — upgrade from "unlikely" to "real, implemented,
+benchmarked on a real Supra." Whether it's faster/more reliable than HSFZ is exactly what their
+hsfz_rx_ms/doip_rx_ms comparison measures; unknown to us which wins.
+
+**Still unknown (needs a live capture or deeper Thumb/movw-movt RE of the stripped binary):** the exact DoIP
+logical addresses (tester SA, gateway LA, DME target LA) and routing-activation type. Port is standard 13400
+(high confidence). Frames are built at runtime (not static), so not extractable by string/byte scan.
+
+**Published MOST read path (`src/idrive/src/most_frames.hpp`, MPL) — the part Henry asked me to analyze:**
+confirms OUR tunnel exactly — `encode()` builds RoutineControl `0x31` routine `0x0F0B`, DME source byte `0x63`,
+serviceKey `0x06f0`, function `0x050`, target = ECU. AND it batches up to **15 DIDs per single `0x22` read**
+(`maxRead = 1+2*15 = 31`), vs our collector's one-DID-per-request. Batching DIDs is a concrete polling-rate
+optimization for our collector. `destination()` discovers the tunnel's MOST address dynamically from a registry
+update (serviceKey 0x06f0, address 256..0x5000). DSI layer = dlsym into the factory `CDSIClient` library.
+
+**Also worth noting — transports Supra Live has that we don't:** CDS (factory data stream via bmw::PluginApp;
+per the web report this works even with the Zestek dongle in) and DID (direct gateway DID reads). Additional
+data sources beyond MOST+HSFZ.
+
+diag_link DIAG_DOIP integration: per the sketch in the section above, now justified by real evidence. Best next
+step for the exact addresses: a parked DoIP capture on the car (UDP 13400 vehicle-ID + routing activation +
+one diagnostic message), deferred until Henry is at the car.
