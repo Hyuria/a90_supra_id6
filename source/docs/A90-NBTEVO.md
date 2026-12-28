@@ -4385,3 +4385,60 @@ ambient-before-boost freshness rule) that an all-or-nothing batched read would b
 multi-DID is accepted on the DME LA and shows the true widths — not a blind edit to proven code.
 
 Fork commits this session continue on `main` + `a90-v0720`.
+
+### Upstream sweep of all related repos, 2026-12-28 00:13 −05:00
+
+Checked every repo the KB references (git ls-remote unauthenticated + shallow clones; `gh` can't see them
+in this session). Compared HEAD/tags against the baselines above. Movers worth acting on first:
+
+**Fork parent `inotbarnacle/iDriveDeck` (= `ID6_apps_prerelease`): v0.7.19 (`9ded391`, our base) → v0.8.1,
+HEAD `0524df2`.** 602 files / +167k lines, but most is installer/themes/CarPlayDeck/HUD-Deck/EntryNav/
+SportDeck/DPFDeck UI — not A90 diagnostics. What actually matters to us:
+- **v0.8.0 was WITHDRAWN** ("reported head unit restart loops"); v0.8.1 ships *without* HUD-Deck and adds a
+  "fast HUD-Deck bootloop recovery utility." Independent confirmation of the bootloop risk our installer's
+  framework-compatibility gate (install.ps1) exists to prevent. v0.8.1 also "Define[s] licensing terms for new
+  iDriveDeck code" — relevant since our fork derives from it; not yet read in detail.
+- **v0.7.22 added BMW Car Data Service (CDS) as a third telemetry source** (alongside Ethernet diag + MOST
+  fallback) for the full-screen gauges, plus xDrive status readback (DSC_10 + LMV 0F1480). BUT there is NO
+  CDS/DoIP code anywhere in `source/native/` — CDS lives in the Go desktop-installer / full-screen app layer,
+  not the QNX collector. So no native CDS code to lift; it only confirms CDS is a viable NBT-Evo source.
+- **New reference decode tables in `source/native/src/common/`:** `dme_signal_table.h`, `egs_signal_table.h`,
+  `dsc_control_table.h`, `f150_table.h`, `obd_capabilities.{c,h}`. Confidence per their own headers:
+  - `dme_signal_table.h` — the `dme8ff_l/r` rows (OUR car's DME) are explicitly "the existing dme8ff_r
+    reference values already in gauge_core.c," i.e. NOT new car reads — nothing new for us there. Other SGBDs
+    (msd87, msv90, n55_alp, diesel DDEs, etc.) are new but off-platform.
+  - `egs_signal_table.h` — **independent outside confirmation of our trans-temp decode**: gszfbce (our EGS)
+    0x6000, 1 byte, raw−40 °C, corroborated by the SGBD's own FUMWELTTEXTE table AND a car-verified G22 read in
+    `cauliflowermossgrape/idrive7-apps` zf8hp (`catalog.js`). Strengthens our choice of 0x6000/−40 over the
+    distrusted DME 0x4650/−48. Still no second A90-specific source for oil pressure (0x586F stays our open item).
+- `diag_link.c`/`.h` changed upstream (+20/−9) since our base — small, but it's the same file our DoIP work
+  rewrote, so a future rebase onto v0.8.x needs a manual merge there.
+- `boost_signals.def` added one signal: `IC_COOLANT` (intercooler/NT-circuit). The dme table notes our car's
+  SGBD names no coolant-sensor DID for it, so the tile would stay blank on the A90 — not actionable.
+
+**`mohamaddude1/mdeck-gauges`: 0.8.12 (`9cd31f5`, our base) → 0.8.16 (`d6019cd`, "car-tested Dec 19").** New
+since our review is stability (0.8.14 crash/texture/30fps, 0.8.16 off-main-thread saves). The A90-relevant parts
+were already at our baseline but are the best reference for our deferred collector batching (#43): `batch_read()`
+sends one 0x22 per bank (`bank_ecu`), **has `did_data_len(did)` (the per-DID length our tree lacks) and
+`parse_multi_did(ans,got,specs,count,offs,lens)`**, treats NRC 0x7F as "batch refused → downgrade" with a
+full→core→single rotation, and decodes RPM via DID 0x4000 as u16/2 at offset 6 (their 0.8.10 fix). When we
+implement batching after the DoIP probe, model it on mdeck's `did_data_len` + `parse_multi_did` + downgrade
+ladder rather than inventing one.
+
+**`bugfinderx/iDriveDeck---A90-Supra-Experimental`: release tag iDriveDeckSupra7 (our base) → Supra10.** The git
+tree is README-only; the A90 builds are release assets, so the per-release changes need the release-note bodies
+(WebFetch, which needs Henry's per-URL approval) — not pulled this pass. Flagged for a follow-up if wanted.
+
+**`kchan438/supralink`: v0.1.0-beta.9 (our base) → HEAD `948d32e` (past the tag).** New work is ENET gateway
+discovery + connection-failure resilience ("Search for gateway," recover stale ENET settings, recover from
+rejected reads). Read-only dashboard, no new decode. Minor; parallels our own HSFZ auto-discovery.
+
+**`jza80aaa/supra-live`: app still v0.8.6 (`7d3cdf6`, unchanged — this is what we RE'd).** New since: a
+`mac-installer-preview` branch + tag `mac-v0.1.0-beta.1` (a Mac installer), app untouched. Nothing to redo.
+
+Active but not A90-diagnostics-relevant (noted, not dug): `LeongKY/HUD-Plus` v1.0.8→v1.1.0 (Android-Auto handoff
+fix; added **G30** Windows profile — still F/G-series, not NBT-Evo/Supra, no HUDTerminal-ingress advance);
+`bryanmishkin/supra-native-hud` →v2.2.0 (public 2.2 layouts, My Vehicle controls, recovery; ongoing PiP-vs-bitmap
+cluster boundary tests); NBTFoundry `nf-gauges` v0.25.0 / `nf-diagnostics` v0.17.0 / `manager` v0.57.1 / `sdk`
+v0.28.0 (number-keys workflow, 6 more translations, release plumbing — no decode/transport advance);
+`st1ng/nbtevo-carplay-advanced` beta.19; MGD4096 apps v1.0.2. obdb DBCs and emulators unchanged-of-interest.
