@@ -4313,6 +4313,24 @@ a viable INTERNAL transport for an on-head-unit collector — upgrade from "unli
 benchmarked on a real Supra." Whether it's faster/more reliable than HSFZ is exactly what their
 hsfz_rx_ms/doip_rx_ms comparison measures; unknown to us which wins.
 
+**REVISION 2026-12-29 — Supra Live REMOVED DoIP in v0.8.7.** Henry pointed at the repo again; it has moved
+v0.8.6 → v0.8.7 R7. The v0.8.7 changelog (EN + JA) and source both state "DoIP has been removed"; AUTO now runs
+"initial MOST reads and HSFZ connection setup in parallel" only, and there are zero DoIP references left in the
+published `src/`. So the "real, implemented, benchmarked on a real Supra" conclusion above describes v0.8.6 and
+is no longer current: the one shipping app that implemented DoIP dropped it one release later. No reason is
+given (could be no latency win over MOST/HSFZ, unreliable internal-gateway routing, or just complexity). This
+does NOT disprove that v0.8.6 had working DoIP code, but it removes the external support for pursuing DoIP and
+makes our parked `doip-probe` the decider: if it finds the internal gateway doesn't answer 13400 or isn't faster
+than MOST/HSFZ, that matches their removal. Our `DIAG_DOIP` transport stays in the tree as an explicit,
+off-by-default option (it costs nothing idle), but DoIP is demoted from "worth building toward" back to "unproven
+on our car, and now abandoned by the only app that shipped it" until the probe says otherwise. v0.8.7's fallback
+(MOST-first + HSFZ) is exactly our existing AUTO=HSFZ↔MOST. Also from v0.8.7: `maxRead=1+2*15` is unchanged (the
+15-DID buffer ceiling our RE recorded; the app's prose "up to five values at a time" is its practical per-poll
+grouping, not the protocol limit — both are correct at different levels). New readings exposed: differential oil
+temp, transmission temp (CHRONO), raw oil-level sensor, two rear-diff supply voltages, oil pressure as absolute.
+Published source scope is still the MOST/DSI read path (MPL-2.0, from NBTFoundry Manager), now multiplexing
+controller notifications on the existing MOST connection. Dev car is a JDM 3.0 6MT on `NBTevo_T22181I`.
+
 **Still unknown (needs a live capture or deeper Thumb/movw-movt RE of the stripped binary):** the exact DoIP
 logical addresses (tester SA, gateway LA, DME target LA) and routing-activation type. Port is standard 13400
 (high confidence). Frames are built at runtime (not static), so not extractable by string/byte scan.
@@ -4433,8 +4451,8 @@ tree is README-only; the A90 builds are release assets, so the per-release chang
 discovery + connection-failure resilience ("Search for gateway," recover stale ENET settings, recover from
 rejected reads). Read-only dashboard, no new decode. Minor; parallels our own HSFZ auto-discovery.
 
-**`jza80aaa/supra-live`: app still v0.8.6 (`7d3cdf6`, unchanged — this is what we RE'd).** New since: a
-`mac-installer-preview` branch + tag `mac-v0.1.0-beta.1` (a Mac installer), app untouched. Nothing to redo.
+**`jza80aaa/supra-live`: moved v0.8.6 → v0.8.7 R7 (`db85093`) — see the "REVISION 2026-12-29" note in the DoIP
+section above; v0.8.7 REMOVED DoIP. Also a `mac-installer-preview` branch + `mac-v0.1.0-beta.1` tag.**
 
 Active but not A90-diagnostics-relevant (noted, not dug): `LeongKY/HUD-Plus` v1.0.8→v1.1.0 (Android-Auto handoff
 fix; added **G30** Windows profile — still F/G-series, not NBT-Evo/Supra, no HUDTerminal-ingress advance);
