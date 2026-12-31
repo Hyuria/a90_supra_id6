@@ -4645,3 +4645,21 @@ running for battery):**
 
 Reference HEADs at this review: supra-native-hud v2.2.0 `90ae42b` (no change since 12-11); HUD-Plus
 **v1.1.1 `62d6287`** (12-28, past the v1.1.0 we logged 12-29); NBT-AAD `hudprobe` is the read-only tool.
+
+### Dyno-derived power curve + ideal shift point (from owner's bootmod3 logs, 2026-12-31)
+
+Two BM3 WOT datalogs (gear-4 pulls, bootmod3_3.22.006), decoded from CSV export (the raw `.bm3log`
+is AES-encrypted/account-bound and unreadable). Power computed from `(RAM) Torque at Clutch (Actual)[Nm]`
+× RPM; averaged across both pulls in 250-rpm bins:
+
+- Peak torque ~**753 Nm @ ~3,500 rpm**; peak power ~**553 whp-equivalent @ 6,250–6,500 rpm** (crank-side
+  torque channel, so treat hp as relative, not a corrected wheel figure — matches his known ~525–530 whp).
+- Power is **flat 6,000–6,750** (539→552→553→552→544 hp) then falls off: 7,000 ≈ 524, 7,250 ≈ 425 (fuel
+  cut region), max WOT rpm seen 7,415.
+- **Ideal upshift ≈ 6,900 rpm.** Hold-vs-shift crossover computed against ZF8HP ratios (4.714/3.143/2.106/
+  1.667/1.285/1.000...): for 3→4 (×1.263), 4→5 (×1.297), 5→6 (×1.285), holding beats shifting all the way to
+  ~6,900; only past 7,000 does the dropped-into gear win. No benefit to short-shifting this hybrid — the top
+  end is flat. Fuel cut ~7,200.
+
+Feeds the HUD Sport tach: amber 6,000, red 6,700, full-band shift flash 6,900, redline 7,200
+(see [`hud-strip-design/`](hud-strip-design/)).
