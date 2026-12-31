@@ -4506,3 +4506,62 @@ fix; added **G30** Windows profile — still F/G-series, not NBT-Evo/Supra, no H
 cluster boundary tests); NBTFoundry `nf-gauges` v0.25.0 / `nf-diagnostics` v0.17.0 / `manager` v0.57.1 / `sdk`
 v0.28.0 (number-keys workflow, 6 more translations, release plumbing — no decode/transport advance);
 `st1ng/nbtevo-carplay-advanced` beta.19; MGD4096 apps v1.0.2. obdb DBCs and emulators unchanged-of-interest.
+
+### CarPlay Advanced Installer + coexistence with Supra Live, 2026-12-31
+
+Analyzed `bugfinderx/Carplay-advanced-installer` (Android APK 1.8.3, tag NBTEVO1, sha256 `fad294f2…22af`, decompiled with
+jadx), the plugin it installs (`st1ng/nbtevo-carplay-advanced`, HEAD 9234ed9, installer 1.5.3, full source + AGENTS.md), its
+ancestor/credit project NBT-AAD (`Sq00ky/Supra-iDrive6-Android-Auto`, c58e6b3), and Supra Live v0.8.6 and v0.8.7 R7 packages.
+
+**How the Android app runs** (from the decompiled `dev.nbtevo.manager` classes):
+- Binds two networks: car (USB-C ENET or BM3/MHD adapter Wi-Fi) and internet; car traffic never uses the internet link.
+- **SSH enable is a remote diagnostic tunnel.** `SshUnlocker` opens TCP to the gateway on 6801 (HSFZ) and a WebSocket to
+  `wss://pretzel.bavarian-aa.uk:8443` (the "Bavarian SSH Client", the service NBT-AAD's own install.md points users to), sends
+  `ssh_enable`, then forwards **server-sent HSFZ diagnostic frames to the car** and **every car reply back to the server**, up to
+  75 s. The only filter (`HsfzGuard`) requires HSFZ control 0x0001 and blocks one sequence, `31 01 FD EE 38`. No ECU/service
+  allowlist. Not needed on our car: SSH is already enabled; running st1ng's `carplay-advanced.sh` from a computer needs no relay.
+- SSH: JSch as root with password, TOFU host-key prompt, allows legacy ssh-rsa.
+- Releases: GitHub API, primary `Ghackt/Carplay-advanced-installer` (NOT publicly reachable on 2026-12-31: anonymous
+  ls-remote asks for credentials), secondary `st1ng/nbtevo-carplay-advanced`; asset sha256 checked against GitHub's published
+  digest or a SHA256SUMS in the zip (integrity, not authorship). APK self-update is protected by Android's same-signing-key rule;
+  the plugin payload (runs as root) has no signature. Offline fallback bundles st1ng installer **1.1.0** (current 1.5.3).
+- Install: backs up to phone first, stages to `/fs/sda1/opt/carplay-advanced-upload`, runs st1ng's installer on the head unit
+  with `--payload … --kind id5 --yes` and `--mode hud` (HMI hash unknown — the A90 case) or `--mode full --hmi <build>` (hash
+  match: only five ID5 BMW/MINI builds). iDriveDeck packages: staged to `/fs/sda1/opt/carplay-advanced-idrivedeck`, `sh install.sh
+  check`, then `install`; plugins to `/var/opt/hmi/data/ID5/Plugins`.
+- Restart (`HeadUnitReset`): HSFZ to the head unit 0x63, read-only identity DIDs first, then exactly one UDS `11 01`.
+
+**What the plugin does on an A90 (iDrive 6, J29 = Ethernet KOMBI):** HUD-only install. `libCarPlayMenu-hud.so` (Etch connector
+201, Media/Radio menu, shown only with A4A coded); one guarded line in `/bin/start_screen.sh` (`[ -f boot.sh ] && ksh boot.sh >
+/dev/null 2>&1`); a path-manager (`ln -sP`, forgotten at reboot) shadow of `/opt/conn/bin/carplay/mm-ipod` by a wrapper that
+LD_PRELOADs `librghook-kombi.so`, which decodes the iPhone's iAP2 route guidance and sends it to **BMW.IC.Guidance, SOME/IP
+service 0xB006, TCP 160.48.199.96:30502** — the KOMBI draws arrow, distance, street text and lanes in the cluster and HUD with its
+own graphics. Stack ported from NBT-AAD (car-verified on J29 by NBT-AAD; the port itself tested only against a fake KOMBI). Yields
+to BMW navigation by watching `sloginfo -w`. The HUD-only menu still opens a MOST DSI client but draws nothing on MOST in KOMBI mode.
+st1ng warns some units (mostly G-series) lost FSC activation codes after install — back up FSC first.
+
+**Supra Live footprint (v0.8.6 and v0.8.7 R7 both checked):** plugin `ID6FullSupraLive`, Etch connector 243, VehicleInformation
+entry, own worker `supra-live-screen` with its own `LayerManagerControl` layer, MOST DSI (diag tunnel + controller) and HSFZ;
+honors `/var/opt/hmi/data/ID5/GaugeDeck-install-lock`; no `start_screen.sh` line, no mm-ipod/Connectivity hooks, no KOMBI or
+HUDTerminal. Needs REMOTE_HMI + A4A + A4A_REMOTE_APPS coded. Binary check: DoIP strings 9 in v0.8.6 → 0 in v0.8.7; HSFZ 9 → 21.
+
+**Coexistence verdict (from files and code, not a car test):** no overlap in plugin folders, connectors (201 / 243, and ours
+100/102/103), HMI entries, hooked processes, boot hooks or bus channel (KOMBI SOME/IP vs MOST tunnel + HSFZ). Coding needs are
+compatible. Nobody has reported running both. Real conflict to avoid: NBT-AAD (Android Auto) + this plugin, which both drive KOMBI
+0xB006. Don't run the two installers at once.
+
+**Lessons for our project:**
+1. **Bootloop guard** (`boot.sh`): `boot_pending` written each boot, deleted by the plugin after 60 s stable; 3 failed boots in a
+   row → safe mode (no hooks), 3 more → manifest renamed `.disabled`. NBT-AAD has its own `boot_guard.hpp`. Our apps have no
+   runtime guard — worth adopting.
+2. **Install lock**: our `install.ps1` does not take `GaugeDeck-install-lock`; upstream iDriveDeck desktop installer, its USB
+   updater and Supra Live all do (atomic `mkdir`, refuse if present, keep on failed rollback). Gap to close.
+3. **KOMBI guidance (0xB006) as a cluster/HUD channel** on J29 with no firmware change — lead only for showing our own text; the
+   factory owns the instance, only whitelisted methods are safe, and the HUD text field width is unmeasured.
+4. **CDS properties car-verified on a Supra by NBT-AAD**: `driving.gear`, `driving.mode`, `driving.DSCActive`,
+   `sensors.PDCStatus`, `vehicle.dayNightChangeOver` — candidate gear/drive-mode tiles with no diagnostic-gateway load.
+5. Safe remote restart without SSH: identity-read then one `11 01` to 0x63 over HSFZ.
+6. Wrapper hardening pattern: LD_PRELOAD wrapper falls back to the original binary from `/fs/sda0` if our file is missing;
+   copies written `.tmp`, size-checked, renamed.
+7. Head-unit facts: never stop `CONN_MOCCA` (watchdog reset ~1 min later); `/var` and `/opt/hmi/data` are path-manager links made
+   after `/bin/start_screen.sh` — use `/fs/sda1/...` at boot; the A90's HMI data folder is named `ID5` despite ID6.
