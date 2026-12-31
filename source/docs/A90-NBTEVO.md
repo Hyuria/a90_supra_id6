@@ -4177,9 +4177,21 @@ the answer the bench was missing is the HUDTerminal nav-junction surface.
 sizes and node address do not. Our own earlier finding is that the Supra cluster requests a **460×237**
 guidance surface (near the full 480×240 HUD). If the Supra's windshield HUD exposes a comparable
 HUDTerminal junction surface, a near-full-HUD sport tach via this path is plausible — and would be the
-full-HUD goal reached over a stock route. Next step on the car (deferred until Henry is at it):
-ImageGetSize scan across handles on FBlock `0x82/00` at the Supra's HUDTerminal node, then a parked MOST
-capture of a factory junction/guidance event on `veom0:5555`, then replay the envelope. HUD-Plus's
+full-HUD goal reached over a stock route.
+
+**Evidence now leans against `0x82` existing on the Supra (2026-12-31 cross-check).** An independent
+112-entry MOST registry survey by supra-native-hud (`docs/MOST-SERVICE-INVENTORY.md:22`, `CAR-VALIDATION.md:23`)
+found **no `0x82/00` or `0x82/02`** on a 2026 J29 across baseline, radio and navigation windows; its
+`0x82` registry gate rejects a missing host. st1ng's own CarPlay code treats MOST `HUDTerminal` as the
+**F-series** path and uses **Ethernet KOMBI SOME/IP** on J29, and a MOST-`0x82` bitmap from
+nbtevo-hud-sport found no receiving owner on a Supra receiver-008. This is bounded (three windows, no full
+boot trace), and a positive F60 counter-example exists where `0x82/00` *is* advertised (not transferable
+to the Supra). So treat HUDTerminal as **probably absent on the A90, pending a read-only check on Henry's
+own car** — not the confident "stronger lead" it looks like from F-series alone. The decisive first step
+(deferred until Henry is at the car) is read-only and settles it: run NBT-AAD's `hudprobe` (`--observe`,
+size queries only — **never** `--visual`, which draws) to scan FBlock `0x82/00` and `0x82/02` in the
+registry. If absent, the Ethernet B006 bounded-strip route below is the only proven path; if present,
+record handles/sizes from `0xC04`, capture a factory junction event on `veom0:5555`, then replay. HUD-Plus's
 capture tools can be pointed at the Supra directly.
 
 ### SupraLink (kchan438) and its B58 DME catalog — reviewed 2026-12-24
@@ -4565,3 +4577,71 @@ compatible. Nobody has reported running both. Real conflict to avoid: NBT-AAD (A
    copies written `.tmp`, size-checked, renamed.
 7. Head-unit facts: never stop `CONN_MOCCA` (watchdog reset ~1 min later); `/var` and `/opt/hmi/data` are path-manager links made
    after `/bin/start_screen.sh` — use `/fs/sda1/...` at boot; the A90's HMI data folder is named `ID5` despite ID6.
+
+### HUD override — consolidated feasibility verdict (2026-12-31)
+
+Three parallel research passes (supra-native-hud rendering path, HUD-Plus/HUDTerminal, G8X-vs-Supra +
+the signing wall) plus a cross-check against this KB. This section is the decision; mechanism detail is
+in the sections above and is not repeated.
+
+**Verdict: a full custom-HUD takeover (arbitrary ~408×132 graphics replacing the stock HUD) is NOT
+feasible on the A90 today. A bounded custom strip alongside factory content IS — proven on a 2026 Supra.**
+The goal is reframed from "replace the HUD" to "how large a region can we lease on the factory HUD, and
+can it hold a readable tach."
+
+**Why full takeover is walled (two independent walls):**
+1. *Firmware replacement is a confirmed dead end.* The cluster graphics app that rasterizes the HUD
+   (`swfl_00005ffc`) is RSA-1536/SHA-256 signed, rooted in i.MX6 HAB (SRK hash fused in OTP); no private
+   key is on the owner side. Corroborated by KeenLab's BMW work (root came from *unsigned* content + a
+   sign-check bypass, never forged signatures). Can't swap in our own renderer. (Already in KB §i.MX6 HAB.)
+2. *The content channels the signed firmware DOES accept cap out below full-screen.* supra-native-hud
+   tried every full-area route on a real car and each failed: enlarging the B006 road-icon bitmap hits an
+   8-bit width field (408→152 wrap) and over-height skip; PiP video reaches the cluster not the
+   windshield; B00E list widgets show nothing; diagnostic routine A102 (ECU 0x60) lit the full HUD area
+   but only with fixed factory test patterns; a true 408×132 dashboard rendered only in a *modified
+   receiver in an emulator* (no loader on the stock car — that's wall #1 again).
+
+**Why the G8X HUD differs (answers Henry's question):** not hardware — it's a different stack. G8X
+(pre-LCI) = Head Unit High 3 / iDrive 7 (MGU) + DKombi4 cluster, running BMW's full M-HUD HMI (M View
+tach, shift lights). A90 = NBT Evo / iDrive 6 (QNX 6.5) + DKombi2 cluster, running a **Toyota-skinned,
+de-contented HMI**: its HUD state table is missing the routing states BMW ships (no nav KI/HUD switch, no
+`PiPNaviHUD` consumer; ~2,736 states vs BMW "Mid" ~3,650), and it rejects the newer bitmap type 11 BMW
+accepts (error 0x28). BMW built the HUD plumbing and left it out of the Toyota load. No one has enabled a
+true M-HUD on an A90 (BDC2 incompatibility, stripped M software, cluster won't reflash — supramkv M-HUD
+thread).
+
+**Pathways, status, blocker:**
+| Route | Touches signed fw? | Proven on a real Supra? | Blocker / ceiling |
+|---|---|---|---|
+| Replace cluster graphics app | yes | — | i.MX6 HAB signing wall. Dead end. |
+| B006 nav "road-icon" bitmap (supra-native-hud) | no | **Yes — 230×36 RLE32, ships** | Receiver caps width at 8-bit; no free x/y/z; bounded strip only |
+| Enlarge B006 icon to full area | no | no (emulator only) | 8-bit width wrap + over-height skip in the receiver |
+| MOST HUDTerminal `0x82/00` (HUD-Plus) | no | **no — `0x82` absent in Supra survey** | Probably not present on A90; read-only `hudprobe` settles it |
+| PiP video via B009 DisplaySink | no | pixels hit cluster, not windshield | Supra DisplaySink selection was always 1 (cluster), never 0 (HUD) |
+| Diagnostic routine A102 (ECU 0x60) | no | lights full area, fixed patterns | Factory test patterns only; no arbitrary content |
+| 408×132 custom dashboard | yes (modified receiver) | emulator only | Needs an unsigned receiver loader = wall #1 |
+
+**What this means for Henry's goal:** the G8X-style full tach that replaces the stock HUD is not
+reachable now. A compact tach/shift strip through the B006 channel is (supra-native-hud ships exactly
+that, cable-free RPM via DSI/MOST provider 0x5000, shown alongside — never suppressing — factory speed
+and warnings; it also mirrors into the cluster). If the on-car `hudprobe` check surprises us and `0x82`
+IS present, HUDTerminal could give a larger near-full surface (~460×237 hypothesized) — the one path that
+would get close to the full-HUD goal over a stock route.
+
+**Caveats specific to Henry's car (not yet checked):** every "proven" result above is from a **2026**
+Supra on receiver firmware **008** (`NBTevo_T24081I`). Henry's is a **2020** on **`NBTevo_T20454I`**,
+receiver version unknown and likely older (a J29 package `004_000_003` exists). So the 230×36 size, the
+A102 result, and the surface geometry may not transfer until his receiver identity is read. License: both
+reference projects are noncommercial / no public grant — fine for Henry's personal car (he confirmed
+noncommercial-licensed code is acceptable), not for redistribution.
+
+**Ordered car-side tests (all read-only through step 4; deferred until Henry is at the car, engine
+running for battery):**
+1. Read receiver identity: ECU 0x60 UDS `22 F101`, compare SWFL `5ffb`–`5ffe` against the reference 8.0.0 — establishes whether the 008 findings transfer to his 2020 car.
+2. Confirm `/etc/someip/services.conf` maps B006/B00E/B009 and a live connection to `160.48.199.96:30502` exists.
+3. `hudprobe --observe` registry scan for `0x82/00` and `0x82/02` — decides the HUDTerminal question (never `--visual`).
+4. Passive B009 capture while starting navigation with HUD on — a DisplaySink selection 0 would mean the receiver can route video to the HUD (every reference capture showed 1).
+5. Only then, parked with guidance stopped: one bounded marker via the proven B006 path (built for his firmware), draw → verify → release → verify gone, with factory speed/nav/warnings confirmed intact.
+
+Reference HEADs at this review: supra-native-hud v2.2.0 `90ae42b` (no change since 12-11); HUD-Plus
+**v1.1.1 `62d6287`** (12-28, past the v1.1.0 we logged 12-29); NBT-AAD `hudprobe` is the read-only tool.
