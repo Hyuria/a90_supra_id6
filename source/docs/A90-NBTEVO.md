@@ -4661,5 +4661,42 @@ is AES-encrypted/account-bound and unreadable). Power computed from `(RAM) Torqu
   ~6,900; only past 7,000 does the dropped-into gear win. No benefit to short-shifting this hybrid — the top
   end is flat. Fuel cut ~7,200.
 
-Feeds the HUD Sport tach: amber 6,000, red 6,700, full-band shift flash 6,900, redline 7,200
+Feeds the HUD Sport tach: amber 5,500 (Henry's choice, 2026-12-31; was 6,000), red 6,700, full-band shift flash 6,900, redline 7,200
 (see [`hud-strip-design/`](hud-strip-design/)).
+
+### Sport tach: renderer and sender (host-tested, 2026-12-31)
+
+Nothing here has run on a car. Code: `native/src/common/hud_tach.{c,h}` (gate, picture, RLE32),
+`hud_strip.{c,h}` (B006 drawing sequence), `native/src/workers/hud_tach_worker.c` (car data, connection,
+time limit). `build.sh` deliberately does not build it, so no installer can pick it up.
+
+- **Picture:** 24 segments of 7x32 px, then a 20x28 px gear label. Segments light every 300 rpm, except the first
+  amber (5,500 instead of 5,400) and first red (6,700 instead of 6,600). From 6,900 the whole band flashes red at
+  4 Hz, bright phase first, or stays solid with `--steady`. The gear stays white throughout.
+- **Gate:** hidden unless drive mode reads 4 (Sport) within the last second and RPM is 0-7,500 and at most 500 ms
+  old. Both time limits are design choices. An unknown gear shows `-` and does not hide the tach.
+- **Inputs, all cable-free Gets on MOST `05.00`:** `CD0` RPM; `228` gear; `C73` drive mode, first of four bytes.
+  Only RPM, and gear `03` in Park, have been seen on this car. The gear map (1 N, 2 R, 3 P, 4 D, 5-12 = gears
+  1-8) is HUD-Plus's G30 map, and its F15 notes say `driving.gear` read 5 in D, S and M alike, so **a real gear
+  number on this car is unproven**. `C73` has never been captured here, and its numbering is assumed to match
+  `driving.mode`.
+- **Drawing:** two picture slots, `0x01000008/09`. A new picture goes into the slot not on display, then the
+  road list switches to it (upstream proved this flicker-free at about 4 updates a second). New pictures are
+  limited to 4 a second; the shift flash keeps both phases uploaded and only switches, 8 messages a second. That
+  switching rate is untested on any car.
+- **Safety:** it never creates or disposes the factory session or touches a picture it did not upload, and starts
+  nothing if either slot is occupied. A refused step is cleaned up. After a missing or wrong reply it sends nothing
+  more and exits 3, because the cluster's state is unknown.
+- **Limits:** it cannot detect factory navigation or yield to it. It therefore requires `--guidance-stopped`, runs 30 s
+  at most, and is for parked use only. A resident version needs upstream-style yielding first.
+- **Missing input:** five supporting messages (names in `hud_strip.h`) are only known from a factory guidance capture.
+  They must come from this car, in a private `hud-profile*.txt` (git-ignored). Without a valid one it will not draw.
+  IDs and handle 200 are the 2026 Supra's (receiver 008), unconfirmed here.
+- **First car step, read-only:** `hud-tach --inputs --seconds 30` prints RPM, raw gear and raw mode and never
+  contacts the cluster. Parked, it settles `C73` (Comfort, Sport, Comfort) and P/R/N/D.
+- **Encoding:** written from the documented format, no upstream code included. Byte-identical to supra-native-hud's
+  `ric_rle32.py` (`90ae42b`) for ten frames, with and without the red/blue swap; the largest was 8,320 bytes.
+- **Checks:** `make -C native test` runs `test-hud-tach` and `test_hud_strip.py` (a strict fake cluster). Compiled and
+  linked with qcc 4.4.2 for ARM. Two WSL traps: the 32-bit QNX compiler cannot read `/mnt/c` ("Value too large for
+  defined data type"), so build from a copy on WSL's own disk; and GCC's address sanitizer hangs at random here even on
+  an empty program, so run it under `setarch x86_64 -R`.

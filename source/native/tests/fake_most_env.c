@@ -114,6 +114,46 @@ static void tyre_report(void)
     fprintf(stderr, "FAKE-MOST tyre gets c02=%d c09=%d\n", g_tyre_gets_c02, g_tyre_gets_c09);
 }
 
+/* "hud": the Vehicle block answers Gets of CD0 (RPM), 228 (gear) and C73 (drive mode) from the file
+   named by ID6_FAKE_HUD, read afresh each time: "rpm gear mode", where -1 means no answer. */
+static volatile unsigned g_hud_pending;
+
+static void hud_send(const fake_req_t *r)
+{
+    uint16_t fkt;
+    if (r->id != 0x02 || r->n < 10 || r->w[6].size != 1 || r->w[8].size != 2 || r->w[9].size != 1) return;
+    if (r->w[6].bytes[0] != 0x05 || r->w[7].bytes[0] != 0x00 || r->w[9].bytes[0] != 0x01) return;
+    memcpy(&fkt, r->w[8].bytes, 2);
+    __atomic_store_n(&g_hud_pending, 0x1000u | fkt, __ATOMIC_RELEASE);
+}
+
+static void *hud_server(void *path)
+{
+    for (;;) {
+        unsigned pend = __atomic_exchange_n(&g_hud_pending, 0u, __ATOMIC_ACQ_REL);
+        int rpm = -1, gear = -1, mode = -1;
+        FILE *f = pend ? fopen(path, "r") : NULL;
+        if (f) {
+            if (fscanf(f, "%d %d %d", &rpm, &gear, &mode) != 3) rpm = gear = mode = -1;
+            fclose(f);
+        }
+        if (pend == (0x1000u | 0xCD0) && rpm >= 0) {
+            uint8_t b[2];
+            b[0] = (uint8_t)(rpm * 4 >> 8); b[1] = (uint8_t)(rpm * 4);
+            fake_dme_deliver_ring(0x05, 0x00, 0xCD0, b, 2);
+        } else if (pend == (0x1000u | 0x228) && gear >= 0) {
+            uint8_t b = (uint8_t)gear;
+            fake_dme_deliver_ring(0x05, 0x00, 0x228, &b, 1);
+        } else if (pend == (0x1000u | 0xC73) && mode >= 0) {
+            uint8_t b[4] = {0, 0, 0, 0};
+            b[0] = (uint8_t)mode;
+            fake_dme_deliver_ring(0x05, 0x00, 0xC73, b, 4);
+        }
+        ring_sleep_us(500);
+    }
+    return NULL;
+}
+
 static void ring_walk_handshake(void)
 {
     fake_dsi_connect();
@@ -151,8 +191,15 @@ int most_fake_bind(void)
         strcmp(mode, "contended-hard") &&
         strcmp(mode, "gauge-mismatch") && strcmp(mode, "tyres") &&
         strcmp(mode, "tyres-crossed") && strcmp(mode, "clear-refuse") &&
-        strcmp(mode, "clear-silent")) return -1;
+        strcmp(mode, "clear-silent") && strcmp(mode, "hud")) return -1;
     fake_dme_start(FAKE_UP);
+    if (!strcmp(mode, "hud")) {
+        pthread_t t;
+        fake_dsi_set_send_hook(hud_send);
+        if (getenv("ID6_FAKE_HUD") && pthread_create(&t, NULL, hud_server, getenv("ID6_FAKE_HUD")) == 0)
+            pthread_detach(t);
+        return 0;
+    }
     if (!strcmp(mode, "tyres") || !strcmp(mode, "tyres-crossed")) {
         pthread_t t;
         g_tyres_crossed = !strcmp(mode, "tyres-crossed");

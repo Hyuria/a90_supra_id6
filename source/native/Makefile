@@ -60,6 +60,9 @@ build/beamer: src/workers/beamer_worker.c $(WORKER_COMMON) | build
 build/doip-probe: src/workers/doip_probe_worker.c $(WORKER_COMMON) | build
 	$(HOST_LINK) $(filter %.c,$^) -lm -o $@
 
+build/hud-tach: src/workers/hud_tach_worker.c src/common/hud_strip.c src/common/hud_strip.h src/common/hud_tach.c src/common/hud_tach.h $(WORKER_COMMON) | build
+	$(HOST_LINK) $(filter %.c,$^) -lm -o $@
+
 build/road-jet: src/workers/road_jet_worker.c src/ipc/road_jet_frame.h $(WORKER_COMMON) | build
 	$(HOST_LINK) $(filter %.c,$^) -lm -o $@
 
@@ -80,6 +83,9 @@ build/test-diag-link: tests/test_diag_link.c $(CORE_LINK) $(MOST) tests/fake_mos
 
 build/test-launch-timer: tests/test_launch_timer.c src/common/launch_timer.c src/common/launch_timer.h | build
 	$(CC) $(CFLAGS) -Isrc/common $(filter %.c,$^) -o $@
+
+build/test-hud-tach: tests/test_hud_tach.c src/common/hud_tach.c src/common/hud_tach.h | build
+	$(CC) $(CFLAGS) -Isrc/common $(filter %.c,$^) -lm -o $@
 
 build/launch_timer.o: src/common/launch_timer.c src/common/launch_timer.h | build
 	$(CC) $(CFLAGS) -Isrc/common -c $< -o $@
@@ -109,10 +115,11 @@ build/test-boost-preferences: tests/test_boost_preferences.cpp build/boost-test-
 launch-assets:
 	$(PYTHON) ../tools/launch_art.py
 
-test: build/xdrive-control build/boost-deck build/shift-deck build/mhd-maps build/engine-codes build/test-core build/test-dme-text-file build/test-core-locale build/test-most build/test-diag-link build/bootmod3 build/exhaust-flap build/beamer build/road-jet build/doip-probe build/test-launch-timer test-launch-records build/test-boost-preferences build/test-warm-progress build/warmdeck-collector build/mgflasher build/hybriddeck-collector
+test: build/xdrive-control build/boost-deck build/shift-deck build/mhd-maps build/engine-codes build/test-core build/test-dme-text-file build/test-core-locale build/test-most build/test-diag-link build/bootmod3 build/exhaust-flap build/beamer build/road-jet build/doip-probe build/test-launch-timer build/test-hud-tach build/hud-tach test-launch-records build/test-boost-preferences build/test-warm-progress build/warmdeck-collector build/mgflasher build/hybriddeck-collector
 	./build/test-warm-progress
 	./build/test-boost-preferences
 	./build/test-launch-timer
+	./build/test-hud-tach
 	./build/test-core
 	./build/test-dme-text-file
 	./build/test-core-locale
@@ -125,6 +132,7 @@ test: build/xdrive-control build/boost-deck build/shift-deck build/mhd-maps buil
 	$(PYTHON) -B tests/test_transport.py
 	$(PYTHON) -B tests/test_tyres.py
 	$(PYTHON) -B tests/test_failover.py
+	$(PYTHON) -B tests/test_hud_strip.py
 	$(PYTHON) -B tests/test_captions.py
 	$(PYTHON) -B tests/test_cds_probe.py
 	$(PYTHON) -B -m pytest -q tests/test_did_scan.py tests/test_survey.py

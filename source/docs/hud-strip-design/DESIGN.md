@@ -1,4 +1,6 @@
 > **LOCKED NUMBERS (2026-12-31, from Henry's bootmod3 logs):** tuned B58 makes ~553 whp, flat 6250–6750 rpm; ideal upshift **~6,900 rpm** (crossover across 3→4/4→5/5→6 steps); fuel cut ~7,200. Tach: white→**amber at 6,000**→**red at 6,700**→**full-band shift flash at 6,900**, **redline 7,200**. These supersede the 7000/6500 placeholders below.
+>
+> **AS BUILT (2026-12-31, Henry's choice):** tach plus gear, shown only in confirmed Sport; any other or unknown mode leaves the factory HUD alone. **Amber now starts at 5,500**, not 6,000. This supersedes the cyan band, RPM/boost cells, Comfort view and Sport default below, and the two `sport-tach*.svg` mockups. Code: `native/src/common/hud_tach.c`; details in `A90-NBTEVO.md`, "Sport tach: renderer and sender".
 
 # HUD Strip Design — "G8X Rev Ribbon" for the A90 Supra windshield HUD
 

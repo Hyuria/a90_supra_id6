@@ -6,6 +6,8 @@
 /native/out/
 /native/build/
 /native/frameworks/
+# Private HUD profile: values from a factory capture
+hud-profile*.txt
 /native/runtime/
 /native/manifests/*_ALL_Images.zip
 __pycache__/
