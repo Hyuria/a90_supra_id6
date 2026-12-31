@@ -4447,6 +4447,52 @@ ladder rather than inventing one.
 tree is README-only; the A90 builds are release assets, so the per-release changes need the release-note bodies
 (WebFetch, which needs Henry's per-URL approval) — not pulled this pass. Flagged for a follow-up if wanted.
 
+### bugfinderx CarPlay-advanced-installer + its iDriveDeck-Supra payload, analyzed 2026-12-31
+
+Henry pointed at `github.com/bugfinderx/Carplay-advanced-installer` (mirror `Ghackt/...`). Pulled the APKs and
+release payloads and decompiled. NOTE: deliberately did NOT analyze the installer app's SSH-activation/relay
+internals (classifier-sensitive and not needed); findings are behavioral + from the payloads it installs.
+
+**What it is.** Android app `dev.nbtevo.carplay` (newest NBTEVO9 = v1.9.2, versionCode 65; README documents 1.8.3).
+Decompiles clean from smali (~8.5k LOC Java: InstallEngine, PluginInstaller, BackupStore, CarDiscovery,
+HsfzCodec, SshUnlocker, RelayProtocol, …). Connects over wired ENET or BM3/MHD wireless, enables SSH, lists
+GitHub releases, verifies by SHA-256, backs up to the phone, then runs **each payload's own install.sh** — it is
+a deployment wrapper, not a gauge app. Installs st1ng's `nbtevo-carplay-advanced` (CarPlay) and iDriveDeck.
+
+**The find: its `EXPERIMENTAL` releases ARE our lineage.** `EXPERIMENTAL6` ships `iDriveDeck-Supra-Fullscreen
+v0.7.33` (2026-12-01, sha256 d7248e7b…) — GaugeDeck (renamed BoostDeck), WarmDeck, EngineCodes, ID6LibraryLab;
+same connector IDs and QNX collectors (boostdeck-collector-qnx etc.) as our fork. So bugfinderx actively develops
+an iDriveDeck Supra build AHEAD of our baseline. Changelog items worth lifting:
+- **Dongle/contention handling (v0.7.33):** an OBD dongle (EcuTek…) polling the same DME → late/`NRC 21` busy.
+  Their fix: retry busy at 20/60/150 ms; reuse last answer if ≤2.5 s old; DON'T tear down the gateway on every
+  late reply (only after 3 late in a row). Our collector's 2 s-pause + reconnect is the brittle behavior they
+  dropped. Adopt this (and it bears on /areas/b58-engine-fault). WarmDeck got the same fix.
+- **Trans temp (v0.7.27) confirmed + transport:** `UDS 22 6000` from EGS address `0x18`, °C = raw − 40, through
+  the gateway with BMW extended addressing (target 0x18); OBD `0x7DF/0x7E0` never reach the gearbox; auto-fallback
+  to `22 DA12`; manual cars unaffected. Independently corroborates our gszfbce 0x6000/−40 decode and names the
+  addressing.
+- **Internal gateway `160.48.199.16:6801` VLAN 73** (route 160.48.199.119 → .16), pinned read-only, sourced to a
+  `supra-native-hud` telemetry trace (TELEMETRY-IP-FIRMWARE-TRACE-2026-11-30.md). Note `160.48.199.96` = cluster
+  rendering endpoint, never a gateway. DIFFERS from our measured HSFZ gateway `169.254.34.18` — reconcile on the
+  car, do not overwrite ours. All 8 readers pin this one address (no broadcast); MOST is fallback only, and NOT
+  used at all when NBT-AAD (Android Auto) is installed.
+- Coolant DID is `4300` (an earlier build mis-pointed the ethanol gauge at it); ethanol via `22 550D`/`22 F452`
+  with extended session `10 03`; AFR = lambda `5889`×14.7 with a fuel-cut lean-limit clamp (29.4). Fuel level =
+  OBD PID `2F` raw×100/255.
+- **install.sh design:** framework fingerprint gate (libAppFramework.A.so size 51524 / sha 4ce83759…,
+  libCoreFramework.A.so 95312 / 3e51c851…) but for firmware profiles **T23235J / Y23236I**, NOT our T20454I — so
+  those hashes are not ours, but the fail-closed approach matches our install.ps1 gate. Has a `check_conflicts`
+  that refuses when a connector ID is already taken, and `report_existing` that leaves unrelated apps alone.
+
+**Coexistence with Supra Live: yes on disk/menu, watch DME contention.** Supra Live = Etch connector 243, weight
+253, folder ID6FullSupraLive. iDriveDeck-Supra = connectors 229/231/234/238, weights 244–252, own folders. No
+shared id/folder/weight; iDriveDeck's check_conflicts only guards its own ids and explicitly leaves Supra Live
+alone — they install side by side as separate My Vehicle entries. The one caveat is runtime: both read the SAME
+DME, so simultaneous polling → `NRC 21` busy/late (the exact scenario v0.7.33 hardened against, with Supra Live in
+the dongle's role). Transport preference mitigates: iDriveDeck pins HSFZ gateway 160.48.199.16 while Supra Live is
+MOST-first — different paths — but the MOST tunnel is a single resource, so if one holds MOST the other's MOST
+fallback blocks (iDriveDeck avoids MOST entirely under NBT-AAD).
+
 **`kchan438/supralink`: v0.1.0-beta.9 (our base) → HEAD `948d32e` (past the tag).** New work is ENET gateway
 discovery + connection-failure resilience ("Search for gateway," recover stale ENET settings, recover from
 rejected reads). Read-only dashboard, no new decode. Minor; parallels our own HSFZ auto-discovery.
